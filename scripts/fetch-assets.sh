@@ -22,7 +22,7 @@ echo "$COMMIT" > dl/COMMIT
 echo "$BASE" > dl/BASE_URL
 
 # ---------------------------------------------------------------- 运行时
-[ -s dl/vscode_cli.tar.gz ] || node pdl.js "$BASE/vscode_cli_linux-arm64_cli.tar.gz" dl/vscode_cli.tar.gz "$CONN"
+[ -s dl/vscode_cli.tar.gz ] || node pdl.js "$CLI_URL" dl/vscode_cli.tar.gz "$CONN"
 [ -s dl/vscode_server_web.tar.gz ] || node pdl.js "$BASE/vscode-server-linux-arm64-web.tar.gz" dl/vscode_server_web.tar.gz "$CONN"
 cp dl/vscode_cli.tar.gz app/assets/code.gz
 tar -xzf dl/vscode_cli.tar.gz -C dl
@@ -53,7 +53,7 @@ fetch_deb() { # $1=url $2=输出目录
 }
 
 TERMUX=https://packages.termux.dev/apt/termux-main/pool/main
-fetch_deb "$TERMUX/p/proot/proot_5.1.107.102_aarch64.deb" proot
+fetch_deb "$TERMUX/p/proot/proot_5.1.107.105_aarch64.deb" proot
 fetch_deb "$TERMUX/libt/libtalloc/libtalloc_2.5.0_aarch64.deb" talloc
 fetch_deb "$TERMUX/liba/libandroid-shmem/libandroid-shmem_0.7_aarch64.deb" shmem
 

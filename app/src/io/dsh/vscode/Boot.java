@@ -18,11 +18,11 @@ import java.nio.charset.StandardCharsets;
 /** 负责：解压资源、启动 proot、拉起 VS Code 服务端、写日志 */
 public final class Boot {
     public static final String TAG = "VSCodeAPK";
-    public static final int PORT = 18080;
+    public static final int PORT = 18081;
     /** 每次改动解压/启动逻辑都要加一，用于判断是否需要重新解压 */
     private static final String BUILD = "2.5";
     /** 与 assets/vscode.tar.gz 对应的构建 commit（换包时要一起改） */
-    static final String COMMIT = "6bab64e2d12b04d04c0d99c27ff166023efd1dda";
+    static final String COMMIT = "5333c1dd678257d8b3d71cbd683e0923ad2d3d0d";
 
     private static Process proc;
     private static File base;
@@ -269,7 +269,7 @@ public final class Boot {
             c.setConnectTimeout(1500);
             c.setReadTimeout(1500);
             int code = c.getResponseCode();
-            return code >= 200 && code < 500;
+            return code >= 200 && code < 400;
         } catch (Throwable t) {
             return false;
         } finally {
