@@ -23,6 +23,7 @@
 - **Edit files on your phone**: `/sdcard` is mounted into the Linux side
 - **Works offline**: the server runs locally on the device (`127.0.0.1:18081`)
 - **Stays alive in background**: a foreground service keeps the server running
+- **File upload / download**: pick local files from the Web UI; downloads go through DownloadManager into `Download`
 - **Logs on demand**: long-press anywhere to read `workbuddy-apk.log`; tap the log to reload the page
 
 ## How it fits together
@@ -91,7 +92,7 @@ adb install -r build/workbuddy.apk
 - **arm64** devices only
 - First launch is slow (extraction), with progress shown on screen
 - `targetSdkVersion=28` is needed to execute Linux binaries from app-private storage
-- No auto-update; upgrading the CLI version requires a rebuild
+- No auto-update; upgrading the CLI version requires rebuilding and reinstalling the APK (the new CLI is unpacked automatically)
 
 ## CI
 

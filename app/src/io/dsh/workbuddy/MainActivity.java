@@ -2,11 +2,14 @@ package io.dsh.workbuddy;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.DownloadManager;
+import android.content.ClipData;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.DisplayCutout;
@@ -16,7 +19,9 @@ import android.view.WindowManager;
 import android.net.Uri;
 import android.os.Message;
 import android.webkit.CookieManager;
+import android.webkit.DownloadListener;
 import android.webkit.RenderProcessGoneDetail;
+import android.webkit.URLUtil;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceResponse;
@@ -39,6 +44,8 @@ public class MainActivity extends Activity {
     private boolean wasPaused = false;
     private boolean recreating = false;
     private final int[] cutoutPadding = new int[4];
+    private ValueCallback<Uri[]> filePathCallback;
+    private static final int REQ_FILE_CHOOSER = 1001;
 
     /** 黑屏时（状态栏已隐藏）也要能唤出日志，所以挂在 root / WebView / status 三处 */
     private final View.OnLongClickListener showLog = new View.OnLongClickListener() {
@@ -190,6 +197,32 @@ public class MainActivity extends Activity {
                 resultMsg.sendToTarget();
                 return true;
             }
+            @Override public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> callback,
+                                                       WebChromeClient.FileChooserParams params) {
+                if (filePathCallback != null) filePathCallback.onReceiveValue(null);
+                filePathCallback = callback;
+                try {
+                    startActivityForResult(params.createIntent(), REQ_FILE_CHOOSER);
+                    return true;
+                } catch (Throwable t) {
+                    Boot.log("打开文件选择器失败: " + t);
+                    filePathCallback = null;
+                    callback.onReceiveValue(null);
+                    return false;
+                }
+            }
+        });
+        w.setDownloadListener(new DownloadListener() {
+            @Override public void onDownloadStart(String url, String userAgent, String contentDisposition,
+                                                  String mimeType, long contentLength) {
+                try {
+                    startDownload(url, contentDisposition, mimeType);
+                } catch (Throwable t) {
+                    Boot.log("下载失败: " + t);
+                    try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url))); }
+                    catch (Throwable ignored) {}
+                }
+            }
         });
         w.setBackgroundColor(Color.BLACK);
         CookieManager.getInstance().setAcceptThirdPartyCookies(w, true);
@@ -197,6 +230,49 @@ public class MainActivity extends Activity {
         w.setOnLongClickListener(showLog);
         applyCutoutPadding(w);
         return w;
+    }
+
+    private void startDownload(String url, String contentDisposition, String mimeType) {
+        String name = URLUtil.guessFileName(url, contentDisposition, mimeType);
+        DownloadManager dm = (DownloadManager) getSystemService(DOWNLOAD_SERVICE);
+        DownloadManager.Request req = new DownloadManager.Request(Uri.parse(url));
+        String cookie = CookieManager.getInstance().getCookie(url);
+        if (cookie != null) req.addRequestHeader("Cookie", cookie);
+        if (mimeType != null) req.setMimeType(mimeType);
+        req.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
+        req.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, name);
+        try {
+            dm.enqueue(req);
+            Boot.log("下载到 Download 目录: " + name);
+        } catch (Throwable t) {
+            // Android 10+ 上应用没有写公共目录权限时，降级到应用私有目录
+            req.setDestinationInExternalFilesDir(this, Environment.DIRECTORY_DOWNLOADS, name);
+            dm.enqueue(req);
+            Boot.log("下载到应用目录: " + name);
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        if (requestCode == REQ_FILE_CHOOSER) {
+            if (filePathCallback == null) return;
+            Uri[] results = null;
+            if (resultCode == RESULT_OK && data != null) {
+                String s = data.getDataString();
+                if (s != null) {
+                    results = new Uri[] { Uri.parse(s) };
+                } else if (data.getClipData() != null) {
+                    ClipData clip = data.getClipData();
+                    results = new Uri[clip.getItemCount()];
+                    for (int i = 0; i < clip.getItemCount(); i++) results[i] = clip.getItemAt(i).getUri();
+                }
+            }
+            // 取消也必须回调，否则 WebView 之后不再触发文件选择
+            filePathCallback.onReceiveValue(results);
+            filePathCallback = null;
+            return;
+        }
+        super.onActivityResult(requestCode, resultCode, data);
     }
 
     private void applyCutoutPadding(WebView w) {

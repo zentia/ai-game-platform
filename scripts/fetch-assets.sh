@@ -21,6 +21,7 @@ echo "$CLI_VER" > dl/CLI_VERSION
   "https://registry.npmjs.org/@tencent-ai/codebuddy-code/-/codebuddy-code-$CLI_VER.tgz" \
   dl/codebuddy-code.tgz "$CONN"
 cp dl/codebuddy-code.tgz app/assets/cli.tar.gz
+cp dl/CLI_VERSION app/assets/cli-version.txt
 
 # ---------------------------------------------------------------- Node.js 22
 log "拉取 Node.js 22 LTS（arm64）"

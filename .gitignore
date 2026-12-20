@@ -14,6 +14,7 @@ app/assets/*.so
 app/assets/*.so.2
 app/assets/ca-certificates.crt
 app/assets/nls.zh-cn.js
+app/assets/cli-version.txt
 
 # 本机专用（含密钥，绝不提交）
 local/

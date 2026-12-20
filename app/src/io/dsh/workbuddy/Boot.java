@@ -4,6 +4,8 @@ import android.content.Context;
 import android.util.Log;
 
 import java.io.BufferedReader;
+import java.io.BufferedWriter;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
@@ -11,6 +13,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
+import java.io.OutputStreamWriter;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
@@ -29,6 +32,9 @@ public final class Boot {
     private static volatile long lastExit = 0;
     private static File base;
     private static File logFile;
+    private static String cliVersion = "unknown";
+    private static final long LOG_MAX_BYTES = 1024 * 1024;
+    private static BufferedWriter logWriter;
     private static volatile String state = "idle";
 
     private static final String[] TAIL = new String[40];
@@ -48,7 +54,8 @@ public final class Boot {
             @Override public void run() {
                 try {
                     base = appCtx.getFilesDir();
-                    logFile = pickLogFile(appCtx);
+                    // 日志文件与 writer 只初始化一次，自愈重启时不要换路径
+                    if (logFile == null) logFile = pickLogFile(appCtx);
                     prepare(appCtx);
                     // 应用进程被杀后 proot 子进程可能成孤儿继续占着端口：
                     // 已有可用服务端时直接复用，避免重复拉起撞上 18081
@@ -99,6 +106,20 @@ public final class Boot {
         t.start();
     }
 
+    private static String readAssetText(Context ctx, String name) {
+        try {
+            InputStream in = ctx.getAssets().open(name);
+            ByteArrayOutputStream bos = new ByteArrayOutputStream();
+            byte[] b = new byte[256];
+            int n;
+            while ((n = in.read(b)) > 0) bos.write(b, 0, n);
+            in.close();
+            return new String(bos.toByteArray(), StandardCharsets.UTF_8).trim();
+        } catch (Throwable t) {
+            return "unknown";
+        }
+    }
+
     private static File pickLogFile(Context ctx) {
         File d = new File("/sdcard/Download");
         if (d.isDirectory() && d.canWrite()) return new File(d, "workbuddy-apk.log");
@@ -107,14 +128,31 @@ public final class Boot {
         return new File(ctx.getFilesDir(), "workbuddy-apk.log");
     }
 
-    public static void log(String msg) {
+    /** 缓冲写 + 单文件 1MB 轮转成 .1，避免每条日志开关文件、日志无限增长 */
+    public static synchronized void log(String msg) {
         Log.i(TAG, msg);
         if (logFile == null) return;
         try {
-            FileOutputStream fos = new FileOutputStream(logFile, true);
-            fos.write((msg + "\n").getBytes(StandardCharsets.UTF_8));
-            fos.close();
-        } catch (Throwable ignored) {}
+            if (logWriter == null) {
+                logWriter = new BufferedWriter(new OutputStreamWriter(
+                        new FileOutputStream(logFile, true), StandardCharsets.UTF_8));
+            }
+            if (logFile.length() > LOG_MAX_BYTES) {
+                logWriter.close();
+                logWriter = null;
+                File bak = new File(logFile.getParentFile(), logFile.getName() + ".1");
+                if (bak.exists()) bak.delete();
+                if (!logFile.renameTo(bak)) logFile.delete();
+                logWriter = new BufferedWriter(new OutputStreamWriter(
+                        new FileOutputStream(logFile, true), StandardCharsets.UTF_8));
+            }
+            logWriter.write(msg);
+            logWriter.newLine();
+            logWriter.flush();
+        } catch (Throwable t) {
+            try { if (logWriter != null) logWriter.close(); } catch (Throwable ignored) {}
+            logWriter = null;
+        }
     }
 
     private static void prepare(Context ctx) throws Exception {
@@ -141,7 +179,10 @@ public final class Boot {
             }
         }
 
-        String want = BUILD + "-" + PORT;
+        cliVersion = readAssetText(ctx, "cli-version.txt");
+        log("CLI 版本 " + cliVersion);
+        // stamp 带上 CLI 版本：装上新 APK 后即使 BUILD 没变也会重新解压，避免跑旧 CLI
+        String want = BUILD + "-" + cliVersion + "-" + PORT;
         String have = stamp.exists() ? readText(stamp) : "";
 
         if (!want.equals(have)) {
