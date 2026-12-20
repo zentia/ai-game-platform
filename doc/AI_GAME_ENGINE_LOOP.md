@@ -13,7 +13,8 @@ ZEngine 引擎本体与 Wandering Blade demo（`games/wuxia`）都留在 zengine
 | `godot/boot/` | 极简 Godot 4.3 引擎启动壳（`project.godot`、Android + Web 导出 preset、空场景 + `main.gd`），AI 往里生成内容 |
 | `.github/workflows/build_godot_web.yml` | `workflow_dispatch` → 云端 Godot 4.3 headless 导出 Web 产物 → `upload-artifact`（`workbuddy-godot-web-<run_number>`） |
 | `scripts/godot_web_serve.mjs` | 设备侧 Node 静态服务（默认 `/sdcard/Download/DSH-Go/godot-web`、18082），带 COOP/COEP 头供 wasm 多线程使用 |
-| `.mcp.json` + `scripts/ai_loop.mjs` + `scripts/device_mcp.mjs` | 设备侧编排：`validate_project` / `trigger_build` / `project_root`，只用 Node 内置模块 |
+| `scripts/godot_web_deploy.mjs` | 一键部署：查最近成功的 run → 下载 artifact → 纯 Node 解压（不需 unzip）→ 可选 `--serve` 自动起静态服务 |
+| `.mcp.json` + `scripts/ai_loop.mjs` + `scripts/device_mcp.mjs` | 设备侧编排：`validate_project` / `trigger_build` / `deploy_godot_web` / `project_root`，只用 Node 内置模块 |
 
 CLI 在 proot 里以 `/root/workspace` 为工作目录（宿主 `persist/workspace`），`/sdcard` 已挂进容器（`app/src/io/dsh/workbuddy/Boot.java:273,277`）。把本仓库放到 `/root/workspace/workbuddy-godot` 并从那里启动 CLI，就会自动加载 `.mcp.json`。
 
@@ -28,10 +29,9 @@ CLI 在 proot 里以 `/root/workspace` 为工作目录（宿主 `persist/workspa
 1. **AI 改文本**：`godot/boot/scripts/*.gd`、`scenes/*.tscn`、`project.godot`
 2. **本地校验**（纯文本，秒级）：`node scripts/ai_loop.mjs`，输出工程文件、GDScript 与场景列表
 3. **触发云端导出**：`node scripts/ai_loop.mjs --trigger`（默认 `build_godot_web.yml`），或 MCP 工具 `mcp__workbuddy-device__trigger_build`
-4. Actions 下载 artifact 并解压到 `/sdcard/Download/DSH-Go/godot-web`
-5. `node scripts/godot_web_serve.mjs`（可用 `/api/v1/process/*` 常驻）
-6. WebView 打开 `http://127.0.0.1:18082/` —— `MainActivity.routeUrl` 把本机地址留在 WebView 内
-7. 改文本 → 重导 `.pck` → 替换 → reload
+4. **一键部署**：`node scripts/godot_web_deploy.mjs --serve`（或 MCP 工具 `mcp__workbuddy-device__deploy_godot_web`）—— 下载最近一次成功的 artifact、解压到 `/sdcard/Download/DSH-Go/godot-web`、静态服务没起就自动起
+5. WebView 打开 `http://127.0.0.1:18082/` —— `MainActivity.routeUrl` 把本机地址留在 WebView 内
+6. 再改文本 → `--trigger` → `--serve` 部署 → reload，闭环重复
 
 ## 让 CLI 接管
 

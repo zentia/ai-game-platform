@@ -4,6 +4,7 @@
  */
 import readline from 'node:readline';
 import { validateProject, triggerBuild, REPO_ROOT } from './ai_loop.mjs';
+import { runDeploy } from './godot_web_deploy.mjs';
 
 const TOOLS = [
   {
@@ -23,8 +24,19 @@ const TOOLS = [
     },
   },
   {
+    name: 'deploy_godot_web',
+    description: '下载最近一次成功的 Godot Web 导出产物并解压，可选同时启动静态服务',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        dir: { type: 'string', description: '解压目录，默认 /sdcard/Download/DSH-Go/godot-web' },
+        serve: { type: 'boolean', description: '静态服务未运行时自动启动，默认 false' },
+      },
+    },
+  },
+  {
     name: 'project_root',
-    description: '返回设备上的 ZEngine 工程根目录',
+    description: '返回设备上的工程根目录',
     inputSchema: { type: 'object', properties: {} },
   },
 ];
@@ -52,6 +64,8 @@ rl.on('line', async (line) => {
         result = { content: [{ type: 'text', text: JSON.stringify(validateProject()) }] };
       } else if (p.name === 'trigger_build') {
         result = { content: [{ type: 'text', text: JSON.stringify(await triggerBuild(a)) }] };
+      } else if (p.name === 'deploy_godot_web') {
+        result = { content: [{ type: 'text', text: JSON.stringify(await runDeploy(a)) }] };
       } else if (p.name === 'project_root') {
         result = { content: [{ type: 'text', text: REPO_ROOT }] };
       } else {
