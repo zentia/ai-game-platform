@@ -56,8 +56,8 @@ proot -0 -r rootfs …  code serve-web --host 127.0.0.1 --port 18080
 
 ```bash
 bash scripts/fetch-assets.sh      # 下载 VS Code 服务端/CLI、Ubuntu rootfs、proot、aarch64 版 aapt2
-bash build.sh                     # 产出 build/vscode.apk
-adb install -r build/vscode.apk
+bash build.sh                     # 产出 build/workbuddy.apk
+adb install -r build/workbuddy.apk
 ```
 
 `fetch-assets.sh` 会自己查最新稳定版的 commit，所以换版本不用改代码。

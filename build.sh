@@ -25,7 +25,7 @@ if [ -d app/res ]; then
 fi
 
 echo "== aapt2 link"
-rm -f build/app-unsigned.apk build/app-aligned.apk build/vscode.apk
+rm -f build/app-unsigned.apk build/app-aligned.apk build/workbuddy.apk
 RESARG=""; [ -f build/res.zip ] && RESARG="-R build/res.zip"
 "$BT/aapt2" link -o build/app-unsigned.apk -I "$JAR" \
   --manifest app/AndroidManifest.xml -A app/assets -0 gz ${RESARG:-} \
@@ -39,12 +39,12 @@ echo "== zipalign"
 "$BT/zipalign" -f -p 4 build/app-unsigned.apk build/app-aligned.apk
 
 echo "== sign"
-if [ ! -f build/vscode.jks ]; then
-  keytool -genkeypair -keystore build/vscode.jks -alias vscode -keyalg RSA -keysize 2048 \
-    -validity 10000 -storepass android -keypass android -dname "CN=VSCode Android, O=DSH, C=CN"
+if [ ! -f build/workbuddy.jks ]; then
+  keytool -genkeypair -keystore build/workbuddy.jks -alias workbuddy -keyalg RSA -keysize 2048 \
+    -validity 10000 -storepass android -keypass android -dname "CN=WorkBuddy Android, O=DSH, C=CN"
 fi
 java -jar dl/bt/android-14/lib/apksigner.jar sign \
-  --ks build/vscode.jks --ks-pass pass:android --key-pass pass:android \
-  --min-sdk-version 26 --out build/vscode.apk build/app-aligned.apk
+  --ks build/workbuddy.jks --ks-pass pass:android --key-pass pass:android \
+  --min-sdk-version 26 --out build/workbuddy.apk build/app-aligned.apk
 
-ls -lh build/vscode.apk
+ls -lh build/workbuddy.apk

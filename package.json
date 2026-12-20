@@ -1,5 +1,5 @@
 {
-  "name": "vscode-android",
+  "name": "workbuddy-android",
   "version": "2.5.0",
   "private": true,
   "description": "Official VS Code packed into an Android APK (proot + Ubuntu rootfs + code serve-web)",

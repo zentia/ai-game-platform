@@ -37,7 +37,7 @@ jobs:
         run: |
           if [ -n "$KS" ]; then
             mkdir -p build
-            printf '%s' "$KS" | base64 -d > build/vscode.jks
+            printf '%s' "$KS" | base64 -d > build/workbuddy.jks
             echo "已使用仓库提供的签名密钥"
           else
             echo "未提供 KEYSTORE_BASE64，本次将临时生成签名密钥"
@@ -56,16 +56,16 @@ jobs:
 
       - name: 校验产物
         run: |
-          ls -lh build/vscode.apk
-          dl/sdktools/build-tools/aapt2 dump badging build/vscode.apk | head -3
+          ls -lh build/workbuddy.apk
+          dl/sdktools/build-tools/aapt2 dump badging build/workbuddy.apk | head -3
           # 发布产物里绝不允许出现密钥
-          if grep -aqE "sk-[A-Za-z0-9]{20,}" build/vscode.apk; then
+          if grep -aqE "sk-[A-Za-z0-9]{20,}" build/workbuddy.apk; then
             echo "::error::APK 里发现疑似 API key，终止发布"
             exit 1
           fi
 
       - uses: softprops/action-gh-release@v2
         with:
-          files: build/vscode.apk
+          files: build/workbuddy.apk
           body_path: .github/release-notes.md
           fail_on_unmatched_files: true

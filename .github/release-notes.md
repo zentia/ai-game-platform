@@ -18,7 +18,7 @@
 
 ## 安装
 
-1. 下载本页的 `vscode.apk`（构建产物沿用此文件名，内容为 WorkBuddy 版）
+1. 下载本页的 `workbuddy.apk`
 2. 允许「未知来源」后安装（系统提示「为旧版 Android 构建」属正常）
 3. 首次启动解压 CLI 与 Node.js，约 1–2 分钟；之后秒开
 
@@ -30,7 +30,7 @@ WorkBuddy Code CLI 自带 Web UI · 内置终端（Ubuntu 24.04 + bash）· 会�
 
 ## 源码
 
-见仓库内 `scripts/fetch-assets.sh` 与 `build.sh`，本地产物为 `build/vscode.apk`。
+见仓库内 `scripts/fetch-assets.sh` 与 `build.sh`，本地产物为 `build/workbuddy.apk`。
 
 ---
 

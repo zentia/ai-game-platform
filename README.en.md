@@ -66,8 +66,8 @@ Requires an **aarch64 Linux** host (the aapt2 we use is an ARM build), **JDK 17*
 
 ```bash
 bash scripts/fetch-assets.sh      # downloads VS Code server/CLI, Ubuntu rootfs, proot, arm64 aapt2
-bash build.sh                     # produces build/vscode.apk
-adb install -r build/vscode.apk
+bash build.sh                     # produces build/workbuddy.apk
+adb install -r build/workbuddy.apk
 ```
 
 `fetch-assets.sh` resolves the latest stable VS Code commit by itself, so bumping the version needs no code change.
