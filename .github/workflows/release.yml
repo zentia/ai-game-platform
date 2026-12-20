@@ -37,7 +37,11 @@ jobs:
         run: |
           if [ -n "$KS" ]; then
             mkdir -p build
-            printf '%s' "$KS" | base64 -d > build/workbuddy.jks
+            # secret 粘贴时可能带入空白/换行；去掉后再解码
+            printf '%s' "$KS" | tr -d '[:space:]' | base64 -d > build/workbuddy.jks
+            echo "解码后字节数: $(wc -c < build/workbuddy.jks) (应为 2654)"
+            sha256sum build/workbuddy.jks
+            keytool -list -keystore build/workbuddy.jks -storepass android > /dev/null
             echo "已使用仓库提供的签名密钥"
           else
             echo "未提供 KEYSTORE_BASE64，本次将临时生成签名密钥"
