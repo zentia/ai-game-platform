@@ -55,3 +55,5 @@ CLI 已启用 `--auth password`：调 `/api/v1/*` 要带 `gateway_session` Cooki
 
 - 这是"改文本 → 云端导出 → 运行 → 再改文本"的**离线迭代**，不是运行时 AI 推理
 - Web 导出产物的 wasm 内存受手机限制；COOP/COEP 头由静态服务提供
+- CI 用 `ubuntu-latest`（x86_64），因为官方 Godot 4.3 Linux 编辑器是 x86_64；arm64 本机/手机跑不了这个编辑器，导出只能交给 CI。首次会下载约 1GB 导出模板（已加 `--retry 3`）
+- 产物形态：`index.html` / `index.js` / `index.wasm` / `index.pck` 及 worklet/worker 辅助文件；workflow 的 `Verify artifacts` 与静态服务都按这套命名处理
