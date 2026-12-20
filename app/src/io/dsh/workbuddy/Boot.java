@@ -22,7 +22,11 @@ public final class Boot {
     /** 每次改动解压/启动逻辑都要加一，用于判断是否需要重新解压 */
     private static final String BUILD = "1.0-workbuddy";
 
-    private static Process proc;
+    private static volatile Process proc;
+    private static Context appCtx;
+    private static volatile boolean starting = false;
+    private static volatile boolean watching = false;
+    private static volatile long lastExit = 0;
     private static File base;
     private static File logFile;
     private static volatile String state = "idle";
@@ -37,22 +41,62 @@ public final class Boot {
     }
 
     public static synchronized void start(final Context ctx) {
-        if (proc != null) return;
-        base = ctx.getFilesDir();
-        logFile = pickLogFile(ctx);
+        if (proc != null || starting) return;
+        appCtx = ctx.getApplicationContext();
+        starting = true;
         new Thread(new Runnable() {
             @Override public void run() {
                 try {
-                    prepare(ctx);
+                    base = appCtx.getFilesDir();
+                    logFile = pickLogFile(appCtx);
+                    prepare(appCtx);
+                    // 应用进程被杀后 proot 子进程可能成孤儿继续占着端口：
+                    // 已有可用服务端时直接复用，避免重复拉起撞上 18081
+                    if (isUp()) {
+                        state = "running";
+                        log("检测到已有服务端在监听 " + PORT + "，复用现有进程");
+                        watchExisting();
+                        return;
+                    }
                     state = "starting";
                     spawn();
                     state = "running";
                 } catch (Throwable t) {
                     state = "failed";
                     log("FATAL: " + Log.getStackTraceString(t));
+                } finally {
+                    starting = false;
                 }
             }
         }, "workbuddy-boot").start();
+    }
+
+    /** 复用的孤儿进程不在本进程管理之下，只能靠探活盯住它 */
+    private static void watchExisting() {
+        synchronized (Boot.class) {
+            if (watching) return;
+            watching = true;
+        }
+        Thread t = new Thread(new Runnable() {
+            @Override public void run() {
+                try {
+                    while (proc == null) {
+                        try { Thread.sleep(10000); } catch (InterruptedException e) { return; }
+                        if (proc != null) return;
+                        if (!isUp()) {
+                            log("已有服务端不再响应，重新拉起");
+                            synchronized (Boot.class) { watching = false; }
+                            if (appCtx != null) start(appCtx);
+                            return;
+                        }
+                    }
+                } finally {
+                    synchronized (Boot.class) { watching = false; }
+                }
+            }
+        }, "workbuddy-watch");
+        t.setDaemon(true);
+        t.start();
     }
 
     private static File pickLogFile(Context ctx) {
@@ -211,9 +255,10 @@ public final class Boot {
         pb.environment().put("LD_LIBRARY_PATH", new File(base, "lib").getAbsolutePath());
 
         log("启动: " + pb.command().toString());
-        proc = pb.start();
+        final Process p = pb.start();
+        proc = p;
 
-        final BufferedReader r = new BufferedReader(new InputStreamReader(proc.getInputStream(), StandardCharsets.UTF_8));
+        final BufferedReader r = new BufferedReader(new InputStreamReader(p.getInputStream(), StandardCharsets.UTF_8));
         Thread pump = new Thread(new Runnable() {
             @Override public void run() {
                 String line;
@@ -223,7 +268,18 @@ public final class Boot {
                         log("[srv] " + line);
                     }
                 } catch (IOException ignored) {}
-                try { int code = proc.waitFor(); log("服务端进程退出 code=" + code); } catch (Exception ignored) {}
+                try { int code = p.waitFor(); log("服务端进程退出 code=" + code); } catch (Exception ignored) {}
+                synchronized (Boot.class) {
+                    if (proc == p) proc = null;
+                }
+                state = "idle";
+                long now = System.currentTimeMillis();
+                // 连续退出（例如端口仍被占用）时放慢重试，避免空转耗电
+                long delay = now - lastExit < 10000 ? 5000 : 1500;
+                lastExit = now;
+                log("服务端已退出，" + delay + "ms 后自动重新拉起");
+                try { Thread.sleep(delay); } catch (InterruptedException ignored) {}
+                if (appCtx != null) start(appCtx);
             }
         });
         pump.setDaemon(true);

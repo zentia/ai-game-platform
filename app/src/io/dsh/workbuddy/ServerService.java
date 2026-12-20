@@ -36,7 +36,8 @@ public class ServerService extends Service {
                 .setContentIntent(pi)
                 .setOngoing(true);
         startForeground(1, b.build());
-        Boot.start(this);
+        // 传 applicationContext：Boot 自愈重启时用的 Context 不能绑在 Service 生命周期上
+        Boot.start(getApplicationContext());
         return START_STICKY;
     }
 
