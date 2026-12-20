@@ -54,7 +54,7 @@ fetch_deb() { # $1=url $2=输出目录
 
 TERMUX=https://packages.termux.dev/apt/termux-main/pool/main
 fetch_deb "$TERMUX/p/proot/proot_5.1.107.105_aarch64.deb" proot
-fetch_deb "$TERMUX/libt/libtalloc/libtalloc_2.5.0_aarch64.deb" talloc
+fetch_deb "$TERMUX/libt/libtalloc/libtalloc_2.6.0_aarch64.deb" talloc
 fetch_deb "$TERMUX/liba/libandroid-shmem/libandroid-shmem_0.7_aarch64.deb" shmem
 
 P=dl/deb-proot/data/data/com.termux/files/usr
