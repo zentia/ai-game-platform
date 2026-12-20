@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// 并行分片下载器（支持断点续传）：绕开微软 CDN 的单连接限速
+// 并行分片下载器（支持断点续传）：绕开 CDN 的单连接限速
 // 用法: node pdl.js <url> <输出文件> [连接数]
 const fs = require("fs");
 const path = require("path");

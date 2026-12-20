@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 构建 VS Code Android APK（aarch64 主机上用 ARM 版 aapt2）
+# 构建 WorkBuddy Android APK（aarch64 主机上用 ARM 版 aapt2）
 set -euo pipefail
 cd "$(dirname "$0")"
 

@@ -10,13 +10,13 @@ import android.os.Build;
 import android.os.IBinder;
 
 public class ServerService extends Service {
-    private static final String CH = "vscode";
+    private static final String CH = "workbuddy";
 
     @Override
     public void onCreate() {
         super.onCreate();
         if (Build.VERSION.SDK_INT >= 26) {
-            NotificationChannel ch = new NotificationChannel(CH, "VS Code", NotificationManager.IMPORTANCE_LOW);
+            NotificationChannel ch = new NotificationChannel(CH, "WorkBuddy", NotificationManager.IMPORTANCE_LOW);
             NotificationManager nm = getSystemService(NotificationManager.class);
             if (nm != null) nm.createNotificationChannel(ch);
         }
@@ -30,7 +30,7 @@ public class ServerService extends Service {
         Intent open = new Intent(this, MainActivity.class);
         PendingIntent pi = PendingIntent.getActivity(this, 0, open,
                 Build.VERSION.SDK_INT >= 23 ? PendingIntent.FLAG_IMMUTABLE : 0);
-        b.setContentTitle("VS Code 正在运行")
+        b.setContentTitle("WorkBuddy 正在运行")
                 .setContentText("localhost:" + Boot.PORT)
                 .setSmallIcon(android.R.drawable.ic_menu_edit)
                 .setContentIntent(pi)

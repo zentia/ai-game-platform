@@ -134,7 +134,7 @@ public class MainActivity extends Activity {
 
         status = new TextView(this);
         status.setTextColor(0xFFCCCCCC);
-        status.setText("正在启动 VS Code…\n首次启动需要解压约 700MB，请稍候");
+        status.setText("正在启动 WorkBuddy…\n首次启动需要解压约 500MB，请稍候");
         status.setTextSize(16);
         status.setPadding(48, 120, 48, 48);
         root.addView(status, new FrameLayout.LayoutParams(-1, -2));
@@ -210,8 +210,8 @@ public class MainActivity extends Activity {
                         return;
                     }
                     long left = (deadline - System.currentTimeMillis()) / 1000;
-                    final String msg = "正在启动 VS Code…\n状态：" + Boot.state()
-                            + "，剩余 " + Math.max(left, 0) + "s\n首次启动需解压约 700MB";
+                    final String msg = "正在启动 WorkBuddy…\n状态：" + Boot.state()
+                            + "，剩余 " + Math.max(left, 0) + "s\n首次启动需解压约 500MB";
                     h.post(new Runnable() {
                         @Override public void run() { if (!loaded) status.setText(msg); }
                     });
