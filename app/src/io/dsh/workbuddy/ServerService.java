@@ -1,4 +1,4 @@
-package io.dsh.vscode;
+package io.dsh.workbuddy;
 
 import android.app.Notification;
 import android.app.NotificationChannel;

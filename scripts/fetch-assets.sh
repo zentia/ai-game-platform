@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 下载构建所需的一切（VS Code 服务端、CLI、Ubuntu rootfs、proot、构建工具）
+# 下载构建所需的一切（WorkBuddy Code CLI、Node.js、Ubuntu rootfs、proot、构建工具）
 # 用法：bash scripts/fetch-assets.sh [连接数]
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -9,34 +9,35 @@ mkdir -p dl app/assets build
 
 log() { printf '\033[1;36m==>\033[0m %s\n' "$*"; }
 
-# ---------------------------------------------------------------- 版本
-log "查询最新稳定版 VS Code…"
-CLI_URL=$(node -e '
-fetch("https://update.code.visualstudio.com/api/update/cli-linux-arm64/stable/latest")
-  .then(r => r.json()).then(j => console.log(j.url)).catch(() => process.exit(1));
+# ---------------------------------------------------------------- CLI 版本
+log "查询最新 WorkBuddy Code CLI…"
+CLI_VER=$(node -e '
+fetch("https://registry.npmjs.org/@tencent-ai/codebuddy-code/latest")
+  .then(r => r.json()).then(j => console.log(j.version)).catch(() => process.exit(1));
 ')
-COMMIT=$(printf '%s' "$CLI_URL" | sed -E 's#.*/stable/([0-9a-f]{40})/.*#\1#')
-BASE="${CLI_URL%/*}"
-echo "commit=$COMMIT"
-echo "$COMMIT" > dl/COMMIT
-echo "$BASE" > dl/BASE_URL
+echo "cli=$CLI_VER"
+echo "$CLI_VER" > dl/CLI_VERSION
+[ -s dl/codebuddy-code.tgz ] || node pdl.js \
+  "https://registry.npmjs.org/@tencent-ai/codebuddy-code/-/codebuddy-code-$CLI_VER.tgz" \
+  dl/codebuddy-code.tgz "$CONN"
+cp dl/codebuddy-code.tgz app/assets/cli.tar.gz
 
-# ---------------------------------------------------------------- 运行时
-[ -s dl/vscode_cli.tar.gz ] || node pdl.js "$CLI_URL" dl/vscode_cli.tar.gz "$CONN"
-[ -s dl/vscode_server_web.tar.gz ] || node pdl.js "$BASE/vscode-server-linux-arm64-web.tar.gz" dl/vscode_server_web.tar.gz "$CONN"
-cp dl/vscode_cli.tar.gz app/assets/code.gz
-tar -xzf dl/vscode_cli.tar.gz -C dl
-cp dl/code app/assets/code
-cp dl/vscode_server_web.tar.gz app/assets/vscode.tar.gz
+# ---------------------------------------------------------------- Node.js 22
+log "拉取 Node.js 22 LTS（arm64）"
+NODE_FILE=$(curl -fsSL https://nodejs.org/dist/latest-v22.x/ | grep -oE 'node-v22[^"]*-linux-arm64\.tar\.xz' | head -1)
+[ -s dl/node.tar.xz ] || curl -fsSL -o dl/node.tar.xz "https://nodejs.org/dist/latest-v22.x/$NODE_FILE"
+rm -rf dl/node-unpack && mkdir -p dl/node-unpack/node
+tar -xJf dl/node.tar.xz -C dl/node-unpack/node --strip-components=1
+tar -czf app/assets/node.tar.gz -C dl/node-unpack node
 
-# Ubuntu rootfs
+# ---------------------------------------------------------------- Ubuntu rootfs
 [ -s dl/ubuntu-base.tar.gz ] || node pdl.js \
   "https://cdimage.ubuntu.com/ubuntu-base/releases/24.04/release/ubuntu-base-24.04.3-base-arm64.tar.gz" \
   dl/ubuntu-base.tar.gz "$CONN"
 
 rm -rf dl/rootfs && mkdir -p dl/rootfs
 tar -xzf dl/ubuntu-base.tar.gz -C dl/rootfs
-mkdir -p dl/rootfs/{opt/vscode,root/data,root/.vscode,root/.codex,dev/pts,dev/shm}
+mkdir -p dl/rootfs/{opt,root/.codebuddy,root/.copilot,root/workspace,dev/pts,dev/shm}
 chmod 1777 dl/rootfs/tmp dl/rootfs/var/tmp
 printf 'nameserver 223.5.5.5\nnameserver 1.1.1.1\n' > dl/rootfs/etc/resolv.conf
 printf '127.0.0.1 localhost\n' > dl/rootfs/etc/hosts
@@ -67,14 +68,8 @@ cp "$P/libexec/proot/loader32" app/assets/loader32
 # ---------------------------------------------------------------- 证书
 cp /etc/ssl/certs/ca-certificates.crt app/assets/ca-certificates.crt
 
-# ---------------------------------------------------------------- 中文消息表（可选）
-if [ -d dl/language-pack ]; then
-  log "生成本机构建对应的中文消息表"
-  mkdir -p dl/server && rm -rf dl/server/* && tar -xzf dl/vscode_server_web.tar.gz -C dl/server --strip-components=1
-  node make-nls.js dl/server dl/language-pack app/assets/nls.zh-cn.js
-else
-  log "跳过中文消息表（shell 会回落到官方 CDN）"
-fi
+# ---------------------------------------------------------------- 清理 VS Code 残留资产
+rm -f app/assets/vscode.tar.gz app/assets/code app/assets/code.gz app/assets/nls.zh-cn.js
 
 # ---------------------------------------------------------------- 构建工具
 log "拉取 ARM 版 aapt2 / zipalign 与 android.jar"
@@ -94,5 +89,5 @@ if [ ! -f dl/bt/android-14/lib/d8.jar ]; then
   unzip -q -o dl/build-tools.zip -d dl/bt
 fi
 
-chmod +x dl/sdktools/build-tools/aapt2 dl/sdktools/build-tools/zipalign app/assets/code
+chmod +x dl/sdktools/build-tools/aapt2 dl/sdktools/build-tools/zipalign
 log "就绪：现在可以执行 bash build.sh"

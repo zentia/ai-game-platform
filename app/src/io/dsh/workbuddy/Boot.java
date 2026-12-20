@@ -1,4 +1,4 @@
-package io.dsh.vscode;
+package io.dsh.workbuddy;
 
 import android.content.Context;
 import android.util.Log;
@@ -15,14 +15,12 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 
-/** 负责：解压资源、启动 proot、拉起 VS Code 服务端、写日志 */
+/** 负责：解压资源、启动 proot、拉起 WorkBuddy Code CLI 服务、写日志 */
 public final class Boot {
-    public static final String TAG = "VSCodeAPK";
+    public static final String TAG = "WorkBuddyAPK";
     public static final int PORT = 18081;
     /** 每次改动解压/启动逻辑都要加一，用于判断是否需要重新解压 */
-    private static final String BUILD = "2.5";
-    /** 与 assets/vscode.tar.gz 对应的构建 commit（换包时要一起改） */
-    static final String COMMIT = "5333c1dd678257d8b3d71cbd683e0923ad2d3d0d";
+    private static final String BUILD = "1.0-workbuddy";
 
     private static Process proc;
     private static File base;
@@ -54,15 +52,15 @@ public final class Boot {
                     log("FATAL: " + Log.getStackTraceString(t));
                 }
             }
-        }, "vscode-boot").start();
+        }, "workbuddy-boot").start();
     }
 
     private static File pickLogFile(Context ctx) {
         File d = new File("/sdcard/Download");
-        if (d.isDirectory() && d.canWrite()) return new File(d, "vscode-apk.log");
+        if (d.isDirectory() && d.canWrite()) return new File(d, "workbuddy-apk.log");
         File ext = ctx.getExternalFilesDir(null);
-        if (ext != null) return new File(ext, "vscode-apk.log");
-        return new File(ctx.getFilesDir(), "vscode-apk.log");
+        if (ext != null) return new File(ext, "workbuddy-apk.log");
+        return new File(ctx.getFilesDir(), "workbuddy-apk.log");
     }
 
     public static void log(String msg) {
@@ -79,26 +77,27 @@ public final class Boot {
         File rootfs = new File(base, "rootfs");
         File stamp = new File(base, "installed.stamp");
 
-        // 用户数据与 CLI 缓存放在 rootfs 之外：升级/重解压都不会丢插件、设置和登录态
+        // 会话、记忆、登录态与工作区放在 rootfs 之外：升级/重解压都不会丢
         File persist = new File(base, "persist");
         persist.mkdirs();
-        File hostData = new File(persist, "data");
-        File hostCli = new File(persist, "cli");
-        if (!hostData.exists()) {
-            File old = new File(rootfs, "root/data");
-            if (old.isDirectory()) log("迁移旧数据: " + old.renameTo(hostData));
+        File hostCb = new File(persist, ".codebuddy");
+        File hostCopilot = new File(persist, ".copilot");
+        File hostWorkspace = new File(persist, "workspace");
+        hostCb.mkdirs();
+        hostCopilot.mkdirs();
+        hostWorkspace.mkdirs();
+
+        // 从旧环境导出的备份放在 /sdcard/Download 时，首装自动导入，无需用户操作
+        if (!new File(hostCb, "settings.json").exists()) {
+            File bak = new File("/sdcard/Download", "codebuddy-backup.tar.gz");
+            if (bak.isFile() && bak.length() > 0) {
+                log("导入 WorkBuddy 备份: " + bak.length() + " bytes");
+                try { new TarX(LOG).extract(bak, persist); }
+                catch (Throwable t) { log("导入备份失败: " + t); }
+            }
         }
-        hostData.mkdirs();
-        if (!hostCli.exists()) {
-            File old = new File(rootfs, "root/.vscode");
-            if (old.isDirectory()) log("迁移旧 CLI 缓存: " + old.renameTo(hostCli));
-        }
-        hostCli.mkdirs();
-        File hostCodex = new File(persist, "codex");
-        hostCodex.mkdirs();
-        new File(hostCli, "cli").mkdirs();
-        pruneOtherServers(new File(hostCli, "cli/serve-web"));
-        String want = BUILD + "-" + PORT + "-" + COMMIT;
+
+        String want = BUILD + "-" + PORT;
         String have = stamp.exists() ? readText(stamp) : "";
 
         if (!want.equals(have)) {
@@ -109,19 +108,18 @@ public final class Boot {
             new TarX(LOG).extract(tar, rootfs);
             tar.delete();
 
-            log("解压 VS Code 服务端（660MB，第一次要几分钟）…");
-            File vtar = new File(base, "vscode.tar.gz");
-            copyAsset(ctx, "vscode.tar.gz", vtar);
-            File srvCache = new File(hostCli, "cli/serve-web/" + COMMIT);
-            srvCache.getParentFile().mkdirs();
-            new TarX(LOG, 1).extract(vtar, srvCache);
+            log("解压 WorkBuddy Code CLI（约 300MB）…");
+            File ctar = new File(base, "cli.tar.gz");
+            copyAsset(ctx, "cli.tar.gz", ctar);
+            new TarX(LOG, 1).extract(ctar, new File(rootfs, "opt/workbuddy-cli"));
+            ctar.delete();
 
-            // 官方 CLI：登录态靠它下发的 cookie（vscode-cli-secret-half / vscode-secret-key-path）才能持久化
-            File cli = new File(rootfs, "opt/vscode/code");
-            new File(rootfs, "opt/vscode").mkdirs();
-            copyAsset(ctx, "code", cli);
-            chmod(cli, 0755);
-            vtar.delete();
+            log("解压 Node.js（约 100MB）…");
+            File ntar = new File(base, "node.tar.gz");
+            copyAsset(ctx, "node.tar.gz", ntar);
+            new TarX(LOG).extract(ntar, new File(rootfs, "opt"));
+            ntar.delete();
+            chmod(new File(rootfs, "opt/node/bin/node"), 0755);
 
             File lib = new File(base, "lib");
             lib.mkdirs();
@@ -139,15 +137,14 @@ public final class Boot {
 
             diag(new File(rootfs, "usr/bin/env"));
             diag(new File(rootfs, "bin/bash"));
-            diag(new File(hostCli, "cli/serve-web/" + COMMIT + "/bin/code-server"));
+            diag(new File(rootfs, "opt/node/bin/node"));
+            diag(new File(rootfs, "opt/workbuddy-cli/bin/codebuddy"));
 
             new File(base, "tmp").mkdirs();
-            new File(rootfs, "root/data").mkdirs();      // 绑定点占位
-            new File(rootfs, "root/.vscode").mkdirs();   // 绑定点占位
-            new File(rootfs, "root/.codex").mkdirs();    // 绑定点占位
+            new File(rootfs, "root/.codebuddy").mkdirs(); // 绑定点占位
+            new File(rootfs, "root/workspace").mkdirs();  // 绑定点占位
             new File(rootfs, "dev/pts").mkdirs();        // pty 绑定点
             new File(rootfs, "dev/shm").mkdirs();
-            new File(rootfs, "root/workspace").mkdirs();
             writeText(stamp, want);
             log("解压完成");
         }
@@ -155,19 +152,7 @@ public final class Boot {
         ensureCaCerts(ctx, rootfs);
     }
 
-    /** 只保留打包对应的服务端版本，清掉自动升级留下的半成品 */
-    private static void pruneOtherServers(File dir) {
-        File[] kids = dir.listFiles();
-        if (kids == null) return;
-        for (File k : kids) {
-            if (k.isDirectory() && !k.getName().equals(COMMIT)) {
-                deleteTree(k);
-                log("清理多余的服务端缓存: " + k.getName());
-            }
-        }
-    }
-
-    /** ubuntu-base 不带 CA 证书：没有它扩展主机的 HTTPS 全部验签失败（GitHub 登录、Codex 都会挂） */
+    /** ubuntu-base 不带 CA 证书：没有它 CLI 的 HTTPS 请求会验签失败 */
     private static void ensureCaCerts(Context ctx, File rootfs) {
         try {
             File dir = new File(rootfs, "etc/ssl/certs");
@@ -194,32 +179,29 @@ public final class Boot {
     private static void spawn() throws Exception {
         File rootfs = new File(base, "rootfs");
         File proot = new File(base, "proot");
+        File persist = new File(base, "persist");
         String[] cmd = new String[] {
                 proot.getAbsolutePath(),
                 "--link2symlink", "-0",
                 "-r", rootfs.getAbsolutePath(),
-                "-w", "/root",
+                "-w", "/root/workspace",
                 "-b", "/dev", "-b", "/dev/pts", "-b", "/dev/shm",
                 "-b", "/dev/urandom:/dev/random",
                 "-b", "/proc", "-b", "/proc/self/fd:/dev/fd", "-b", "/sys",
                 "-b", "/sdcard:/sdcard",
-                "-b", new File(base, "persist/data").getAbsolutePath() + ":/root/data",
-                "-b", new File(base, "persist/cli").getAbsolutePath() + ":/root/.vscode",
-                "-b", new File(base, "persist/codex").getAbsolutePath() + ":/root/.codex",
+                "-b", new File(persist, ".codebuddy").getAbsolutePath() + ":/root/.codebuddy",
+                "-b", new File(persist, ".copilot").getAbsolutePath() + ":/root/.copilot",
+                "-b", new File(persist, "workspace").getAbsolutePath() + ":/root/workspace",
                 "/usr/bin/env", "-i",
                 "HOME=/root",
-                "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+                "PATH=/opt/node/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
                 "LANG=C.UTF-8", "TERM=xterm",
                 "SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt",
                 "NODE_EXTRA_CA_CERTS=/etc/ssl/certs/ca-certificates.crt",
-                "/opt/vscode/code", "serve-web",
+                "/opt/node/bin/node", "/opt/workbuddy-cli/bin/codebuddy",
+                "--serve",
                 "--host", "127.0.0.1", "--port", String.valueOf(PORT),
-                "--without-connection-token",
-                "--accept-server-license-terms",
-                "--disable-telemetry",
-                "--commit-id", COMMIT,
-                "--server-data-dir", "/root/data",
-                "--default-folder", "/root/workspace"
+                "--auth", "none"
         };
 
         ProcessBuilder pb = new ProcessBuilder(cmd);

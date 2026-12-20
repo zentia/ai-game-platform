@@ -13,11 +13,11 @@ mkdir -p build/classes build/dex
 
 echo "== javac"
 javac -source 8 -target 8 -nowarn -bootclasspath "$JAR" -classpath "$JAR" \
-  -d build/classes app/src/io/dsh/vscode/*.java 2>&1 | grep -v "^Note:" || true
+  -d build/classes app/src/io/dsh/workbuddy/*.java 2>&1 | grep -v "^Note:" || true
 
 echo "== d8"
 java -cp dl/bt/android-14/lib/d8.jar com.android.tools.r8.D8 \
-  --lib "$JAR" --min-api 26 --output build/dex build/classes/io/dsh/vscode/*.class
+  --lib "$JAR" --min-api 26 --output build/dex build/classes/io/dsh/workbuddy/*.class
 
 echo "== aapt2 compile"
 if [ -d app/res ]; then

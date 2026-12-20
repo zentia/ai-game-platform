@@ -1,4 +1,4 @@
-package io.dsh.vscode;
+package io.dsh.workbuddy;
 
 import android.Manifest;
 import android.app.Activity;
@@ -49,7 +49,7 @@ public class MainActivity extends Activity {
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(Color.BLACK);
 
-        // 登录态依赖 cookie（vscode-cli-secret-half / vscode-secret-key-path），必须持久化
+        // 登录态依赖 cookie，必须持久化
         CookieManager cm = CookieManager.getInstance();
         cm.setAcceptCookie(true);
 
@@ -69,26 +69,9 @@ public class MainActivity extends Activity {
         s.setSupportMultipleWindows(true);
         s.setJavaScriptCanOpenWindowsAutomatically(true);
 
-        // 站外链接（GitHub 登录授权等）交给系统浏览器：不要让 WebView 离开 VS Code，
-        // 否则页面被销毁，设备的登录轮询就断了。
+        // 站外链接（登录授权等）交给系统浏览器：不要让 WebView 离开本应用，
+        // 否则页面被销毁，登录轮询就断了。
         WebViewClient wc = new WebViewClient() {
-            /**
-             * 官方 CDN 上的中文消息表和本机构建对不上（25542 条 vs 28428 条，整表错位，
-             * 于是界面里冒出 {0}/{1}）。这里用打包时按本机构建生成的对齐表顶替。
-             */
-            @Override public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest req) {
-                String url = req.getUrl().toString();
-                if (url.contains("vscode-unpkg.net") && url.contains("/zh-cn/")) {
-                    try {
-                        return new WebResourceResponse("application/javascript", "UTF-8",
-                                getAssets().open("nls.zh-cn.js"));
-                    } catch (Throwable t) {
-                        Boot.log("注入中文消息表失败: " + t);
-                    }
-                }
-                return null;
-            }
-
             @Override public boolean shouldOverrideUrlLoading(WebView v, String url) {
                 return routeUrl(url);
             }
@@ -211,7 +194,7 @@ public class MainActivity extends Activity {
                             @Override public void run() {
                                 if (loaded) return;
                                 loaded = true;
-                                web.loadUrl("http://127.0.0.1:" + Boot.PORT + "/?folder=/root/workspace");
+                                web.loadUrl("http://127.0.0.1:" + Boot.PORT + "/");
                                 web.setVisibility(View.VISIBLE);
                                 h.postDelayed(new Runnable() {
                                     @Override public void run() { status.setVisibility(View.GONE); }

@@ -1,4 +1,4 @@
-package io.dsh.vscode;
+package io.dsh.workbuddy;
 
 import java.io.File;
 import java.io.FileOutputStream;
