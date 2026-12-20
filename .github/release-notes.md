@@ -1,4 +1,4 @@
-把 **WorkBuddy Code CLI** 与 Node.js、一套迷你 Linux 一起打进 APK。装上就能在安卓平板/手机上使用 WorkBuddy 的 Web UI，不需要电脑。
+把 **WorkBuddy Code CLI** 与 Node.js、一套迷你 Linux 一起打进 APK；仓库同时提供 **Godot 4.3 引擎启动壳**与云端出包链，目标是手机上的 WorkBuddy + Godot AI 游戏引擎。装上就能在安卓平板/手机上使用 WorkBuddy 的 Web UI，不需要电脑。
 
 > 非官方项目：CLI 由构建脚本从 npm 官方包下载，仓库只提供构建脚本，不分发二进制。
 
@@ -24,9 +24,18 @@
 
 ## 功能
 
-WorkBuddy Code CLI 自带 Web UI · 内置终端（Ubuntu 24.04 + bash）· 会话、记忆与登录态持久化 · 直接编辑 `/sdcard` · 后台保活 · 升级不丢数据
+WorkBuddy Code CLI 自带 Web UI · 内置终端（Ubuntu 24.04 + bash）· 会话、记忆与登录态持久化 · 直接编辑 `/sdcard` · 后台保活 · 升级不丢数据 · 本地 Web UI 启用密码鉴权并自动登录 · 切后台回前台黑屏时重建 WebView · 服务端进程退出后自愈重拉 · WebView 文件上传/下载 · 日志缓冲写与 1MB 轮转
 
 首次启动时若 `/sdcard/Download/codebuddy-backup.tar.gz` 存在，会自动导入其中的 `.codebuddy` 与 `.copilot` 数据。
+
+## AI 游戏引擎闭环（本版新增）
+
+- `godot/boot/`：极简 Godot 4.3 引擎启动壳（GL Compatibility），AI 往里生成 GDScript / 场景
+- `.github/workflows/build_godot_web.yml`：云端 Godot headless 导出 Web 产物并上传 artifact
+- 设备侧编排（`scripts/ai_loop.mjs`、`scripts/device_mcp.mjs`）：校验工程文本、触发 CI、一键部署产物并起静态服务
+- WebView 打开 `http://127.0.0.1:18082/` 即可运行导出的 Godot 内容；完整闭环见 `doc/AI_GAME_ENGINE_LOOP.md`
+
+> Godot 运行时尚未并入本 APK；当前通过 Web 导出产物在 WebView 中运行，单 APK 合并是下一步。
 
 ## 源码
 
