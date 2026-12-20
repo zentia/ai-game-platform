@@ -1,4 +1,4 @@
-把 **WorkBuddy Code CLI** 与 Node.js、一套迷你 Linux 一起打进 APK。装上就能在安卓平板/手机上使用 WorkBuddy 的 Web UI，不需要 VS Code，也不需要电脑。
+把 **WorkBuddy Code CLI** 与 Node.js、一套迷你 Linux 一起打进 APK。装上就能在安卓平板/手机上使用 WorkBuddy 的 Web UI，不需要电脑。
 
 > 非官方项目：CLI 由构建脚本从 npm 官方包下载，仓库只提供构建脚本，不分发二进制。
 

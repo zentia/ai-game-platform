@@ -2,7 +2,7 @@
 
 [中文](README.md) | English
 
-**WorkBuddy Code CLI**, Node.js and a minimal Linux rootfs packed into an Android APK. Install it on a tablet or phone and use the WorkBuddy Web UI — no VS Code, no PC, no Termux required.
+**WorkBuddy Code CLI**, Node.js and a minimal Linux rootfs packed into an Android APK. Install it on a tablet or phone and use the WorkBuddy Web UI — no PC or Termux required.
 
 > Unofficial project: the build scripts download the CLI from the official npm package; this repository ships build scripts only, no binaries.
 

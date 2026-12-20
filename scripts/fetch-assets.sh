@@ -68,7 +68,7 @@ cp "$P/libexec/proot/loader32" app/assets/loader32
 # ---------------------------------------------------------------- 证书
 cp /etc/ssl/certs/ca-certificates.crt app/assets/ca-certificates.crt
 
-# ---------------------------------------------------------------- 清理 VS Code 残留资产
+# ---------------------------------------------------------------- 清理旧版残留资产
 rm -f app/assets/vscode.tar.gz app/assets/code app/assets/code.gz app/assets/nls.zh-cn.js
 
 # ---------------------------------------------------------------- 构建工具
