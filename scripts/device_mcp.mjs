@@ -8,7 +8,7 @@ import { validateProject, triggerBuild, REPO_ROOT } from './ai_loop.mjs';
 const TOOLS = [
   {
     name: 'validate_project',
-    description: '校验 games/wuxia 的 Godot 工程文本（GDScript / 场景，设备可跑）',
+    description: '校验 godot/boot 引擎壳的 Godot 工程文本（GDScript / 场景，设备可跑）',
     inputSchema: { type: 'object', properties: {} },
   },
   {

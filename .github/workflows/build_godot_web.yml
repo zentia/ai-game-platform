@@ -1,4 +1,4 @@
-name: Godot Web Export (Wandering Blade)
+name: Godot Web Export (Engine Shell)
 
 # 阶段 1：产物交给手机 WebView 跑，不改 workbuddy-android 的 APK 构建。
 # 设备侧触发：node scripts/ai_loop.mjs --trigger-only --workflow build_godot_web.yml
@@ -31,13 +31,13 @@ jobs:
         run: |
           mkdir -p artifact
           /tmp/godot-bin/Godot_v4.3-stable_linux.x86_64 \
-            --headless --path games/wuxia \
+            --headless --path godot/boot \
             --export-release "Web" "$PWD/artifact/index.html"
           ls -lh artifact/
 
       - uses: actions/upload-artifact@v4
         with:
-          name: wanderingblade-web-${{ github.run_number }}
+          name: workbuddy-godot-web-${{ github.run_number }}
           path: artifact/
           retention-days: 14
           if-no-files-found: error

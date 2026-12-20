@@ -17,8 +17,8 @@ const DEFAULT_REPO = process.env.ZENGINE_REPO || 'zentia/workbuddy-android';
 
 /** 只做文本校验：Godot 工程文件齐全、GDScript 与场景可读 */
 export function validateProject(root = REPO_ROOT) {
-  const result = { status: 'ok', project: 'games/wuxia', scripts: [], scenes: [], errors: [] };
-  const game = path.join(root, 'games', 'wuxia');
+  const result = { status: 'ok', project: 'godot/boot', scripts: [], scenes: [], errors: [] };
+  const game = path.join(root, 'godot', 'boot');
   for (const f of ['project.godot', 'export_presets.cfg']) {
     if (!fs.existsSync(path.join(game, f))) result.errors.push(`缺少 ${f}`);
   }

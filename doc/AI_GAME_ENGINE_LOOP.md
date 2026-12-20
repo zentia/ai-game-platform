@@ -2,7 +2,7 @@
 
 目标：把本仓库改造成**一个 APK = WorkBuddy CLI / Web UI（AI 层）+ Godot 运行时（引擎层）**的手机版 AI 游戏引擎。
 
-ZEngine 引擎本体已冻结、不再投入；游戏内容 `games/wuxia`（Godot 4.3）与设备侧编排已迁入本仓库。
+ZEngine 引擎本体与 Wandering Blade demo（`games/wuxia`）都留在 zengine 仓库、不再动；本仓库只保留 Godot 引擎启动壳与设备侧编排。
 
 约束：**只有手机**。所以闭环收敛为 —— 手机负责"AI 编排 + 运行"，编译和出包交给 GitHub Actions 云端。
 
@@ -10,8 +10,8 @@ ZEngine 引擎本体已冻结、不再投入；游戏内容 `games/wuxia`（Godo
 
 | 部件 | 作用 |
 | --- | --- |
-| `games/wuxia/` | Godot 4.3 工程（GL Compatibility、纯文本 GDScript / `.tscn`），含 Android 与 Web 导出 preset |
-| `.github/workflows/build_godot_web.yml` | `workflow_dispatch` → 云端 Godot 4.3 headless 导出 Web 产物 → `upload-artifact`（`wanderingblade-web-<run_number>`） |
+| `godot/boot/` | 极简 Godot 4.3 引擎启动壳（`project.godot`、Android + Web 导出 preset、空场景 + `main.gd`），AI 往里生成内容 |
+| `.github/workflows/build_godot_web.yml` | `workflow_dispatch` → 云端 Godot 4.3 headless 导出 Web 产物 → `upload-artifact`（`workbuddy-godot-web-<run_number>`） |
 | `scripts/godot_web_serve.mjs` | 设备侧 Node 静态服务（默认 `/sdcard/Download/DSH-Go/godot-web`、18082），带 COOP/COEP 头供 wasm 多线程使用 |
 | `.mcp.json` + `scripts/ai_loop.mjs` + `scripts/device_mcp.mjs` | 设备侧编排：`validate_project` / `trigger_build` / `project_root`，只用 Node 内置模块 |
 
@@ -25,7 +25,7 @@ CLI 在 proot 里以 `/root/workspace` 为工作目录（宿主 `persist/workspa
 
 ## 闭环
 
-1. **AI 改文本**：`games/wuxia/scripts/*.gd`、`scenes/*.tscn`、`project.godot`
+1. **AI 改文本**：`godot/boot/scripts/*.gd`、`scenes/*.tscn`、`project.godot`
 2. **本地校验**（纯文本，秒级）：`node scripts/ai_loop.mjs`，输出工程文件、GDScript 与场景列表
 3. **触发云端导出**：`node scripts/ai_loop.mjs --trigger`（默认 `build_godot_web.yml`），或 MCP 工具 `mcp__workbuddy-device__trigger_build`
 4. Actions 下载 artifact 并解压到 `/sdcard/Download/DSH-Go/godot-web`
