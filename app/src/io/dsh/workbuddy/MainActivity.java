@@ -16,6 +16,8 @@ import android.view.WindowManager;
 import android.net.Uri;
 import android.os.Message;
 import android.webkit.CookieManager;
+import android.webkit.RenderProcessGoneDetail;
+import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebResourceRequest;
@@ -27,12 +29,25 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 
 public class MainActivity extends Activity {
+    private FrameLayout root;
     private WebView web;
     private TextView status;
     private ScrollView logView;
     private TextView logText;
     private final Handler h = new Handler(Looper.getMainLooper());
     private volatile boolean loaded = false;
+    private boolean wasPaused = false;
+    private boolean recreating = false;
+    private final int[] cutoutPadding = new int[4];
+
+    /** 黑屏时（状态栏已隐藏）也要能唤出日志，所以挂在 root / WebView / status 三处 */
+    private final View.OnLongClickListener showLog = new View.OnLongClickListener() {
+        @Override public boolean onLongClick(View v) {
+            logText.setText("（点按日志重新加载页面）\n\n" + Boot.readLog(60000));
+            logView.setVisibility(logView.getVisibility() == View.GONE ? View.VISIBLE : View.GONE);
+            return true;
+        }
+    };
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -46,65 +61,15 @@ public class MainActivity extends Activity {
             requestPermissions(new String[] { Manifest.permission.WRITE_EXTERNAL_STORAGE }, 1);
         }
 
-        FrameLayout root = new FrameLayout(this);
+        root = new FrameLayout(this);
         root.setBackgroundColor(Color.BLACK);
 
         // 登录态依赖 cookie，必须持久化
         CookieManager cm = CookieManager.getInstance();
         cm.setAcceptCookie(true);
 
-        web = new WebView(this);
-        web.setFocusable(true);
-        web.setFocusableInTouchMode(true);
-        web.requestFocus();
-        WebSettings s = web.getSettings();
-        s.setJavaScriptEnabled(true);
-        s.setDomStorageEnabled(true);
-        s.setDatabaseEnabled(true);
-        s.setAllowFileAccess(true);
-        s.setAllowContentAccess(true);
-        s.setUseWideViewPort(true);
-        s.setLoadWithOverviewMode(false);
-        s.setMediaPlaybackRequiresUserGesture(false);
-        s.setSupportMultipleWindows(true);
-        s.setJavaScriptCanOpenWindowsAutomatically(true);
-
-        // 站外链接（登录授权等）交给系统浏览器：不要让 WebView 离开本应用，
-        // 否则页面被销毁，登录轮询就断了。
-        WebViewClient wc = new WebViewClient() {
-            @Override public boolean shouldOverrideUrlLoading(WebView v, String url) {
-                return routeUrl(url);
-            }
-            @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest req) {
-                return routeUrl(req.getUrl().toString());
-            }
-        };
-        web.setWebViewClient(wc);
-
-        web.setWebChromeClient(new WebChromeClient() {
-            @Override public boolean onCreateWindow(WebView view, boolean isDialog, boolean isUserGesture, Message resultMsg) {
-                // window.open / target=_blank：同样甩给系统浏览器
-                final WebView probe = new WebView(MainActivity.this);
-                probe.setWebViewClient(new WebViewClient() {
-                    @Override public boolean shouldOverrideUrlLoading(WebView v, String url) {
-                        routeUrl(url);
-                        return true;
-                    }
-                    @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest req) {
-                        routeUrl(req.getUrl().toString());
-                        return true;
-                    }
-                });
-                WebView.WebViewTransport t = (WebView.WebViewTransport) resultMsg.obj;
-                t.setWebView(probe);
-                resultMsg.sendToTarget();
-                return true;
-            }
-        });
-        web.setBackgroundColor(Color.BLACK);
-        cm.setAcceptThirdPartyCookies(web, true);
-        web.clearCache(true);
-        root.addView(web, new FrameLayout.LayoutParams(-1, -1));
+        web = createWebView();
+        root.addView(web, 0, new FrameLayout.LayoutParams(-1, -1));
 
         // 刘海屏适配：允许窗口把内容绘制到屏幕短边的刘海区域，同时只把
         // WebView 内容避开系统尚未避让的那部分刘海，避免顶部工具栏被遮挡。
@@ -126,7 +91,11 @@ public class MainActivity extends Activity {
                         right = Math.max(0, cutout.getSafeInsetRight() - insets.getSystemWindowInsetRight());
                         bottom = Math.max(0, cutout.getSafeInsetBottom() - insets.getSystemWindowInsetBottom());
                     }
-                    web.setPadding(left, top, right, bottom);
+                    cutoutPadding[0] = left;
+                    cutoutPadding[1] = top;
+                    cutoutPadding[2] = right;
+                    cutoutPadding[3] = bottom;
+                    applyCutoutPadding(web);
                     return insets;
                 }
             });
@@ -145,25 +114,132 @@ public class MainActivity extends Activity {
         logText.setTextSize(10);
         logText.setTypeface(android.graphics.Typeface.MONOSPACE);
         logText.setPadding(24, 24, 24, 24);
+        logText.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                logView.setVisibility(View.GONE);
+                recreateWebView();
+            }
+        });
         logView.addView(logText);
         logView.setVisibility(View.GONE);
         root.addView(logView, new FrameLayout.LayoutParams(-1, -1));
 
         setContentView(root);
 
-        // 长按状态栏显示日志
-        status.setOnLongClickListener(new View.OnLongClickListener() {
-            @Override public boolean onLongClick(View v) {
-                logText.setText(Boot.readLog(60000));
-                logView.setVisibility(logView.getVisibility() == View.GONE ? View.VISIBLE : View.GONE);
-                return true;
-            }
-        });
+        root.setOnLongClickListener(showLog);
+        status.setOnLongClickListener(showLog);
 
         Intent svc = new Intent(this, ServerService.class);
         if (Build.VERSION.SDK_INT >= 26) startForegroundService(svc); else startService(svc);
 
         waitForServer();
+    }
+
+    private WebView createWebView() {
+        WebView w = new WebView(this);
+        w.setFocusable(true);
+        w.setFocusableInTouchMode(true);
+        w.requestFocus();
+        WebSettings s = w.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true);
+        s.setDatabaseEnabled(true);
+        s.setAllowFileAccess(true);
+        s.setAllowContentAccess(true);
+        s.setUseWideViewPort(true);
+        s.setLoadWithOverviewMode(false);
+        s.setMediaPlaybackRequiresUserGesture(false);
+        s.setSupportMultipleWindows(true);
+        s.setJavaScriptCanOpenWindowsAutomatically(true);
+
+        // 站外链接（登录授权等）交给系统浏览器：不要让 WebView 离开本应用，
+        // 否则页面被销毁，登录轮询就断了。
+        w.setWebViewClient(new WebViewClient() {
+            @Override public boolean shouldOverrideUrlLoading(WebView v, String url) {
+                return routeUrl(url);
+            }
+            @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest req) {
+                return routeUrl(req.getUrl().toString());
+            }
+            @Override public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail detail) {
+                // 后台内存紧张时系统会回收渲染进程；返回 true 自己处理，否则整个 App 会被杀掉
+                Boot.log("WebView 渲染进程被回收，重建页面");
+                h.post(new Runnable() {
+                    @Override public void run() { recreateWebView(); }
+                });
+                return true;
+            }
+        });
+
+        w.setWebChromeClient(new WebChromeClient() {
+            @Override public boolean onCreateWindow(WebView view, boolean isDialog, boolean isUserGesture, Message resultMsg) {
+                // window.open / target=_blank：同样甩给系统浏览器
+                final WebView probe = new WebView(MainActivity.this);
+                probe.setWebViewClient(new WebViewClient() {
+                    @Override public boolean shouldOverrideUrlLoading(WebView v, String url) {
+                        routeUrl(url);
+                        return true;
+                    }
+                    @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest req) {
+                        routeUrl(req.getUrl().toString());
+                        return true;
+                    }
+                });
+                WebView.WebViewTransport t = (WebView.WebViewTransport) resultMsg.obj;
+                t.setWebView(probe);
+                resultMsg.sendToTarget();
+                return true;
+            }
+        });
+        w.setBackgroundColor(Color.BLACK);
+        CookieManager.getInstance().setAcceptThirdPartyCookies(w, true);
+        w.clearCache(true);
+        w.setOnLongClickListener(showLog);
+        applyCutoutPadding(w);
+        return w;
+    }
+
+    private void applyCutoutPadding(WebView w) {
+        if (w != null) w.setPadding(cutoutPadding[0], cutoutPadding[1], cutoutPadding[2], cutoutPadding[3]);
+    }
+
+    /** 渲染进程消失后 WebView 实例不可再用，必须整个换掉并重新走一遍等待/加载 */
+    private synchronized void recreateWebView() {
+        if (recreating || isFinishing()) return;
+        recreating = true;
+        try {
+            if (web != null) {
+                root.removeView(web);
+                web.destroy();
+            }
+            loaded = false;
+            web = createWebView();
+            root.addView(web, 0, new FrameLayout.LayoutParams(-1, -1));
+            logView.setVisibility(View.GONE);
+            status.setText("页面被系统回收，正在重新加载…\n长按任意处查看日志");
+            status.setVisibility(View.VISIBLE);
+            waitForServer();
+        } finally {
+            recreating = false;
+        }
+    }
+
+    /** 回前台时探一次页面是否还活着：渲染进程被回收时探针不会有正常回调 */
+    private void restoreIfNeeded() {
+        final WebView current = web;
+        if (current == null || !loaded) return;
+        final boolean[] alive = { false };
+        current.evaluateJavascript("document.readyState", new ValueCallback<String>() {
+            @Override public void onReceiveValue(String value) {
+                alive[0] = value != null && !"null".equals(value) && !value.isEmpty();
+                if (!alive[0] && current == web) recreateWebView();
+            }
+        });
+        h.postDelayed(new Runnable() {
+            @Override public void run() {
+                if (!alive[0] && current == web && loaded) recreateWebView();
+            }
+        }, 3000);
     }
 
     /** 本机地址留在 WebView 内，其它统统跳系统浏览器 */
@@ -239,8 +315,20 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    protected void onResume() {
+        super.onResume();
+        if (web != null) web.onResume();
+        if (wasPaused) {
+            wasPaused = false;
+            if (loaded) restoreIfNeeded();
+        }
+    }
+
+    @Override
     protected void onPause() {
         super.onPause();
+        if (web != null) web.onPause();
+        wasPaused = true;
         CookieManager.getInstance().flush();
     }
 

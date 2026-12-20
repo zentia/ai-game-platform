@@ -23,7 +23,7 @@
 - **Edit files on your phone**: `/sdcard` is mounted into the Linux side
 - **Works offline**: the server runs locally on the device (`127.0.0.1:18081`)
 - **Stays alive in background**: a foreground service keeps the server running
-- **Logs on demand**: long-press the startup status to read `workbuddy-apk.log`
+- **Logs on demand**: long-press anywhere to read `workbuddy-apk.log`; tap the log to reload the page
 
 ## How it fits together
 
