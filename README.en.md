@@ -2,6 +2,8 @@
 
 [中文](README.md) | English
 
+> Goal: turn this repo into a **WorkBuddy + Godot** mobile AI game engine; see [doc/AI_GAME_ENGINE_LOOP.md](doc/AI_GAME_ENGINE_LOOP.md) for the orchestration loop.
+
 **WorkBuddy Code CLI**, Node.js and a minimal Linux rootfs packed into an Android APK. Install it on a tablet or phone and use the WorkBuddy Web UI — no PC or Termux required.
 
 > Unofficial project: the build scripts download the CLI from the official npm package; this repository ships build scripts only, no binaries.

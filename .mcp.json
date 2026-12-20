@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "workbuddy-device": {
+      "type": "stdio",
+      "command": "node",
+      "args": ["scripts/device_mcp.mjs"],
+      "description": "设备侧编排：Godot 工程校验 + 触发云端 Web 导出（只需 Node 22）"
+    }
+  }
+}
