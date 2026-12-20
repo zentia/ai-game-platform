@@ -11,7 +11,7 @@
 - 本项目**非官方**，与 Microsoft Corporation 无任何关联，未获其授权、赞助或背书。
 - 仓库中**不包含**任何微软的二进制或源码；`scripts/fetch-assets.sh` 只是让**使用者自己**从官方地址下载组件。
 - Release 中提供的 APK 是作者的**个人自用构建**，用于在自有设备上运行，不为再分发目的提供；如需使用，建议自行 `bash build.sh` 构建。
-- **VS Code**、**Visual Studio Code** 及其标志是 Microsoft Corporation 的商标。图标取自 VS Code 标志，仅用于个人构建，不代表官方。
+- **VS Code**、**Visual Studio Code** 及其标志是 Microsoft Corporation 的商标。启动图标取自 WorkBuddy 图标，仅用于个人构建，不代表官方。
 - 随 APK 分发的 **proot** 来自 Termux，采用 **GPLv2** 许可，源码见 <https://github.com/termux/proot>。
 - 使用本项目产生的任何合规责任由使用者自行承担。
 
@@ -87,4 +87,4 @@ adb install -r build/vscode.apk
 
 代码以 MIT 许可发布，见 [LICENSE](LICENSE)。
 
-VS Code、Visual Studio Code 是 Microsoft Corporation 的商标。本项目与微软无关，不包含也不分发微软的二进制文件——构建时由脚本从官方地址下载。图标取自 VS Code 标志，仅用于个人构建。
+VS Code、Visual Studio Code 是 Microsoft Corporation 的商标。本项目与微软无关，不包含也不分发微软的二进制文件——构建时由脚本从官方地址下载。启动图标取自 WorkBuddy 图标，仅用于个人构建。

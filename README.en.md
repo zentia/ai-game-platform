@@ -7,7 +7,7 @@ Official **VS Code** packed into an Android APK — proot + Ubuntu rootfs + `cod
 - This is an **unofficial** project. It is not affiliated with, authorized, sponsored or endorsed by Microsoft Corporation.
 - This repository contains **no Microsoft binaries or source code**. `scripts/fetch-assets.sh` only lets *you* download components from official endpoints.
 - The APK attached to a Release is the author's **personal build**, intended for running on hardware the author owns, and is not offered for redistribution. If you want to use this project, build it yourself with `bash build.sh`.
-- **VS Code**, **Visual Studio Code** and their logos are trademarks of Microsoft Corporation. The icon is derived from the VS Code logo for personal builds only and does not imply endorsement.
+- **VS Code**, **Visual Studio Code** and their logos are trademarks of Microsoft Corporation. The launcher icon uses the WorkBuddy icon for personal builds only and does not imply endorsement.
 - **proot** is distributed with the APK and comes from Termux under **GPLv2**; source: <https://github.com/termux/proot>.
 - Any compliance responsibility arising from use of this project rests with the user.
 
@@ -84,4 +84,4 @@ Pushing a `v*` tag builds the APK on `ubuntu-24.04-arm` and attaches it to the G
 
 Code is MIT licensed, see [LICENSE](LICENSE).
 
-VS Code and Visual Studio Code are trademarks of Microsoft Corporation. This project is not affiliated with Microsoft, and does not contain or redistribute Microsoft binaries — the build scripts fetch them from official endpoints at build time. The icon is derived from the VS Code logo and is intended for personal builds.
+VS Code and Visual Studio Code are trademarks of Microsoft Corporation. This project is not affiliated with Microsoft, and does not contain or redistribute Microsoft binaries — the build scripts fetch them from official endpoints at build time. The launcher icon uses the WorkBuddy icon and is intended for personal builds.
