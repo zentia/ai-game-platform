@@ -33,6 +33,7 @@ public final class Boot {
     private static File base;
     private static File logFile;
     private static String cliVersion = "unknown";
+    private static volatile String gatewayPassword = null;
     private static final long LOG_MAX_BYTES = 1024 * 1024;
     private static BufferedWriter logWriter;
     private static volatile String state = "idle";
@@ -286,7 +287,7 @@ public final class Boot {
                 "/opt/node/bin/node", "/opt/workbuddy-cli/bin/codebuddy",
                 "--serve",
                 "--host", "127.0.0.1", "--port", String.valueOf(PORT),
-                "--auth", "none"
+                "--auth", "password"
         };
 
         ProcessBuilder pb = new ProcessBuilder(cmd);
@@ -305,8 +306,9 @@ public final class Boot {
                 String line;
                 try {
                     while ((line = r.readLine()) != null) {
-                        lastLines(line);
-                        log("[srv] " + line);
+                        String safe = capturePassword(line);
+                        lastLines(safe);
+                        log("[srv] " + safe);
                     }
                 } catch (IOException ignored) {}
                 try { int code = p.waitFor(); log("服务端进程退出 code=" + code); } catch (Exception ignored) {}
@@ -339,6 +341,37 @@ public final class Boot {
             if (s != null) sb.append(s).append('\n');
         }
         return sb.toString();
+    }
+
+    /** 首页带 ?password= 自动登录并下发 Cookie；API 端点仍需 Cookie/Bearer */
+    public static String webUiUrl() {
+        String pw = gatewayPassword;
+        return "http://127.0.0.1:" + PORT + "/" + (pw == null ? "" : "?password=" + pw);
+    }
+
+    public static boolean passwordReady() {
+        return gatewayPassword != null;
+    }
+
+    /** CLI 启动时会打印随机密码；抓下来给 WebView 首次登录用，同时把日志里的密码脱敏 */
+    private static String capturePassword(String line) {
+        String pw = null;
+        int i = line.indexOf("password=");
+        if (i >= 0) {
+            String s = line.substring(i + "password=".length());
+            int end = 0;
+            while (end < s.length() && (Character.isLetterOrDigit(s.charAt(end))
+                    || s.charAt(end) == '-' || s.charAt(end) == '_')) end++;
+            if (end > 0) pw = s.substring(0, end);
+        }
+        if (pw == null && line.trim().startsWith("Password")) {
+            String[] parts = line.trim().split("\\s+");
+            if (parts.length >= 2) pw = parts[parts.length - 1];
+        }
+        if (pw == null || pw.isEmpty()) return line;
+        gatewayPassword = pw;
+        log("已获取 Web UI 密码");
+        return line.replace(pw, "***");
     }
 
     public static boolean isUp() {

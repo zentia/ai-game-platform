@@ -23,6 +23,7 @@
 - **Edit files on your phone**: `/sdcard` is mounted into the Linux side
 - **Works offline**: the server runs locally on the device (`127.0.0.1:18081`)
 - **Stays alive in background**: a foreground service keeps the server running
+- **Local authentication**: the CLI's `--auth password` generates a random password; the app signs in automatically on first launch and keeps the 30-day session; passwords are masked in logs
 - **File upload / download**: pick local files from the Web UI; downloads go through DownloadManager into `Download`
 - **Logs on demand**: long-press anywhere to read `workbuddy-apk.log`; tap the log to reload the page
 

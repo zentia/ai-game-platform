@@ -342,11 +342,15 @@ public class MainActivity extends Activity {
             @Override public void run() {
                 while (!isFinishing() && !loaded) {
                     if (Boot.isUp()) {
+                        // CLI 启动后才会打印密码，最多等 5s，避免只加载到登录页
+                        for (int i = 0; i < 10 && !Boot.passwordReady(); i++) {
+                            try { Thread.sleep(500); } catch (InterruptedException e) { return; }
+                        }
                         h.post(new Runnable() {
                             @Override public void run() {
                                 if (loaded) return;
                                 loaded = true;
-                                web.loadUrl("http://127.0.0.1:" + Boot.PORT + "/");
+                                web.loadUrl(Boot.webUiUrl());
                                 web.setVisibility(View.VISIBLE);
                                 h.postDelayed(new Runnable() {
                                     @Override public void run() { status.setVisibility(View.GONE); }
