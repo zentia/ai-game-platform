@@ -44,6 +44,18 @@ codebuddy --settings '{"enableAllProjectMcpServers": true}' -p \
 
 CLI 已启用 `--auth password`：调 `/api/v1/*` 要带 `gateway_session` Cookie 或 `Authorization: Bearer <password>`（密码由 CLI 启动时生成，App 首次自动登录并保存 30 天会话）。
 
+## 下载新版本 APK（加速）
+
+Release 资产从 GitHub CDN 单连接下载可能很慢。设备上用仓库自带的 `pdl.js` 做 16 并发分片下载（支持断点续传）：
+
+```sh
+node scripts/download_release.mjs                  # 最新 Release → /sdcard/Download/workbuddy.apk
+node scripts/download_release.mjs --tag v2.6.3     # 指定版本
+node scripts/download_release.mjs --conn 8 --out /sdcard/Download/wb.apk
+```
+
+脚本先查 GitHub Release API 拿最新 tag 与 `workbuddy.apk` 地址，再交给 `pdl.js` 分片下载。CDN 对 Range/并发不稳时会 `fetch failed`，**重跑同一命令即可续传**（分片保存在 `<out>.parts/`）。下载完按系统「未知来源」流程手动安装。
+
 ## 下一步：单 APK 合并
 
 - CI 导出 Godot Android（非 Gradle、arm64-v8a）→ 提取 `.so` + `.pck` + dex
