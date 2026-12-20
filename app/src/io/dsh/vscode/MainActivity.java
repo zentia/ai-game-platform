@@ -9,7 +9,9 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.view.DisplayCutout;
 import android.view.View;
+import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.net.Uri;
 import android.os.Message;
@@ -120,6 +122,32 @@ public class MainActivity extends Activity {
         cm.setAcceptThirdPartyCookies(web, true);
         web.clearCache(true);
         root.addView(web, new FrameLayout.LayoutParams(-1, -1));
+
+        // 刘海屏适配：允许窗口把内容绘制到屏幕短边的刘海区域，同时只把
+        // WebView 内容避开系统尚未避让的那部分刘海，避免顶部工具栏被遮挡。
+        if (Build.VERSION.SDK_INT >= 28) {
+            WindowManager.LayoutParams lp = getWindow().getAttributes();
+            lp.layoutInDisplayCutoutMode =
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+            getWindow().setAttributes(lp);
+
+            root.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
+                @Override
+                public WindowInsets onApplyWindowInsets(View v, WindowInsets insets) {
+                    int left = 0, top = 0, right = 0, bottom = 0;
+                    DisplayCutout cutout = insets.getDisplayCutout();
+                    if (cutout != null) {
+                        // 系统已避让的区域（状态栏/导航栏）不重复留白，只补差值
+                        left = Math.max(0, cutout.getSafeInsetLeft() - insets.getSystemWindowInsetLeft());
+                        top = Math.max(0, cutout.getSafeInsetTop() - insets.getSystemWindowInsetTop());
+                        right = Math.max(0, cutout.getSafeInsetRight() - insets.getSystemWindowInsetRight());
+                        bottom = Math.max(0, cutout.getSafeInsetBottom() - insets.getSystemWindowInsetBottom());
+                    }
+                    web.setPadding(left, top, right, bottom);
+                    return insets;
+                }
+            });
+        }
 
         status = new TextView(this);
         status.setTextColor(0xFFCCCCCC);
