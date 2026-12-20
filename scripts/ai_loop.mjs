@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /** 设备侧 AI 编排闭环：校验工程文本 + 触发云端 CI，输出状态 JSON。
  *
- *  只依赖 Node 22（workbuddy-android 的 proot 自带），不依赖 Blender /
+ *  只依赖 Node 22（proot 自带），不依赖 Blender /
  *  RenderDoc / NDK / Python —— 手机上可以直接跑。用法见 doc/AI_GAME_ENGINE_LOOP.md。
  *
  *    node scripts/ai_loop.mjs                 # 校验 Godot 工程文本
@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url';
 
 export const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DEFAULT_WORKFLOW = process.env.ZENGINE_WORKFLOW || 'build_godot_web.yml';
-const DEFAULT_REPO = process.env.ZENGINE_REPO || 'zentia/workbuddy-android';
+const DEFAULT_REPO = process.env.ZENGINE_REPO || 'zentia/workbuddy-godot';
 
 /** 只做文本校验：Godot 工程文件齐全、GDScript 与场景可读 */
 export function validateProject(root = REPO_ROOT) {

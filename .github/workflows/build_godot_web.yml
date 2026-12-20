@@ -1,6 +1,6 @@
 name: Godot Web Export (Engine Shell)
 
-# 阶段 1：产物交给手机 WebView 跑，不改 workbuddy-android 的 APK 构建。
+# 阶段 1：产物交给手机 WebView 跑，不改本仓库的 APK 构建。
 # 设备侧触发：node scripts/ai_loop.mjs --trigger-only --workflow build_godot_web.yml
 on:
   workflow_dispatch:

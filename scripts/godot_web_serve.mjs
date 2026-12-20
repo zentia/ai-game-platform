@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /** 设备侧静态服务：托管 Godot Web 导出产物，供 WebView 打开。
  *
- *  只用 Node 22 内置模块（workbuddy-android 的 proot 自带）。
+ *  只用 Node 22 内置模块（proot 自带）。
  *    node scripts/godot_web_serve.mjs --dir /sdcard/Download/DSH-Go/godot-web --port 18082
  *  然后 WebView 打开 http://127.0.0.1:18082/（MainActivity.routeUrl 允许本机地址留在 WebView）。
  */

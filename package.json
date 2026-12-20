@@ -1,5 +1,5 @@
 {
-  "name": "workbuddy-android",
+  "name": "workbuddy-godot",
   "version": "2.5.0",
   "private": true,
   "description": "WorkBuddy Code CLI packed into an Android APK (proot + Ubuntu rootfs + Node.js + codebuddy --serve)",

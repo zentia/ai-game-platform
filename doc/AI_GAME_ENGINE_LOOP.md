@@ -15,7 +15,7 @@ ZEngine 引擎本体与 Wandering Blade demo（`games/wuxia`）都留在 zengine
 | `scripts/godot_web_serve.mjs` | 设备侧 Node 静态服务（默认 `/sdcard/Download/DSH-Go/godot-web`、18082），带 COOP/COEP 头供 wasm 多线程使用 |
 | `.mcp.json` + `scripts/ai_loop.mjs` + `scripts/device_mcp.mjs` | 设备侧编排：`validate_project` / `trigger_build` / `project_root`，只用 Node 内置模块 |
 
-CLI 在 proot 里以 `/root/workspace` 为工作目录（宿主 `persist/workspace`），`/sdcard` 已挂进容器（`app/src/io/dsh/workbuddy/Boot.java:273,277`）。把本仓库放到 `/root/workspace/workbuddy-android` 并从那里启动 CLI，就会自动加载 `.mcp.json`。
+CLI 在 proot 里以 `/root/workspace` 为工作目录（宿主 `persist/workspace`），`/sdcard` 已挂进容器（`app/src/io/dsh/workbuddy/Boot.java:273,277`）。把本仓库放到 `/root/workspace/workbuddy-godot` 并从那里启动 CLI，就会自动加载 `.mcp.json`。
 
 ## 准备
 
