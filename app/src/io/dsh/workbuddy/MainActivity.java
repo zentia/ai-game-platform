@@ -166,7 +166,10 @@ public class MainActivity extends Activity {
         root.addView(godotHint, new FrameLayout.LayoutParams(-1, -2));
 
         tabBar = createTabBar();
-        root.addView(tabBar, new FrameLayout.LayoutParams(-1, -2, Gravity.TOP));
+        // 必须给确定高度：wrap_content 会被 FrameLayout/LinearLayout 连同 spacer 撑满整屏，
+        // 半透明深色背景就变成盖住整个页面的遮罩。40dp 正好是挖孔/状态栏那条安全区。
+        int tabH = (int) (40 * getResources().getDisplayMetrics().density);
+        root.addView(tabBar, new FrameLayout.LayoutParams(-1, tabH, Gravity.TOP));
         updateTabColors();
 
         setContentView(root);
