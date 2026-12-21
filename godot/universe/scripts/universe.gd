@@ -6,7 +6,7 @@ extends Node3D
 
 const SUN_R := 180.0
 const MIN_DIST := 700.0
-const MAX_DIST := 5.0e6
+const MAX_DIST := 2.0e10
 # The solar system sits on an outer arm, ~0.53 R from the galactic centre.
 const GALAXY_CENTER := Vector3(-26000.0, -1200.0, -9000.0)
 const GALAXY_R := 52000.0
@@ -17,6 +17,8 @@ const GALAXY_FADE_FROM := 12000.0
 const GALAXY_FADE_TO := 60000.0
 const CLUSTER_FADE_FROM := 4.0e5
 const CLUSTER_FADE_TO := 2.0e6
+const WEB_FADE_FROM := 3.0e7
+const WEB_FADE_TO := 2.0e9
 const ZOOM_SMOOTH := 10.0
 const PINCH_GAIN := 1.0
 const PINCH_DEADZONE := 0.001
@@ -30,6 +32,7 @@ var galaxy_mat: StandardMaterial3D
 var galaxy_core: MeshInstance3D
 var sun_marker: MeshInstance3D
 var cluster_mat: StandardMaterial3D
+var web_mat: StandardMaterial3D
 var cam_dist := 9200.0
 var cam_dist_target := 9200.0
 var cam_yaw := 0.0
@@ -162,6 +165,7 @@ func _build() -> void:
     add_child(cam)
     _build_galaxy()
     _build_cluster()
+    _build_web()
 
 func _emit_galaxy(st: SurfaceTool, rng: RandomNumberGenerator, center: Vector3,
         radius: float, count: int, spiral: bool, tint: Color) -> void:
@@ -197,6 +201,23 @@ func _build_cluster() -> void:
         ["Maffei1", Vector3(-2.4e6, 1.4e6, -1.0e6), 30000.0, 400, false, Color(1.0, 0.86, 0.75)],
         ["Sculptor", Vector3(-6.0e5, 1.8e6, 2.6e6), 38000.0, 500, true, Color(0.88, 0.92, 1.0)],
         ["M101", Vector3(2.8e6, 2.4e6, 1.8e6), 68000.0, 800, true, Color(0.95, 0.92, 0.85)],
+        ["NGC6822", Vector3(1.6e6, -1.4e6, 6.0e5), 9000.0, 300, false, Color(0.85, 0.92, 1.0)],
+        ["IC10", Vector3(2.2e6, 3.0e5, -1.1e6), 6000.0, 250, false, Color(0.90, 0.90, 1.0)],
+        ["WLM", Vector3(2.9e6, -1.6e6, 1.4e6), 7000.0, 250, false, Color(0.85, 0.90, 1.0)],
+        ["Maffei2", Vector3(-2.6e6, 1.5e6, -1.2e6), 22000.0, 350, true, Color(1.0, 0.87, 0.72)],
+        ["Circinus", Vector3(1.3e6, -3.2e6, -2.0e6), 28000.0, 350, true, Color(0.92, 0.94, 1.0)],
+        ["NGC55", Vector3(-1.2e6, 1.9e6, 3.0e6), 26000.0, 350, true, Color(0.90, 0.93, 1.0)],
+    ]
+    # Nearby galaxy groups beyond the Local Group, distributed in loose
+    # clusters rather than uniformly (the real neighbourhood is clumped).
+    var groups := [
+        [Vector3(9.0e6, 2.0e6, -4.0e6), 1.5e6, 6],
+        [Vector3(-1.1e7, -3.0e6, 5.0e6), 2.0e6, 7],
+        [Vector3(2.0e7, 8.0e6, 1.2e7), 3.0e6, 8],
+        [Vector3(-2.4e7, 1.0e7, -1.6e7), 3.5e6, 8],
+        [Vector3(6.0e6, -2.6e7, 2.0e7), 3.0e6, 7],
+        [Vector3(-4.0e7, -1.2e7, 3.0e7), 4.0e6, 8],
+        [Vector3(5.0e7, 1.5e7, -2.0e7), 5.0e6, 8],
     ]
     var st := SurfaceTool.new()
     st.begin(Mesh.PRIMITIVE_POINTS)
@@ -204,6 +225,16 @@ func _build_cluster() -> void:
     rng.seed = 20261222
     for d in defs:
         _emit_galaxy(st, rng, d[1], float(d[2]), int(d[3]), d[4], d[5])
+    for g in groups:
+        var center: Vector3 = g[0]
+        var spread: float = float(g[1])
+        for k in range(int(g[2])):
+            var c := center + Vector3(rng.randf_range(-spread, spread),
+                                      rng.randf_range(-spread, spread) * 0.5,
+                                      rng.randf_range(-spread, spread))
+            var tint := Color(rng.randf_range(0.8, 1.0), rng.randf_range(0.82, 1.0), 1.0)
+            _emit_galaxy(st, rng, c, rng.randf_range(9000.0, 38000.0),
+                    rng.randi_range(150, 400), rng.randf() > 0.45, tint)
     var galaxies := MeshInstance3D.new()
     galaxies.name = "OtherGalaxies"
     galaxies.mesh = st.commit()
@@ -217,6 +248,64 @@ func _build_cluster() -> void:
     galaxies.material_override = mat
     add_child(galaxies)
     cluster_mat = mat
+
+func _emit_filament(st: SurfaceTool, rng: RandomNumberGenerator,
+        a: Vector3, b: Vector3, count: int) -> void:
+    for i in range(count):
+        var t: float = rng.randf()
+        var w: float = 3.0e7 * (0.4 + 0.6 * sin(t * PI))
+        var p: Vector3 = a.lerp(b, t) + Vector3(rng.randf_range(-w, w),
+                rng.randf_range(-w, w), rng.randf_range(-w, w))
+        st.set_color(Color(0.62, 0.72, 1.0) * rng.randf_range(0.6, 1.0))
+        st.add_vertex(p)
+
+func _build_web() -> void:
+    # Largest scale: galaxy-cluster nodes joined by filaments (cosmic web),
+    # spanning ~1e9..1e10 light-years. One POINTS mesh, one draw call.
+    var rng := RandomNumberGenerator.new()
+    rng.seed = 20261223
+    var nodes: Array = []
+    for i in range(18):
+        var dir := Vector3(rng.randf_range(-1.0, 1.0), rng.randf_range(-1.0, 1.0),
+                           rng.randf_range(-1.0, 1.0)).normalized()
+        nodes.append(dir * rng.randf_range(1.5e9, 9.0e9))
+    var st := SurfaceTool.new()
+    st.begin(Mesh.PRIMITIVE_POINTS)
+    for n in nodes:
+        for i in range(220):
+            var p: Vector3 = n + Vector3(rng.randf_range(-1.0, 1.0),
+                    rng.randf_range(-1.0, 1.0), rng.randf_range(-1.0, 1.0)) * 2.0e8
+            st.set_color(Color(0.85, 0.88, 1.0) * rng.randf_range(0.6, 1.0))
+            st.add_vertex(p)
+    # Connect each node to its two nearest neighbours.
+    for i in range(nodes.size()):
+        var best := [-1.0, -1]
+        var second := [-1.0, -1]
+        for j in range(nodes.size()):
+            if j == i: continue
+            var d: float = nodes[i].distance_to(nodes[j])
+            if best[1] == -1 or d < best[0]:
+                second = best
+                best = [d, j]
+            elif second[1] == -1 or d < second[0]:
+                second = [d, j]
+        if best[1] >= 0:
+            _emit_filament(st, rng, nodes[i], nodes[best[1]], 160)
+        if second[1] >= 0:
+            _emit_filament(st, rng, nodes[i], nodes[second[1]], 100)
+    var web := MeshInstance3D.new()
+    web.name = "CosmicWeb"
+    web.mesh = st.commit()
+    var mat := StandardMaterial3D.new()
+    mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+    mat.vertex_color_use_as_albedo = true
+    mat.use_point_size = true
+    mat.point_size = 3.0
+    mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+    mat.albedo_color = Color(0, 0, 0)
+    web.material_override = mat
+    add_child(web)
+    web_mat = mat
 
 func _star_color(rng: RandomNumberGenerator) -> Color:
     var t: float = rng.randf()
@@ -324,8 +413,8 @@ func _place_camera() -> void:
     var d := Vector3(sin(cam_yaw) * cos(cam_pitch), -sin(cam_pitch),
                      cos(cam_yaw) * cos(cam_pitch))
     cam.position = cam_focus + d * cam_dist
-    cam.near = clampf(cam_dist * 0.001, 1.0, 5000.0)
-    cam.far = clampf(cam_dist * 8.0, 600000.0, 6.0e7)
+    cam.near = clampf(cam_dist * 0.001, 1.0, 2.0e7)
+    cam.far = clampf(cam_dist * 8.0, 600000.0, 3.0e11)
     cam.look_at(cam_focus, Vector3(0, 1, 0))
 
 func zoom(delta: float) -> void:
@@ -415,10 +504,15 @@ func _process(delta: float) -> void:
             / log(CLUSTER_FADE_TO / CLUSTER_FADE_FROM), 0.0, 1.0)
     if cluster_mat != null:
         cluster_mat.albedo_color = Color(cluster_fade, cluster_fade, cluster_fade)
+    var web_fade: float = clampf(log(maxf(cam_dist, 1.0) / WEB_FADE_FROM)
+            / log(WEB_FADE_TO / WEB_FADE_FROM), 0.0, 1.0)
+    if web_mat != null:
+        web_mat.albedo_color = Color(web_fade, web_fade, web_fade)
     if galaxy_core != null:
         galaxy_core.visible = fade > 0.05
     if sun_marker != null:
-        sun_marker.visible = fade > 0.15
+        # Meaningless (and oversized) once the cosmic web is in view.
+        sun_marker.visible = fade > 0.15 and web_fade < 0.5
         # Keep a roughly constant on-screen size across the scale jump.
         var s: float = cam_dist / 150000.0 * 4000.0
         sun_marker.scale = Vector3(s, s, s)

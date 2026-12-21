@@ -64,13 +64,11 @@ if (wheel > 0 || wheelOut > 0 || keys.length) {
             execFileSync('xdotool', ['key', k], { env });
             await sleep(200);
         }
-        for (let i = 0; i < wheel; i++) {
-            execFileSync('xdotool', ['click', '4'], { env });
-            await sleep(120);
+        if (wheel > 0) {
+            execFileSync('xdotool', ['click', '--repeat', String(wheel), '--delay', '25', '4'], { env });
         }
-        for (let i = 0; i < wheelOut; i++) {
-            execFileSync('xdotool', ['click', '5'], { env });
-            await sleep(120);
+        if (wheelOut > 0) {
+            execFileSync('xdotool', ['click', '--repeat', String(wheelOut), '--delay', '25', '5'], { env });
         }
     }
 }

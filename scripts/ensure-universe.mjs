@@ -60,6 +60,16 @@ function launch(script, logPath) {
         const npid = launch('godot-watch.mjs', WATCH_LOG);
         started.push('watch:' + npid);
     }
+    // Screenshot tooling (scripts/godot-shot.mjs) needs a virtual display.
+    if (!fs.existsSync('/tmp/.X11-unix/X99') && fs.existsSync('/usr/bin/Xvfb')) {
+        const xout = fs.openSync(WATCH_LOG, 'a');
+        const x = spawn('/usr/bin/Xvfb',
+            [':99', '-screen', '0', '1280x720x24', '-nolisten', 'tcp'],
+            { detached: true, stdio: ['ignore', xout, xout] });
+        x.unref();
+        fs.closeSync(xout);
+        started.push('xvfb:' + x.pid);
+    }
     if (started.length) {
         fs.appendFileSync(GUARD_LOG,
             new Date().toISOString() + ' ' + started.join(' ') + '\n');
