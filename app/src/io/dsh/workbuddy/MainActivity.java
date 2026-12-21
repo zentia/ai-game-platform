@@ -15,7 +15,6 @@ import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.ActionMode;
-import android.view.DisplayCutout;
 import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowManager;
@@ -83,18 +82,16 @@ public class MainActivity extends Activity {
         web = createWebView();
         root.addView(web, 0, new FrameLayout.LayoutParams(-1, -1));
 
-        // 由原生容器统一处理安全区、刘海和键盘（root 加 padding 后 WebView 整体上移），
-        // 再把已处理的 inset 类型归零传给子 View，避免 WebView 的 CSS env() /
-        // 视觉视口重复留白（官方文档 "The Zeroing approach"）。
+        // 真全屏：不为已隐藏的系统栏 / 刘海留白，内容铺满整屏。
+        // root 只按键盘高度收窄底部（键盘弹出时 WebView 整体上移）；
+        // systemBars / displayCutout 原样传给 WebView，由 CSS env(safe-area-inset-*) 自己避让刘海，
+        // 仅把已处理的 ime 归零，避免视觉视口重复留白（官方 "The Zeroing approach"）。
         root.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
             @Override
             public WindowInsets onApplyWindowInsets(View v, WindowInsets insets) {
-                int[] pad = fullscreenPadding(insets);
-                v.setPadding(pad[0], pad[1], pad[2], pad[3]);
+                v.setPadding(0, 0, 0, imeBottom(insets));
                 if (Build.VERSION.SDK_INT >= 30) {
                     return new WindowInsets.Builder(insets)
-                            .setInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout(),
-                                    android.graphics.Insets.NONE)
                             .setInsets(WindowInsets.Type.ime(), android.graphics.Insets.NONE)
                             .build();
                 }
@@ -340,31 +337,12 @@ public class MainActivity extends Activity {
                 | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
     }
 
-    /** root 的 padding：安全区（系统栏 / 刘海）+ 键盘高度，键盘弹出时整页上移。 */
-    private int[] fullscreenPadding(WindowInsets insets) {
-        int l, t, r, b;
+    /** 只需处理键盘：低版本的 getSystemWindowInsetBottom() 已包含软键盘高度。 */
+    private int imeBottom(WindowInsets insets) {
         if (Build.VERSION.SDK_INT >= 30) {
-            android.graphics.Insets i = insets.getInsets(
-                    WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
-            l = i.left; t = i.top; r = i.right; b = i.bottom;
-            b = Math.max(b, insets.getInsets(WindowInsets.Type.ime()).bottom);
-        } else {
-            l = insets.getSystemWindowInsetLeft();
-            t = insets.getSystemWindowInsetTop();
-            r = insets.getSystemWindowInsetRight();
-            // 低版本上 getSystemWindowInsetBottom() 已包含软键盘高度
-            b = insets.getSystemWindowInsetBottom();
-            if (Build.VERSION.SDK_INT >= 28) {
-                DisplayCutout cutout = insets.getDisplayCutout();
-                if (cutout != null) {
-                    l = Math.max(l, cutout.getSafeInsetLeft());
-                    t = Math.max(t, cutout.getSafeInsetTop());
-                    r = Math.max(r, cutout.getSafeInsetRight());
-                    b = Math.max(b, cutout.getSafeInsetBottom());
-                }
-            }
+            return insets.getInsets(WindowInsets.Type.ime()).bottom;
         }
-        return new int[] { l, t, r, b };
+        return insets.getSystemWindowInsetBottom();
     }
 
     @Override
