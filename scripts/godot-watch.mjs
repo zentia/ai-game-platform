@@ -1,0 +1,128 @@
+#!/usr/bin/env node
+/** Full auto-reload loop: watch the Godot project -> headless export -> sync
+ *  to the static host -> inject the reload snippet -> bump /__build.
+ *  The page polls /__build (and checks on focus/visibility) with no-store
+ *  caching, so a rebuild shows up in the WebView without a manual refresh.
+ *
+ *  node scripts/godot-watch.mjs
+ */
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+
+const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const PROJECT = path.join(REPO_ROOT, 'godot', 'universe');
+const GODOT = process.env.GODOT_BIN || '/root/workspace/.godot-bin/Godot_v4.3-stable_linux.arm64';
+const STAGE = path.join(REPO_ROOT, '..', 'godot-web-check');
+const DEPLOY = '/sdcard/Download/DSH-Go/godot-web';
+const WATCH_EXT = new Set(['.gd', '.tscn', '.cfg', '.godot', '.json', '.import',
+    '.glb', '.png', '.jpg', '.js', '.html']);
+const SKIP_DIRS = new Set(['.godot']);
+
+const SNIPPET = `<script>/* auto-reload */
+(function(){
+  var v=null;
+  function check(){
+    fetch('/__build?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.text()}).then(function(t){
+      t=t.trim(); if(!t) return;
+      if(v===null){v=t;return}
+      if(t!==v) location.reload();
+    }).catch(function(){});
+  }
+  setInterval(check,1500);
+  document.addEventListener('visibilitychange',function(){if(!document.hidden)check()});
+  window.addEventListener('focus',check);
+  check();
+})();
+</script>
+`;
+
+function snapshot() {
+    const parts = [];
+    function walk(dir) {
+        for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+            if (e.isDirectory()) {
+                if (!SKIP_DIRS.has(e.name)) walk(path.join(dir, e.name));
+                continue;
+            }
+            if (!WATCH_EXT.has(path.extname(e.name).toLowerCase())) continue;
+            const p = path.join(dir, e.name);
+            const s = fs.statSync(p);
+            parts.push(path.relative(PROJECT, p) + ':' + s.size + ':' + s.mtimeMs);
+        }
+    }
+    walk(PROJECT);
+    return crypto.createHash('sha1').update(parts.sort().join('|')).digest('hex');
+}
+
+function run(cmd, args) {
+    return new Promise((resolve, reject) => {
+        const c = spawn(cmd, args, { stdio: ['ignore', 'pipe', 'pipe'] });
+        let out = '';
+        c.stdout.on('data', (d) => out += d);
+        c.stderr.on('data', (d) => out += d);
+        c.on('exit', (code) => code === 0
+            ? resolve(out)
+            : reject(new Error(cmd + ' exit ' + code + '\n' + out.slice(-800))));
+    });
+}
+
+async function build() {
+    // Export into a clean dir: Godot does not overwrite an existing pck that
+    // already lives on /sdcard, so staging is required.
+    fs.mkdirSync(STAGE, { recursive: true });
+    await run(GODOT, ['--headless', '--path', PROJECT, '--export-release', 'Web',
+        STAGE + '/index.html']);
+    fs.mkdirSync(DEPLOY, { recursive: true });
+    for (const f of fs.readdirSync(STAGE)) {
+        fs.copyFileSync(path.join(STAGE, f), path.join(DEPLOY, f));
+    }
+    const htmlPath = path.join(DEPLOY, 'index.html');
+    const html = fs.readFileSync(htmlPath, 'utf8');
+    if (!html.includes('auto-reload')) {
+        fs.writeFileSync(htmlPath, html.replace('</body>', SNIPPET + '</body>'));
+    }
+    fs.writeFileSync(path.join(DEPLOY, '__build'), String(Date.now()));
+    console.log(new Date().toISOString(), 'BUILD OK ->', DEPLOY);
+}
+
+let busy = false;
+let dirty = false;
+let last = '';
+let timer = null;
+
+async function loop() {
+    if (busy) return;
+    busy = true;
+    try {
+        await build();
+    } catch (e) {
+        console.error(new Date().toISOString(), 'BUILD FAILED', e.message);
+    }
+    busy = false;
+    if (dirty) {
+        dirty = false;
+        await loop();
+    }
+}
+
+function mark() {
+    dirty = true;
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+        if (!busy) { dirty = false; loop(); }
+    }, 700);
+}
+
+console.log(new Date().toISOString(), 'watching', PROJECT);
+await loop();
+last = snapshot();
+setInterval(() => {
+    const s = snapshot();
+    if (s !== last) {
+        last = s;
+        mark();
+    }
+}, 1000);

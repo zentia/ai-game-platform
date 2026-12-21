@@ -102,7 +102,7 @@ export async function runDeploy({
 
     const arts = await api(token, `${API}/repos/${REPO}/actions/runs/${run.id}/artifacts`);
     const aj = await arts.json();
-    const art = (aj.artifacts || []).find((a) => a.name.startsWith('workbuddy-godot-web-') && !a.expired);
+    const art = (aj.artifacts || []).find((a) => a.name.startsWith('universe-web-') && !a.expired);
     if (!art) throw new Error('没有可用的导出 artifact');
     result.artifact = art.name;
 

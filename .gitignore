@@ -16,6 +16,9 @@ app/assets/ca-certificates.crt
 app/assets/nls.zh-cn.js
 app/assets/cli-version.txt
 
+# Godot 编辑器生成的缓存
+.godot/
+
 # 本机专用（含密钥，绝不提交）
 local/
 *.jks

@@ -9,7 +9,7 @@ import { runDeploy } from './godot_web_deploy.mjs';
 const TOOLS = [
   {
     name: 'validate_project',
-    description: '校验 godot/boot 引擎壳的 Godot 工程文本（GDScript / 场景，设备可跑）',
+    description: '校验 godot/universe 宇宙工程的 Godot 工程文本（GDScript / 场景，设备可跑）',
     inputSchema: { type: 'object', properties: {} },
   },
   {
@@ -53,7 +53,7 @@ rl.on('line', async (line) => {
       result = {
         protocolVersion: '2024-11-05',
         capabilities: { tools: {} },
-        serverInfo: { name: 'zengine-device-orchestrator', version: '0.1.0' },
+        serverInfo: { name: 'universe-device-orchestrator', version: '0.1.0' },
       };
     } else if (msg.method === 'tools/list') {
       result = { tools: TOOLS };

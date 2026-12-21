@@ -1,4 +1,4 @@
-name: Godot Web Export (Engine Shell)
+name: Godot Web Export (Universe)
 
 # 阶段 1：产物交给手机 WebView 跑，不改本仓库的 APK 构建。
 # 设备侧触发：node scripts/ai_loop.mjs --trigger-only --workflow build_godot_web.yml
@@ -31,7 +31,7 @@ jobs:
         run: |
           mkdir -p artifact
           /tmp/godot-bin/Godot_v4.3-stable_linux.x86_64 \
-            --headless --path godot/boot \
+            --headless --path godot/universe \
             --export-release "Web" "$PWD/artifact/index.html"
           ls -lh artifact/
 
@@ -44,7 +44,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: workbuddy-godot-web-${{ github.run_number }}
+          name: universe-web-${{ github.run_number }}
           path: artifact/
           retention-days: 14
           if-no-files-found: error

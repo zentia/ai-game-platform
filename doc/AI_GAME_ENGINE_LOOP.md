@@ -1,43 +1,54 @@
-# WorkBuddy + Godot：手机版 AI 游戏引擎编排闭环
+# WorkBuddy + Godot：Universe 宇宙工程
 
-目标：把本仓库改造成**一个 APK = WorkBuddy CLI / Web UI（AI 层）+ Godot 运行时（引擎层）**的手机版 AI 游戏引擎。
+本仓库维护 **Universe**：一个 Godot 4.3（GL Compatibility）宇宙视图，太阳 + 八大行星 + 轨道 + 星空，交互只有旋转与缩放，无 HUD / UI / 其它模式。zengine 仓库（原 `games/wuxia` 武侠 demo）不再维护，宇宙工程已整体迁入 `godot/universe/`。
 
-ZEngine 引擎本体与 Wandering Blade demo（`games/wuxia`）都留在 zengine 仓库、不再动；本仓库只保留 Godot 引擎启动壳与设备侧编排。
+约束：**只有手机**。实测 arm64 本机可跑官方 Godot 4.3 Linux 编辑器 headless 导出，所以主线闭环完全在设备侧；云端 CI 只作为可选出包路径。
 
-约束：**只有手机**。所以闭环收敛为 —— 手机负责"AI 编排 + 运行"，编译和出包交给 GitHub Actions 云端。
-
-## 当前形态（阶段 1：Web 导出先行，零 APK 改动）
+## 当前形态（Web 导出 + 设备侧自动刷新）
 
 | 部件 | 作用 |
 | --- | --- |
-| `godot/boot/` | 极简 Godot 4.3 引擎启动壳（`project.godot`、Android + Web 导出 preset、空场景 + `main.gd`），AI 往里生成内容 |
-| `.github/workflows/build_godot_web.yml` | `workflow_dispatch` → 云端 Godot 4.3 headless 导出 Web 产物 → `upload-artifact`（`workbuddy-godot-web-<run_number>`） |
-| `scripts/godot_web_serve.mjs` | 设备侧 Node 静态服务（默认 `/sdcard/Download/DSH-Go/godot-web`、18082），带 COOP/COEP 头供 wasm 多线程使用 |
-| `scripts/godot_web_deploy.mjs` | 一键部署：查最近成功的 run → 下载 artifact → 纯 Node 解压（不需 unzip）→ 可选 `--serve` 自动起静态服务 |
-| `.mcp.json` + `scripts/ai_loop.mjs` + `scripts/device_mcp.mjs` | 设备侧编排：`validate_project` / `trigger_build` / `deploy_godot_web` / `project_root`，只用 Node 内置模块 |
+| `godot/universe/` | Godot 工程：`project.godot`、Web/Android 导出 preset、`scenes/main.tscn`、`scripts/universe.gd`（程序化天体 + 触摸/鼠标输入）、`assets/starfield.png` |
+| `scripts/godot-watch.mjs` | 自动闭环：监听工程文件 → headless 导出到干净暂存目录 → 同步到 `/sdcard/Download/DSH-Go/godot-web` → 注入 reload 片段 → 更新 `/__build` |
+| `scripts/universe-serve.mjs` | 18082 静态服务，COOP/COEP 头 + `Cache-Control: no-store`（自动刷新必需） |
+| `scripts/godot-shot.mjs` | Xvfb + llvmpipe 截图，`--wheel-in` 模拟滚轮、`--key` 发按键 |
+| `.github/workflows/build_godot_web.yml` | `workflow_dispatch` → 云端导出 `universe-web-<run_number>` artifact |
+| `scripts/ai_loop.mjs` / `device_mcp.mjs` / `godot_web_deploy.mjs` | 云端编排：`validate_project` / `trigger_build` / `deploy_godot_web` / `project_root`，只用 Node 内置模块 |
 
 CLI 在 proot 里以 `/root/workspace` 为工作目录（宿主 `persist/workspace`），`/sdcard` 已挂进容器（`app/src/io/dsh/workbuddy/Boot.java:273,277`）。把本仓库放到 `/root/workspace/workbuddy-godot` 并从那里启动 CLI，就会自动加载 `.mcp.json`。
 
 ## 准备
 
 - Node 22：proot 自带，无需安装
-- GitHub token：放到 `/root/workspace/.github-token`（或环境变量 `GITHUB_TOKEN`），需 `actions: write`；**不要写进仓库**
-- 项目级 MCP 首次连接需批准，非交互模式用 `--settings '{"enableAllProjectMcpServers": true}'`
+- Godot 4.3 arm64 编辑器：`/root/workspace/.godot-bin/Godot_v4.3-stable_linux.arm64`；Web 导出模板在 `~/.local/share/godot/export_templates/4.3.stable/`
+- 截图（可选）：`Xvfb :99 -screen 0 1280x720x24 -nolisten tcp`、`xdotool`、Mesa llvmpipe
+- 云端路径才需要 GitHub token：`/root/workspace/.github-token`（或 `GITHUB_TOKEN`），需 `actions: write`；**不要写进仓库**
 
-## 闭环
+## 设备侧自动闭环（主线）
 
-1. **AI 改文本**：`godot/boot/scripts/*.gd`、`scenes/*.tscn`、`project.godot`
-2. **本地校验**（纯文本，秒级）：`node scripts/ai_loop.mjs`，输出工程文件、GDScript 与场景列表
-3. **触发云端导出**：`node scripts/ai_loop.mjs --trigger`（默认 `build_godot_web.yml`），或 MCP 工具 `mcp__workbuddy-device__trigger_build`
-4. **一键部署**：`node scripts/godot_web_deploy.mjs --serve`（或 MCP 工具 `mcp__workbuddy-device__deploy_godot_web`）—— 下载最近一次成功的 artifact、解压到 `/sdcard/Download/DSH-Go/godot-web`、静态服务没起就自动起
-5. WebView 打开 `http://127.0.0.1:18082/` —— `MainActivity.routeUrl` 把本机地址留在 WebView 内
-6. 再改文本 → `--trigger` → `--serve` 部署 → reload，闭环重复
+```sh
+node scripts/universe-serve.mjs     # 18082，no-store
+node scripts/godot-watch.mjs        # 监听 godot/universe，启动时先构建一次
+```
+
+1. **改文本**：`godot/universe/scripts/*.gd`、`scenes/*.tscn`、`project.godot`
+2. **自动出包**：watch 检测到变化后约 20 秒完成 headless 导出 → 同步到 `/sdcard/Download/DSH-Go/godot-web` → 注入 reload 片段 → 更新 `/__build`
+3. **自动刷新**：页面每 1.5s 轮询 `/__build`，且 `visibilitychange` / `focus`（切回 WebView）时也检查，构建号变化即 `location.reload()`；`no-store` 保证拿到新产物
+4. WebView 打开 `http://127.0.0.1:18082/` —— `MainActivity.routeUrl` 把本机地址留在 WebView 内
+
+> 导出必须先落到干净暂存目录再同步：Godot 不会覆盖 `/sdcard` 上已存在的 `index.pck`。
+
+## 云端导出（可选）
+
+1. `node scripts/ai_loop.mjs` 校验工程文本；`node scripts/ai_loop.mjs --trigger` 触发 `build_godot_web.yml`
+2. `node scripts/godot_web_deploy.mjs --serve` 下载最近成功的 `universe-web-*` artifact、纯 Node 解压并起静态服务
+3. 项目级 MCP 首次连接需批准，非交互模式用 `--settings '{"enableAllProjectMcpServers": true}'`
 
 ## 让 CLI 接管
 
 ```sh
 codebuddy --settings '{"enableAllProjectMcpServers": true}' -p \
-    "校验 Godot 工程，改 scripts/main.gd 的移动速度，然后触发 Web 导出"
+    "校验 Universe 工程，改 scripts/universe.gd 的行星尺寸，然后触发 Web 导出"
 ```
 
 固定 MCP 集合用 `--mcp-config ./.mcp.json --strict-mcp-config`。
@@ -65,7 +76,7 @@ node scripts/download_release.mjs --conn 8 --out /sdcard/Download/wb.apk
 
 ## 边界
 
-- 这是"改文本 → 云端导出 → 运行 → 再改文本"的**离线迭代**，不是运行时 AI 推理
+- 这是"改文本 → 自动出包 → 自动刷新"的**离线迭代**，不是运行时 AI 推理
 - Web 导出产物的 wasm 内存受手机限制；COOP/COEP 头由静态服务提供
-- CI 用 `ubuntu-latest`（x86_64），因为官方 Godot 4.3 Linux 编辑器是 x86_64；arm64 本机/手机跑不了这个编辑器，导出只能交给 CI。首次会下载约 1GB 导出模板（已加 `--retry 3`）
+- 官方 Godot 4.3 有 `linux.arm64` 编辑器构建，设备侧可直接 headless 导出；CI 用 `ubuntu-latest`（x86_64）只是可选路径，首次会下载约 1GB 导出模板（已加 `--retry 3`）
 - 产物形态：`index.html` / `index.js` / `index.wasm` / `index.pck` 及 worklet/worker 辅助文件；workflow 的 `Verify artifacts` 与静态服务都按这套命名处理
