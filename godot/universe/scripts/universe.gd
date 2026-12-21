@@ -6,7 +6,15 @@ extends Node3D
 
 const SUN_R := 180.0
 const MIN_DIST := 700.0
-const MAX_DIST := 60000.0
+const MAX_DIST := 180000.0
+# The solar system sits on an outer arm, ~0.53 R from the galactic centre.
+const GALAXY_CENTER := Vector3(-26000.0, -1200.0, -9000.0)
+const GALAXY_R := 52000.0
+const ARMS := 4
+const STARS_PER_ARM := 1400
+const CORE_STARS := 1200
+const GALAXY_FADE_FROM := 12000.0
+const GALAXY_FADE_TO := 60000.0
 const ZOOM_SMOOTH := 10.0
 const PINCH_GAIN := 1.0
 const PINCH_DEADZONE := 0.001
@@ -15,6 +23,10 @@ const WHEEL_STEP := 0.10
 
 var cam: Camera3D
 var bodies: Array = []
+var galaxy: Node3D
+var galaxy_mat: StandardMaterial3D
+var galaxy_core: MeshInstance3D
+var sun_marker: MeshInstance3D
 var cam_dist := 9200.0
 var cam_dist_target := 9200.0
 var cam_yaw := 0.0
@@ -141,9 +153,96 @@ func _build() -> void:
     cam.name = "UniverseCamera"
     cam.fov = 68.0
     cam.near = 1.0
-    cam.far = 200000.0
+    cam.far = 600000.0
     cam.current = true
     add_child(cam)
+    _build_galaxy()
+
+func _star_color(rng: RandomNumberGenerator) -> Color:
+    var t: float = rng.randf()
+    if t < 0.12: return Color(0.65, 0.78, 1.0)
+    elif t < 0.35: return Color(1.0, 0.95, 0.85)
+    elif t < 0.75: return Color(1.0, 0.86, 0.62)
+    else: return Color(1.0, 0.66, 0.45)
+
+func _build_galaxy() -> void:
+    galaxy = Node3D.new()
+    galaxy.name = "MilkyWay"
+    galaxy.position = GALAXY_CENTER
+    add_child(galaxy)
+
+    var st := SurfaceTool.new()
+    st.begin(Mesh.PRIMITIVE_POINTS)
+    var rng := RandomNumberGenerator.new()
+    rng.seed = 20261221
+    # Logarithmic spiral arms with a thin disc that thickens towards the core.
+    for arm in range(ARMS):
+        var base: float = float(arm) * TAU / float(ARMS)
+        for i in range(STARS_PER_ARM):
+            var t: float = float(i) / float(STARS_PER_ARM)
+            var r: float = minf(2500.0 + t * (GALAXY_R - 2500.0)
+                    * (0.85 + rng.randf() * 0.3), GALAXY_R)
+            var a: float = base + log(1.0 + t * 12.0) * 2.6 \
+                    + rng.randf_range(-0.18, 0.18) / (0.4 + t)
+            var thick: float = 900.0 * (1.0 - t * 0.65)
+            st.set_color(_star_color(rng))
+            st.add_vertex(Vector3(cos(a) * r, rng.randf_range(-thick, thick),
+                                  sin(a) * r))
+    # Dense central bulge.
+    for i in range(CORE_STARS):
+        var r: float = pow(rng.randf(), 1.7) * 9000.0
+        var a: float = rng.randf() * TAU
+        var y: float = rng.randf_range(-2600.0, 2600.0) * (1.0 - r / 9000.0)
+        st.set_color(Color(1.0, 0.88, 0.66))
+        st.add_vertex(Vector3(cos(a) * r, y, sin(a) * r))
+    var stars := MeshInstance3D.new()
+    stars.name = "Stars"
+    stars.mesh = st.commit()
+    var mat := StandardMaterial3D.new()
+    mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+    mat.vertex_color_use_as_albedo = true
+    mat.use_point_size = true
+    mat.point_size = 3.0
+    mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+    mat.albedo_color = Color(0, 0, 0)  # faded in by _process
+    stars.material_override = mat
+    galaxy.add_child(stars)
+    galaxy_mat = mat
+
+    var core := MeshInstance3D.new()
+    core.name = "CoreGlow"
+    var cm := SphereMesh.new()
+    cm.radius = 5200.0
+    cm.height = 10400.0
+    cm.radial_segments = 32
+    cm.rings = 16
+    core.mesh = cm
+    var coremat := StandardMaterial3D.new()
+    coremat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+    coremat.albedo_color = Color(1.0, 0.78, 0.5, 0.1)
+    coremat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+    coremat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+    coremat.cull_mode = BaseMaterial3D.CULL_FRONT
+    core.material_override = coremat
+    galaxy.add_child(core)
+    galaxy_core = core
+
+    # Marks the solar system's place on the arm once it shrinks below a pixel.
+    sun_marker = MeshInstance3D.new()
+    sun_marker.name = "SolarMarker"
+    var mm := SphereMesh.new()
+    mm.radius = 1.0
+    mm.height = 2.0
+    mm.radial_segments = 12
+    mm.rings = 6
+    sun_marker.mesh = mm
+    var mmat := StandardMaterial3D.new()
+    mmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+    mmat.albedo_color = Color(0.45, 0.92, 1.0)
+    mmat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+    sun_marker.material_override = mmat
+    sun_marker.visible = false
+    add_child(sun_marker)
 
 func _add_orbit(r: float) -> void:
     var st := SurfaceTool.new()
@@ -165,6 +264,7 @@ func _place_camera() -> void:
     var d := Vector3(sin(cam_yaw) * cos(cam_pitch), -sin(cam_pitch),
                      cos(cam_yaw) * cos(cam_pitch))
     cam.position = d * cam_dist
+    cam.near = clampf(cam_dist * 0.001, 1.0, 500.0)
     cam.look_at(Vector3.ZERO, Vector3(0, 1, 0))
 
 func zoom(delta: float) -> void:
@@ -226,7 +326,22 @@ func _process(delta: float) -> void:
     if absf(log(cam_dist / cam_dist_target)) < 0.0005:
         cam_dist = cam_dist_target
     _place_camera()
+    # Fade the galaxy in log space so it emerges gradually as we pull back
+    # from the solar system instead of popping into a wall of star points.
+    var fade: float = clampf(log(cam_dist / GALAXY_FADE_FROM)
+            / log(GALAXY_FADE_TO / GALAXY_FADE_FROM), 0.0, 1.0)
+    if galaxy_mat != null:
+        galaxy_mat.albedo_color = Color(fade, fade, fade)
+    if galaxy_core != null:
+        galaxy_core.visible = fade > 0.05
+    if sun_marker != null:
+        sun_marker.visible = fade > 0.15
+        # Keep a roughly constant on-screen size across the scale jump.
+        var s: float = cam_dist / 150000.0 * 4000.0
+        sun_marker.scale = Vector3(s, s, s)
     if not animate: return
+    if galaxy != null:
+        galaxy.rotate_y(delta * 0.00002)
     for b in bodies:
         b["angle"] += b["speed"] * delta * 0.12
         var a: float = b["angle"]

@@ -23,6 +23,7 @@ const out = get('--out', '/root/workspace/shots');
 const frames = get('--frames', '90');
 const fps = get('--fps', '12');
 const wheel = parseInt(get('--wheel-in', '0'), 10);
+const wheelOut = parseInt(get('--wheel-out', '0'), 10);
 const keys = get('--key', '').split(',').filter(Boolean);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const env = { ...process.env, DISPLAY: ':99' };
@@ -46,7 +47,7 @@ let log = '';
 godot.stdout.on('data', (d) => log += d);
 godot.stderr.on('data', (d) => log += d);
 
-if (wheel > 0 || keys.length) {
+if (wheel > 0 || wheelOut > 0 || keys.length) {
     let win = '';
     for (let i = 0; i < 80; i++) {
         try {
@@ -65,6 +66,10 @@ if (wheel > 0 || keys.length) {
         }
         for (let i = 0; i < wheel; i++) {
             execFileSync('xdotool', ['click', '4'], { env });
+            await sleep(120);
+        }
+        for (let i = 0; i < wheelOut; i++) {
+            execFileSync('xdotool', ['click', '5'], { env });
             await sleep(120);
         }
     }
