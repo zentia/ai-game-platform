@@ -1,6 +1,6 @@
 # WorkBuddy + Godot：Universe 宇宙工程
 
-本仓库维护 **Universe**：一个 Godot 4.3（GL Compatibility）宇宙视图，太阳 + 八大行星 + 轨道 + 星空，拉远后显现银河系（4 条旋臂、核球、太阳系位置标记），左半屏拖动旋转、右半屏拖动平移、双指/滚轮缩放，无 HUD / UI / 其它模式。zengine 仓库（原 `games/wuxia` 武侠 demo）不再维护，宇宙工程已整体迁入 `godot/universe/`。
+本仓库维护 **Universe**：一个 Godot 4.3（GL Compatibility）宇宙视图，太阳 + 八大行星 + 轨道 + 星空，拉远后显现银河系（4 条旋臂、核球、太阳系位置标记），再拉远显现本星系群与近邻星系（10 个程序化螺旋/椭圆星系），左半屏拖动旋转、右半屏拖动平移、双指/滚轮缩放，无 HUD / UI / 其它模式。zengine 仓库（原 `games/wuxia` 武侠 demo）不再维护，宇宙工程已整体迁入 `godot/universe/`。
 
 约束：**只有手机**。实测 arm64 本机可跑官方 Godot 4.3 Linux 编辑器 headless 导出，所以主线闭环完全在设备侧；云端 CI 只作为可选出包路径。
 

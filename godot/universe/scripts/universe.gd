@@ -6,7 +6,7 @@ extends Node3D
 
 const SUN_R := 180.0
 const MIN_DIST := 700.0
-const MAX_DIST := 180000.0
+const MAX_DIST := 5.0e6
 # The solar system sits on an outer arm, ~0.53 R from the galactic centre.
 const GALAXY_CENTER := Vector3(-26000.0, -1200.0, -9000.0)
 const GALAXY_R := 52000.0
@@ -15,6 +15,8 @@ const STARS_PER_ARM := 1400
 const CORE_STARS := 1200
 const GALAXY_FADE_FROM := 12000.0
 const GALAXY_FADE_TO := 60000.0
+const CLUSTER_FADE_FROM := 4.0e5
+const CLUSTER_FADE_TO := 2.0e6
 const ZOOM_SMOOTH := 10.0
 const PINCH_GAIN := 1.0
 const PINCH_DEADZONE := 0.001
@@ -27,6 +29,7 @@ var galaxy: Node3D
 var galaxy_mat: StandardMaterial3D
 var galaxy_core: MeshInstance3D
 var sun_marker: MeshInstance3D
+var cluster_mat: StandardMaterial3D
 var cam_dist := 9200.0
 var cam_dist_target := 9200.0
 var cam_yaw := 0.0
@@ -158,6 +161,62 @@ func _build() -> void:
     cam.current = true
     add_child(cam)
     _build_galaxy()
+    _build_cluster()
+
+func _emit_galaxy(st: SurfaceTool, rng: RandomNumberGenerator, center: Vector3,
+        radius: float, count: int, spiral: bool, tint: Color) -> void:
+    var b := Basis.from_euler(Vector3(rng.randf_range(-0.7, 0.7),
+                                      rng.randf() * TAU,
+                                      rng.randf_range(-0.7, 0.7)))
+    for i in range(count):
+        var t: float = rng.randf()
+        var r: float = pow(t, 0.7) * radius
+        var a: float
+        if spiral:
+            a = float(i % 3) * TAU / 3.0 + log(1.0 + t * 10.0) * 2.4 \
+                    + rng.randf_range(-0.25, 0.25)
+        else:
+            a = rng.randf() * TAU
+        var flat: float = 0.12 if spiral else 0.55
+        var local := Vector3(cos(a) * r, rng.randf_range(-1.0, 1.0) * radius * flat,
+                            sin(a) * r)
+        st.set_color(tint * rng.randf_range(0.7, 1.1))
+        st.add_vertex(center + b * local)
+
+func _build_cluster() -> void:
+    # Local Group and nearby galaxies at ~1 unit = 1 light-year, so M31 sits
+    # ~2.5 million units away. All points share ONE PRIMITIVE_POINTS mesh.
+    var defs := [
+        ["M31", Vector3(2.20e6, 1.20e5, -8.0e5), 74000.0, 1500, true, Color(1.0, 0.88, 0.72)],
+        ["M33", Vector3(2.50e6, -2.0e5, 8.0e5), 34000.0, 700, true, Color(0.85, 0.90, 1.0)],
+        ["LMC", Vector3(1.20e5, -1.4e5, 1.0e5), 8000.0, 400, false, Color(0.80, 0.90, 1.0)],
+        ["SMC", Vector3(1.60e5, -1.8e5, 5.0e4), 5500.0, 300, false, Color(0.90, 0.85, 1.0)],
+        ["M81", Vector3(-3.0e6, 6.0e5, 2.20e6), 60000.0, 900, true, Color(1.0, 0.90, 0.75)],
+        ["NGC253", Vector3(-1.8e6, -8.0e5, -2.4e6), 45000.0, 600, true, Color(0.90, 0.95, 1.0)],
+        ["CenA", Vector3(1.0e6, -2.2e6, -1.5e6), 50000.0, 700, false, Color(1.0, 0.84, 0.70)],
+        ["Maffei1", Vector3(-2.4e6, 1.4e6, -1.0e6), 30000.0, 400, false, Color(1.0, 0.86, 0.75)],
+        ["Sculptor", Vector3(-6.0e5, 1.8e6, 2.6e6), 38000.0, 500, true, Color(0.88, 0.92, 1.0)],
+        ["M101", Vector3(2.8e6, 2.4e6, 1.8e6), 68000.0, 800, true, Color(0.95, 0.92, 0.85)],
+    ]
+    var st := SurfaceTool.new()
+    st.begin(Mesh.PRIMITIVE_POINTS)
+    var rng := RandomNumberGenerator.new()
+    rng.seed = 20261222
+    for d in defs:
+        _emit_galaxy(st, rng, d[1], float(d[2]), int(d[3]), d[4], d[5])
+    var galaxies := MeshInstance3D.new()
+    galaxies.name = "OtherGalaxies"
+    galaxies.mesh = st.commit()
+    var mat := StandardMaterial3D.new()
+    mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+    mat.vertex_color_use_as_albedo = true
+    mat.use_point_size = true
+    mat.point_size = 3.0
+    mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+    mat.albedo_color = Color(0, 0, 0)
+    galaxies.material_override = mat
+    add_child(galaxies)
+    cluster_mat = mat
 
 func _star_color(rng: RandomNumberGenerator) -> Color:
     var t: float = rng.randf()
@@ -265,7 +324,8 @@ func _place_camera() -> void:
     var d := Vector3(sin(cam_yaw) * cos(cam_pitch), -sin(cam_pitch),
                      cos(cam_yaw) * cos(cam_pitch))
     cam.position = cam_focus + d * cam_dist
-    cam.near = clampf(cam_dist * 0.001, 1.0, 500.0)
+    cam.near = clampf(cam_dist * 0.001, 1.0, 5000.0)
+    cam.far = clampf(cam_dist * 8.0, 600000.0, 6.0e7)
     cam.look_at(cam_focus, Vector3(0, 1, 0))
 
 func zoom(delta: float) -> void:
@@ -351,6 +411,10 @@ func _process(delta: float) -> void:
             / log(GALAXY_FADE_TO / GALAXY_FADE_FROM), 0.0, 1.0)
     if galaxy_mat != null:
         galaxy_mat.albedo_color = Color(fade, fade, fade)
+    var cluster_fade: float = clampf(log(maxf(cam_dist, 1.0) / CLUSTER_FADE_FROM)
+            / log(CLUSTER_FADE_TO / CLUSTER_FADE_FROM), 0.0, 1.0)
+    if cluster_mat != null:
+        cluster_mat.albedo_color = Color(cluster_fade, cluster_fade, cluster_fade)
     if galaxy_core != null:
         galaxy_core.visible = fade > 0.05
     if sun_marker != null:
