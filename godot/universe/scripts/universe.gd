@@ -46,6 +46,7 @@ var animate := true
 
 var _touches := {}
 var _pinch_prev := -1.0
+var _pinch_active := false
 var _mouse_dragging := false
 var _mouse_last := Vector2.ZERO
 
@@ -493,6 +494,10 @@ func pan(dx: float, dy: float) -> void:
     var right: Vector3 = cam.global_transform.basis.x
     var up: Vector3 = cam.global_transform.basis.y
     cam_focus += (-right * dx + up * dy) * s
+    # Never let a stray drag fling the anchor out of the visible scale.
+    var lim: float = cam_dist * 0.5
+    cam_focus = cam_focus.clamp(Vector3(-lim, -lim, -lim),
+                                Vector3(lim, lim, lim))
     _place_camera()
 
 func _drag(pos: Vector2, dx: float, dy: float) -> void:
@@ -524,10 +529,15 @@ func _input(event: InputEvent) -> void:
             _touches[event.index] = event.position
         else:
             _touches.erase(event.index)
+        # Once a pinch starts, suppress single-finger drags until ALL fingers
+        # are up: the drag right before the 2nd touch (or after one lifts)
+        # used to pan the focus by cam_dist * 0.0018 per pixel.
+        if _touches.size() >= 2: _pinch_active = true
+        elif _touches.is_empty(): _pinch_active = false
         _sync_pinch()
     elif event is InputEventScreenDrag and _touches.has(event.index):
         _touches[event.index] = event.position
-        if _touches.size() >= 2:
+        if _pinch_active or _touches.size() >= 2:
             _sync_pinch()
         else:
             _drag(event.position, event.relative.x, event.relative.y)
