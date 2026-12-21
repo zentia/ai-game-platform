@@ -43,7 +43,7 @@ public class MainActivity extends Activity {
     private volatile boolean loaded = false;
     private boolean wasPaused = false;
     private boolean recreating = false;
-    private final int[] cutoutPadding = new int[4];
+    private final int[] safeInsets = new int[4];
     private ValueCallback<Uri[]> filePathCallback;
     private static final int REQ_FILE_CHOOSER = 1001;
 
@@ -62,6 +62,7 @@ public class MainActivity extends Activity {
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         // 全屏主题下 adjustResize 会失效，网页输入框无法唤起软键盘
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        setupEdgeToEdge();
 
         if (Build.VERSION.SDK_INT >= 23
                 && checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
@@ -78,35 +79,21 @@ public class MainActivity extends Activity {
         web = createWebView();
         root.addView(web, 0, new FrameLayout.LayoutParams(-1, -1));
 
-        // 刘海屏适配：允许窗口把内容绘制到屏幕短边的刘海区域，同时只把
-        // WebView 内容避开系统尚未避让的那部分刘海，避免顶部工具栏被遮挡。
-        if (Build.VERSION.SDK_INT >= 28) {
-            WindowManager.LayoutParams lp = getWindow().getAttributes();
-            lp.layoutInDisplayCutoutMode =
-                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
-            getWindow().setAttributes(lp);
-
-            root.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
-                @Override
-                public WindowInsets onApplyWindowInsets(View v, WindowInsets insets) {
-                    int left = 0, top = 0, right = 0, bottom = 0;
-                    DisplayCutout cutout = insets.getDisplayCutout();
-                    if (cutout != null) {
-                        // 系统已避让的区域（状态栏/导航栏）不重复留白，只补差值
-                        left = Math.max(0, cutout.getSafeInsetLeft() - insets.getSystemWindowInsetLeft());
-                        top = Math.max(0, cutout.getSafeInsetTop() - insets.getSystemWindowInsetTop());
-                        right = Math.max(0, cutout.getSafeInsetRight() - insets.getSystemWindowInsetRight());
-                        bottom = Math.max(0, cutout.getSafeInsetBottom() - insets.getSystemWindowInsetBottom());
-                    }
-                    cutoutPadding[0] = left;
-                    cutoutPadding[1] = top;
-                    cutoutPadding[2] = right;
-                    cutoutPadding[3] = bottom;
-                    applyCutoutPadding(web);
-                    return insets;
-                }
-            });
-        }
+        // 只给原生覆盖层（启动文案 / 日志）避让安全区；WebView 保持铺满全屏，
+        // 由 Chromium 把同一份 inset 转发成网页的 CSS env(safe-area-inset-*)。
+        // 返回原始 insets，不要消费/归零，否则网页拿不到安全区。
+        root.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
+            @Override
+            public WindowInsets onApplyWindowInsets(View v, WindowInsets insets) {
+                int[] safe = safeAreaInsets(insets);
+                safeInsets[0] = safe[0];
+                safeInsets[1] = safe[1];
+                safeInsets[2] = safe[2];
+                safeInsets[3] = safe[3];
+                applySafeAreaToOverlays();
+                return insets;
+            }
+        });
 
         status = new TextView(this);
         status.setTextColor(0xFFCCCCCC);
@@ -228,7 +215,12 @@ public class MainActivity extends Activity {
         CookieManager.getInstance().setAcceptThirdPartyCookies(w, true);
         w.clearCache(true);
         w.setOnLongClickListener(showLog);
-        applyCutoutPadding(w);
+        // 覆盖 WebView 的"未与系统栏重叠就归零"默认逻辑，保证 CSS 安全区始终有效
+        w.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
+            @Override public WindowInsets onApplyWindowInsets(View v, WindowInsets insets) {
+                return insets;
+            }
+        });
         return w;
     }
 
@@ -275,8 +267,60 @@ public class MainActivity extends Activity {
         super.onActivityResult(requestCode, resultCode, data);
     }
 
-    private void applyCutoutPadding(WebView w) {
-        if (w != null) w.setPadding(cutoutPadding[0], cutoutPadding[1], cutoutPadding[2], cutoutPadding[3]);
+    /** 让窗口铺到状态栏 / 导航栏 / 刘海背后，系统栏保持透明且不隐藏。 */
+    private void setupEdgeToEdge() {
+        android.view.Window win = getWindow();
+        win.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
+        win.setStatusBarColor(Color.TRANSPARENT);
+        win.setNavigationBarColor(Color.TRANSPARENT);
+        if (Build.VERSION.SDK_INT >= 29) win.setNavigationBarContrastEnforced(false);
+
+        if (Build.VERSION.SDK_INT >= 30) {
+            win.setDecorFitsSystemWindows(false);
+        } else {
+            win.getDecorView().setSystemUiVisibility(
+                    View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                    | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                    | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
+        }
+        if (Build.VERSION.SDK_INT >= 28) {
+            WindowManager.LayoutParams lp = win.getAttributes();
+            lp.layoutInDisplayCutoutMode =
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+            win.setAttributes(lp);
+        }
+    }
+
+    /** 系统栏与刘海的安全区。同方向上取最大值，不能相加，也不能相减。 */
+    private int[] safeAreaInsets(WindowInsets insets) {
+        int l, t, r, b;
+        if (Build.VERSION.SDK_INT >= 30) {
+            android.graphics.Insets i = insets.getInsets(
+                    WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+            l = i.left; t = i.top; r = i.right; b = i.bottom;
+        } else {
+            l = insets.getSystemWindowInsetLeft();
+            t = insets.getSystemWindowInsetTop();
+            r = insets.getSystemWindowInsetRight();
+            b = insets.getSystemWindowInsetBottom();
+            if (Build.VERSION.SDK_INT >= 28) {
+                DisplayCutout cutout = insets.getDisplayCutout();
+                if (cutout != null) {
+                    l = Math.max(l, cutout.getSafeInsetLeft());
+                    t = Math.max(t, cutout.getSafeInsetTop());
+                    r = Math.max(r, cutout.getSafeInsetRight());
+                    b = Math.max(b, cutout.getSafeInsetBottom());
+                }
+            }
+        }
+        return new int[] { l, t, r, b };
+    }
+
+    /** 启动文案与日志是原生覆盖层，不受网页 CSS 安全区保护，需自行避让。 */
+    private void applySafeAreaToOverlays() {
+        int l = safeInsets[0], t = safeInsets[1], r = safeInsets[2], b = safeInsets[3];
+        if (status != null) status.setPadding(48 + l, 120 + t, 48 + r, 48 + b);
+        if (logView != null) logView.setPadding(l, t, r, b);
     }
 
     /** 渲染进程消失后 WebView 实例不可再用，必须整个换掉并重新走一遍等待/加载 */

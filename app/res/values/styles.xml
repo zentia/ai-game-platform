@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 全面屏 / 刘海屏：窗口铺满整块屏幕，系统栏透明，
+         安全区交给 WebView 通过 CSS env(safe-area-inset-*) 传给网页。 -->
+    <style name="AppTheme" parent="@android:style/Theme.Black.NoTitleBar">
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
+        <!-- 三键导航下不要系统自动加的半透明遮罩，否则底部又是一条灰黑条 -->
+        <item name="android:enforceNavigationBarContrast">false</item>
+    </style>
+</resources>
