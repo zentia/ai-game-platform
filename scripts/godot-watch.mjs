@@ -116,6 +116,11 @@ function mark() {
     }, 700);
 }
 
+// PID file lets ensure-universe.mjs check whether we survive a CLI restart.
+const PID_FILE = '/root/workspace/.universe-watch.pid';
+fs.writeFileSync(PID_FILE, String(process.pid));
+process.on('exit', () => { try { fs.unlinkSync(PID_FILE); } catch {} });
+
 console.log(new Date().toISOString(), 'watching', PROJECT);
 await loop();
 last = snapshot();

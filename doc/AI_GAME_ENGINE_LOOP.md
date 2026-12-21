@@ -27,9 +27,13 @@ CLI 在 proot 里以 `/root/workspace` 为工作目录（宿主 `persist/workspa
 ## 设备侧自动闭环（主线）
 
 ```sh
+node scripts/ensure-universe.mjs    # 幂等自愈：拉起服务 + watch（推荐）
+# 或分别启动
 node scripts/universe-serve.mjs     # 18082，no-store
 node scripts/godot-watch.mjs        # 监听 godot/universe，启动时先构建一次
 ```
+
+`ensure-universe.mjs` 由 `/root/.codebuddy/settings.json` 的 `SessionStart` hook 在每次 CLI 会话启动时调用；子进程以 detached 方式运行，不随会话的 Bash 后台任务被清理，所以 App 重启后也能自动恢复。它检查 18082 端口与 watch 的 PID 文件（`/root/workspace/.universe-watch.pid`），只补拉缺失的进程，日志在 `/root/workspace/.universe-guard.log` 与 `.universe-watch.log`。
 
 1. **改文本**：`godot/universe/scripts/*.gd`、`scenes/*.tscn`、`project.godot`
 2. **自动出包**：watch 检测到变化后约 20 秒完成 headless 导出 → 同步到 `/sdcard/Download/DSH-Go/godot-web` → 注入 reload 片段 → 更新 `/__build`
