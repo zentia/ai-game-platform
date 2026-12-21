@@ -28,7 +28,7 @@ echo "== aapt2 link"
 rm -f build/app-unsigned.apk build/app-aligned.apk build/workbuddy.apk
 RESARG=""; [ -f build/res.zip ] && RESARG="-R build/res.zip"
 "$BT/aapt2" link -o build/app-unsigned.apk -I "$JAR" \
-  --manifest app/AndroidManifest.xml -A app/assets -0 gz ${RESARG:-} \
+  --manifest app/AndroidManifest.xml -A app/assets -0 gz --auto-add-overlay ${RESARG:-} \
   --min-sdk-version 26 --target-sdk-version 28 \
   --version-code "$VCODE" --version-name "$VNAME"
 
