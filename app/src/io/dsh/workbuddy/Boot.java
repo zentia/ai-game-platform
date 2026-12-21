@@ -46,8 +46,19 @@ public final class Boot {
             "<script data-workbuddy-clipboard=\"1\">\n"
             + "/* workbuddy-webview-clipboard */\n"
             + "(function () {\n"
-            + "  function copyText(text) {\n"
+            + "  var state = { bridge: 'no', textarea: '-', selection: '-' };\n"
+            + "  function report(text) {\n"
+            + "    try {\n"
+            + "      var d = document.createElement('div');\n"
+            + "      d.style.cssText = 'position:fixed;left:8px;right:8px;bottom:8px;z-index:2147483647;padding:10px;background:#111;color:#0f0;font:12px monospace;white-space:pre-wrap;pointer-events:none;border:1px solid #0f0';\n"
+            + "      d.textContent = 'WB copy diag: ' + text;\n"
+            + "      document.body.appendChild(d);\n"
+            + "      setTimeout(function () { d.remove(); }, 10000);\n"
+            + "    } catch (e) {}\n"
+            + "  }\n"
+            + "  function copyText(text, code) {\n"
             + "    if (window.WorkBuddyClipboard && window.WorkBuddyClipboard.copyText) {\n"
+            + "      state.bridge = 'yes';\n"
             + "      try { if (window.WorkBuddyClipboard.copyText(text)) return true; } catch (e) {}\n"
             + "    }\n"
             + "    try {\n"
@@ -59,8 +70,20 @@ public final class Boot {
             + "      t.focus(); t.select(); t.setSelectionRange(0, text.length);\n"
             + "      var ok = document.execCommand('copy');\n"
             + "      document.body.removeChild(t);\n"
+            + "      state.textarea = String(ok);\n"
             + "      if (ok) return true;\n"
-            + "    } catch (e) {}\n"
+            + "    } catch (e) { state.textarea = 'err:' + e; }\n"
+            + "    // 部分 WebView 只对真实选区放行 execCommand('copy')\n"
+            + "    try {\n"
+            + "      var sel = window.getSelection();\n"
+            + "      var range = document.createRange();\n"
+            + "      range.selectNodeContents(code);\n"
+            + "      sel.removeAllRanges(); sel.addRange(range);\n"
+            + "      var ok2 = document.execCommand('copy');\n"
+            + "      sel.removeAllRanges();\n"
+            + "      state.selection = String(ok2);\n"
+            + "      if (ok2) return true;\n"
+            + "    } catch (e) { state.selection = 'err:' + e; }\n"
             + "    return false;\n"
             + "  }\n"
             + "  document.addEventListener('click', function (ev) {\n"
@@ -73,10 +96,13 @@ public final class Boot {
             + "    if (!code) return;\n"
             + "    var text = code.textContent || code.innerText || '';\n"
             + "    if (!text) return;\n"
-            + "    if (copyText(text)) {\n"
+            + "    if (copyText(text, code)) {\n"
             + "      ev.stopPropagation(); ev.preventDefault();\n"
             + "      btn.style.color = '#22c55e';\n"
             + "      setTimeout(function () { btn.style.color = ''; }, 1500);\n"
+            + "    } else {\n"
+            + "      report('secure=' + window.isSecureContext + ' clipboard=' + !!navigator.clipboard\n"
+            + "        + ' bridge=' + state.bridge + ' textarea=' + state.textarea + ' selection=' + state.selection);\n"
             + "    }\n"
             + "  }, true);\n"
             + "})();\n"
@@ -308,6 +334,21 @@ public final class Boot {
                 log("Web UI: 注入剪贴板桥接脚本");
             }
         } catch (Throwable t) { log("Web UI 剪贴板补丁失败: " + t); }
+        // sw.js 把 index.html 按内容 md5 预缓存；改了 index.html 必须让 revision 变化，
+        // 否则 Service Worker 会一直下发旧的缓存首页，刷新也看不到注入的脚本。
+        File sw = new File(cli, "dist/web-ui/sw.js");
+        try {
+            String s = new String(java.nio.file.Files.readAllBytes(sw.toPath()), StandardCharsets.UTF_8);
+            String key = "{url:\"index.html\",revision:\"";
+            int i = s.indexOf(key);
+            if (i >= 0 && !s.startsWith("workbuddy-clipboard-1", i + key.length())) {
+                int end = s.indexOf('"', i + key.length());
+                java.nio.file.Files.write(sw.toPath(),
+                        (s.substring(0, i + key.length()) + "workbuddy-clipboard-1" + s.substring(end))
+                                .getBytes(StandardCharsets.UTF_8));
+                log("Web UI: 更新 Service Worker 预缓存版本");
+            }
+        } catch (Throwable t) { log("Web UI SW 补丁失败: " + t); }
     }
 
     /** ubuntu-base 不带 CA 证书：没有它 CLI 的 HTTPS 请求会验签失败 */
