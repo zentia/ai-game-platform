@@ -57,12 +57,10 @@ func _ready() -> void:
 func _build_environment() -> void:
     var we := WorldEnvironment.new()
     var env := Environment.new()
-    env.background_mode = Environment.BG_SKY
-    var sky := Sky.new()
-    var pano := PanoramaSkyMaterial.new()
-    pano.panorama = load("res://assets/starfield.png")
-    sky.sky_material = pano
-    env.sky = sky
+    # No skybox texture: the background is real geometry (distant galaxies
+    # in the deep field), so rotating the camera gives genuine parallax.
+    env.background_mode = Environment.BG_COLOR
+    env.background_color = Color(0.004, 0.005, 0.010)
     env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
     env.ambient_light_color = Color(0.12, 0.13, 0.18)
     we.environment = env
@@ -314,25 +312,46 @@ func _build_web() -> void:
 
 func _build_horizon() -> void:
     # Final scale: the observable universe. Beyond the cosmic web matter is
-    # homogeneous ("End of Greatness"), so this layer is a uniform galaxy sea
-    # bounded by the CMB last-scattering surface at ~46.5 billion ly.
+    # homogeneous ("End of Greatness"), so the deep field is a uniform galaxy
+    # sea, bounded by the CMB last-scattering surface at ~46.5 billion ly.
     var rng := RandomNumberGenerator.new()
     rng.seed = 20261224
+
+    # Always-visible distant galaxies: this REPLACES the skybox, so the
+    # background is real geometry with genuine parallax, not a fixed texture.
+    var field := SurfaceTool.new()
+    field.begin(Mesh.PRIMITIVE_POINTS)
+    for i in range(9000):
+        var d := Vector3(rng.randf_range(-1.0, 1.0), rng.randf_range(-1.0, 1.0),
+                         rng.randf_range(-1.0, 1.0))
+        if d.length() < 0.05: d = Vector3(1.0, 0.0, 0.0)
+        var tint := Color(0.75, 0.80, 1.0)
+        if rng.randf() < 0.3: tint = Color(1.0, 0.82, 0.68)
+        field.set_color(tint * rng.randf_range(0.35, 0.9))
+        # Nearby-galaxy scale (~1e5 ly) keeps the field inside the camera's
+        # near-distance far plane while still giving real parallax.
+        field.add_vertex(d.normalized() * rng.randf_range(1.0e5, 5.0e5))
+    var deep := MeshInstance3D.new()
+    deep.name = "DeepField"
+    deep.mesh = field.commit()
+    var fm := StandardMaterial3D.new()
+    fm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+    fm.vertex_color_use_as_albedo = true
+    fm.use_point_size = true
+    fm.point_size = 3.0
+    fm.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+    deep.material_override = fm
+    add_child(deep)
+
+    # CMB last-scattering surface (fades in only at the largest distances).
     var st := SurfaceTool.new()
     st.begin(Mesh.PRIMITIVE_POINTS)
     for i in range(6000):
         var y: float = rng.randf_range(-1.0, 1.0)
         var a: float = rng.randf() * TAU
         var s: float = sqrt(1.0 - y * y)
-        var p := Vector3(cos(a) * s, y, sin(a) * s) * OBSERVABLE_R
         st.set_color(Color(1.0, 0.55, 0.32) * rng.randf_range(0.35, 0.8))
-        st.add_vertex(p)
-    for i in range(4000):
-        var d := Vector3(rng.randf_range(-1.0, 1.0), rng.randf_range(-1.0, 1.0),
-                         rng.randf_range(-1.0, 1.0))
-        if d.length() < 0.05: d = Vector3(1.0, 0.0, 0.0)
-        st.set_color(Color(0.75, 0.80, 1.0) * rng.randf_range(0.4, 0.9))
-        st.add_vertex(d.normalized() * rng.randf_range(1.0e10, OBSERVABLE_R))
+        st.add_vertex(Vector3(cos(a) * s, y, sin(a) * s) * OBSERVABLE_R)
     var horizon := MeshInstance3D.new()
     horizon.name = "ObservableHorizon"
     horizon.mesh = st.commit()

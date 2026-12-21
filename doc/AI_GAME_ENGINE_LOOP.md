@@ -8,7 +8,7 @@
 
 | 部件 | 作用 |
 | --- | --- |
-| `godot/universe/` | Godot 工程：`project.godot`、Web/Android 导出 preset、`scenes/main.tscn`、`scripts/universe.gd`（程序化天体 + 触摸/鼠标输入）、`assets/starfield.png` |
+| `godot/universe/` | Godot 工程：`project.godot`、Web/Android 导出 preset、`scenes/main.tscn`、`scripts/universe.gd`（程序化天体 + 触摸/鼠标输入），无外部贴图，深空背景由程序化远景星系点构成（无天空盒） |
 | `scripts/godot-watch.mjs` | 自动闭环：监听工程文件 → headless 导出到干净暂存目录 → 同步到 `/sdcard/Download/DSH-Go/godot-web` → 注入 reload 片段 → 更新 `/__build` |
 | `scripts/universe-serve.mjs` | 18082 静态服务，COOP/COEP 头 + `Cache-Control: no-store`（自动刷新必需） |
 | `scripts/godot-shot.mjs` | Xvfb + llvmpipe 截图，`--wheel-in` 模拟滚轮、`--key` 发按键 |
