@@ -31,6 +31,7 @@ var cam_dist := 9200.0
 var cam_dist_target := 9200.0
 var cam_yaw := 0.0
 var cam_pitch := -0.42
+var cam_focus := Vector3.ZERO
 var animate := true
 
 var _touches := {}
@@ -263,9 +264,9 @@ func _place_camera() -> void:
     if cam == null: return
     var d := Vector3(sin(cam_yaw) * cos(cam_pitch), -sin(cam_pitch),
                      cos(cam_yaw) * cos(cam_pitch))
-    cam.position = d * cam_dist
+    cam.position = cam_focus + d * cam_dist
     cam.near = clampf(cam_dist * 0.001, 1.0, 500.0)
-    cam.look_at(Vector3.ZERO, Vector3(0, 1, 0))
+    cam.look_at(cam_focus, Vector3(0, 1, 0))
 
 func zoom(delta: float) -> void:
     # Multiplicative zoom on the eased target; wheel and pinch share one path.
@@ -275,6 +276,24 @@ func rotate_view(dyaw: float, dpitch: float) -> void:
     cam_yaw -= dyaw
     cam_pitch = clampf(cam_pitch + dpitch, -1.45, 1.45)
     _place_camera()
+
+func pan(dx: float, dy: float) -> void:
+    if cam == null: return
+    # Visible width is ~2.4 * cam_dist at fov 68 on a 16:9 screen, so ~1 px
+    # of drag becomes ~1 px of screen motion, independent of zoom level.
+    var s: float = cam_dist * 0.0018
+    var right: Vector3 = cam.global_transform.basis.x
+    var up: Vector3 = cam.global_transform.basis.y
+    cam_focus += (-right * dx + up * dy) * s
+    _place_camera()
+
+func _drag(pos: Vector2, dx: float, dy: float) -> void:
+    # Left half rotates, right half pans. Two-finger pinch takes priority
+    # (handled by the caller before reaching here).
+    if pos.x < float(get_viewport().size.x) * 0.5:
+        rotate_view(-dx * DRAG_SPEED, -dy * DRAG_SPEED)
+    else:
+        pan(dx, dy)
 
 func _sync_pinch() -> void:
     if _touches.size() < 2:
@@ -303,7 +322,7 @@ func _input(event: InputEvent) -> void:
         if _touches.size() >= 2:
             _sync_pinch()
         else:
-            rotate_view(-event.relative.x * DRAG_SPEED, -event.relative.y * DRAG_SPEED)
+            _drag(event.position, event.relative.x, event.relative.y)
     elif event is InputEventMouseButton:
         if event.button_index == MOUSE_BUTTON_WHEEL_UP:
             zoom(-WHEEL_STEP)
@@ -313,7 +332,7 @@ func _input(event: InputEvent) -> void:
             _mouse_dragging = event.pressed
             _mouse_last = event.position
     elif event is InputEventMouseMotion and _mouse_dragging:
-        rotate_view(-event.relative.x * DRAG_SPEED, -event.relative.y * DRAG_SPEED)
+        _drag(event.position, event.relative.x, event.relative.y)
     elif event is InputEventKey and event.pressed:
         if event.keycode == KEY_LEFT: rotate_view(-0.12, 0.0)
         elif event.keycode == KEY_RIGHT: rotate_view(0.12, 0.0)
