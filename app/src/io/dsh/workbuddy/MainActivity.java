@@ -128,6 +128,8 @@ public class MainActivity extends Activity {
         root.addView(logView, new FrameLayout.LayoutParams(-1, -1));
 
         setContentView(root);
+        // getInsetsController() 依赖已安装的 DecorView，必须等 setContentView 之后再隐藏系统栏
+        hideSystemBars();
 
         root.setOnLongClickListener(showLog);
         status.setOnLongClickListener(showLog);
@@ -306,7 +308,7 @@ public class MainActivity extends Activity {
 
         if (Build.VERSION.SDK_INT >= 30) {
             win.setDecorFitsSystemWindows(false);
-            hideSystemBars();
+            // 隐藏系统栏放到 setContentView 之后（此时 DecorView 才安装好）
         } else {
             applyLegacyImmersive();
         }
@@ -319,7 +321,8 @@ public class MainActivity extends Activity {
     }
 
     private void hideSystemBars() {
-        if (Build.VERSION.SDK_INT < 30) return;
+        // PhoneWindow.getInsetsController() 在 DecorView 未安装时会直接解引用 mDecor 抛 NPE
+        if (Build.VERSION.SDK_INT < 30 || getWindow().peekDecorView() == null) return;
         android.view.WindowInsetsController c = getWindow().getInsetsController();
         if (c == null) return;
         c.setSystemBarsBehavior(
