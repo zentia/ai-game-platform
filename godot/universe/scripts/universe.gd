@@ -6,7 +6,7 @@ extends Node3D
 
 const SUN_R := 180.0
 const MIN_DIST := 700.0
-const MAX_DIST := 2.0e10
+const MAX_DIST := 3.0e11
 # The solar system sits on an outer arm, ~0.53 R from the galactic centre.
 const GALAXY_CENTER := Vector3(-26000.0, -1200.0, -9000.0)
 const GALAXY_R := 52000.0
@@ -19,6 +19,9 @@ const CLUSTER_FADE_FROM := 4.0e5
 const CLUSTER_FADE_TO := 2.0e6
 const WEB_FADE_FROM := 3.0e7
 const WEB_FADE_TO := 2.0e9
+const OBSERVABLE_R := 4.65e10
+const HORIZON_FADE_FROM := 2.0e10
+const HORIZON_FADE_TO := 1.2e11
 const ZOOM_SMOOTH := 10.0
 const PINCH_GAIN := 1.0
 const PINCH_DEADZONE := 0.001
@@ -33,6 +36,7 @@ var galaxy_core: MeshInstance3D
 var sun_marker: MeshInstance3D
 var cluster_mat: StandardMaterial3D
 var web_mat: StandardMaterial3D
+var horizon_mat: StandardMaterial3D
 var cam_dist := 9200.0
 var cam_dist_target := 9200.0
 var cam_yaw := 0.0
@@ -166,6 +170,7 @@ func _build() -> void:
     _build_galaxy()
     _build_cluster()
     _build_web()
+    _build_horizon()
 
 func _emit_galaxy(st: SurfaceTool, rng: RandomNumberGenerator, center: Vector3,
         radius: float, count: int, spiral: bool, tint: Color) -> void:
@@ -307,6 +312,41 @@ func _build_web() -> void:
     add_child(web)
     web_mat = mat
 
+func _build_horizon() -> void:
+    # Final scale: the observable universe. Beyond the cosmic web matter is
+    # homogeneous ("End of Greatness"), so this layer is a uniform galaxy sea
+    # bounded by the CMB last-scattering surface at ~46.5 billion ly.
+    var rng := RandomNumberGenerator.new()
+    rng.seed = 20261224
+    var st := SurfaceTool.new()
+    st.begin(Mesh.PRIMITIVE_POINTS)
+    for i in range(6000):
+        var y: float = rng.randf_range(-1.0, 1.0)
+        var a: float = rng.randf() * TAU
+        var s: float = sqrt(1.0 - y * y)
+        var p := Vector3(cos(a) * s, y, sin(a) * s) * OBSERVABLE_R
+        st.set_color(Color(1.0, 0.55, 0.32) * rng.randf_range(0.35, 0.8))
+        st.add_vertex(p)
+    for i in range(4000):
+        var d := Vector3(rng.randf_range(-1.0, 1.0), rng.randf_range(-1.0, 1.0),
+                         rng.randf_range(-1.0, 1.0))
+        if d.length() < 0.05: d = Vector3(1.0, 0.0, 0.0)
+        st.set_color(Color(0.75, 0.80, 1.0) * rng.randf_range(0.4, 0.9))
+        st.add_vertex(d.normalized() * rng.randf_range(1.0e10, OBSERVABLE_R))
+    var horizon := MeshInstance3D.new()
+    horizon.name = "ObservableHorizon"
+    horizon.mesh = st.commit()
+    var mat := StandardMaterial3D.new()
+    mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+    mat.vertex_color_use_as_albedo = true
+    mat.use_point_size = true
+    mat.point_size = 3.0
+    mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+    mat.albedo_color = Color(0, 0, 0)
+    horizon.material_override = mat
+    add_child(horizon)
+    horizon_mat = mat
+
 func _star_color(rng: RandomNumberGenerator) -> Color:
     var t: float = rng.randf()
     if t < 0.12: return Color(0.65, 0.78, 1.0)
@@ -413,8 +453,8 @@ func _place_camera() -> void:
     var d := Vector3(sin(cam_yaw) * cos(cam_pitch), -sin(cam_pitch),
                      cos(cam_yaw) * cos(cam_pitch))
     cam.position = cam_focus + d * cam_dist
-    cam.near = clampf(cam_dist * 0.001, 1.0, 2.0e7)
-    cam.far = clampf(cam_dist * 8.0, 600000.0, 3.0e11)
+    cam.near = clampf(cam_dist * 0.001, 1.0, 2.0e8)
+    cam.far = clampf(cam_dist * 8.0, 600000.0, 3.0e12)
     cam.look_at(cam_focus, Vector3(0, 1, 0))
 
 func zoom(delta: float) -> void:
@@ -508,6 +548,10 @@ func _process(delta: float) -> void:
             / log(WEB_FADE_TO / WEB_FADE_FROM), 0.0, 1.0)
     if web_mat != null:
         web_mat.albedo_color = Color(web_fade, web_fade, web_fade)
+    var horizon_fade: float = clampf(log(maxf(cam_dist, 1.0) / HORIZON_FADE_FROM)
+            / log(HORIZON_FADE_TO / HORIZON_FADE_FROM), 0.0, 1.0)
+    if horizon_mat != null:
+        horizon_mat.albedo_color = Color(horizon_fade, horizon_fade, horizon_fade)
     if galaxy_core != null:
         galaxy_core.visible = fade > 0.05
     if sun_marker != null:
