@@ -105,6 +105,7 @@ public final class Boot {
             + "        + ' bridge=' + state.bridge + ' textarea=' + state.textarea + ' selection=' + state.selection);\n"
             + "    }\n"
             + "  }, true);\n"
+            + "\n"
             + "})();\n"
             + "</script>\n";
 
@@ -334,21 +335,32 @@ public final class Boot {
                 log("Web UI: 注入剪贴板桥接脚本");
             }
         } catch (Throwable t) { log("Web UI 剪贴板补丁失败: " + t); }
-        // sw.js 把 index.html 按内容 md5 预缓存；改了 index.html 必须让 revision 变化，
+        // sw.js 把 index.html 按内容 md5 预缓存；改了 index.html 必须让 revision 跟着变，
         // 否则 Service Worker 会一直下发旧的缓存首页，刷新也看不到注入的脚本。
         File sw = new File(cli, "dist/web-ui/sw.js");
         try {
+            String html = new String(java.nio.file.Files.readAllBytes(index.toPath()), StandardCharsets.UTF_8);
+            String rev = md5Hex(html.getBytes(StandardCharsets.UTF_8));
             String s = new String(java.nio.file.Files.readAllBytes(sw.toPath()), StandardCharsets.UTF_8);
             String key = "{url:\"index.html\",revision:\"";
             int i = s.indexOf(key);
-            if (i >= 0 && !s.startsWith("workbuddy-clipboard-1", i + key.length())) {
+            if (i >= 0 && rev != null && !s.startsWith(rev, i + key.length())) {
                 int end = s.indexOf('"', i + key.length());
                 java.nio.file.Files.write(sw.toPath(),
-                        (s.substring(0, i + key.length()) + "workbuddy-clipboard-1" + s.substring(end))
+                        (s.substring(0, i + key.length()) + rev + s.substring(end))
                                 .getBytes(StandardCharsets.UTF_8));
                 log("Web UI: 更新 Service Worker 预缓存版本");
             }
         } catch (Throwable t) { log("Web UI SW 补丁失败: " + t); }
+    }
+
+    private static String md5Hex(byte[] b) {
+        try {
+            byte[] d = java.security.MessageDigest.getInstance("MD5").digest(b);
+            StringBuilder sb = new StringBuilder();
+            for (byte x : d) sb.append(String.format("%02x", x & 0xff));
+            return sb.toString();
+        } catch (Throwable t) { return null; }
     }
 
     /** ubuntu-base 不带 CA 证书：没有它 CLI 的 HTTPS 请求会验签失败 */
