@@ -41,6 +41,47 @@ public final class Boot {
     private static final String[] TAIL = new String[40];
     private static int tailPos = 0;
 
+    /** 注入 index.html：在点击手势内同步复制，绕开 Android WebView 缺失的 clipboard-write 权限 */
+    private static final String CLIPBOARD_PATCH =
+            "<script data-workbuddy-clipboard=\"1\">\n"
+            + "/* workbuddy-webview-clipboard */\n"
+            + "(function () {\n"
+            + "  function copyText(text) {\n"
+            + "    if (window.WorkBuddyClipboard && window.WorkBuddyClipboard.copyText) {\n"
+            + "      try { if (window.WorkBuddyClipboard.copyText(text)) return true; } catch (e) {}\n"
+            + "    }\n"
+            + "    try {\n"
+            + "      var t = document.createElement('textarea');\n"
+            + "      t.value = text;\n"
+            + "      t.setAttribute('readonly', '');\n"
+            + "      t.style.cssText = 'position:fixed;top:0;left:0;width:1px;height:1px;opacity:.01;pointer-events:none;font-size:16px';\n"
+            + "      document.body.appendChild(t);\n"
+            + "      t.focus(); t.select(); t.setSelectionRange(0, text.length);\n"
+            + "      var ok = document.execCommand('copy');\n"
+            + "      document.body.removeChild(t);\n"
+            + "      if (ok) return true;\n"
+            + "    } catch (e) {}\n"
+            + "    return false;\n"
+            + "  }\n"
+            + "  document.addEventListener('click', function (ev) {\n"
+            + "    var el = ev.target;\n"
+            + "    var btn = el && el.closest ? el.closest('.copy-affordance button') : null;\n"
+            + "    if (!btn) return;\n"
+            + "    var box = btn.closest('.markdown-code-block');\n"
+            + "    if (!box || box.querySelector('.mermaid-toolbar')) return;\n"
+            + "    var code = box.querySelector('pre') || box.querySelector('code');\n"
+            + "    if (!code) return;\n"
+            + "    var text = code.textContent || code.innerText || '';\n"
+            + "    if (!text) return;\n"
+            + "    if (copyText(text)) {\n"
+            + "      ev.stopPropagation(); ev.preventDefault();\n"
+            + "      btn.style.color = '#22c55e';\n"
+            + "      setTimeout(function () { btn.style.color = ''; }, 1500);\n"
+            + "    }\n"
+            + "  }, true);\n"
+            + "})();\n"
+            + "</script>\n";
+
     private Boot() {}
 
     public static String state() {
@@ -235,7 +276,38 @@ public final class Boot {
             log("解压完成");
         }
 
+        // 每次启动都跑一遍，幂等，不依赖 installed.stamp / CLI 版本
+        patchWebUi(new File(rootfs, "opt/workbuddy-cli"));
         ensureCaCerts(ctx, rootfs);
+    }
+
+    /** 修补 CLI 自带 Web UI：老 WebView 不认 MQ4 范围语法，也没有剪贴板写权限 */
+    private static void patchWebUi(File cli) {
+        File assets = new File(cli, "dist/web-ui/assets");
+        File[] files = assets.listFiles();
+        if (files != null) for (File f : files) {
+            if (!f.getName().endsWith(".css")) continue;
+            String oldRule = "@media (hover:none),(width<=767px){.copy-affordance{opacity:1}}";
+            try {
+                String s = new String(java.nio.file.Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8);
+                if (s.contains(oldRule)) {
+                    java.nio.file.Files.write(f.toPath(), s.replace(oldRule,
+                            "@media (hover:none),(pointer:coarse),(max-width:767px){.copy-affordance{opacity:1}}")
+                            .getBytes(StandardCharsets.UTF_8));
+                    log("Web UI: 复制按钮改用 Level 3 媒体查询");
+                }
+            } catch (Throwable t) { log("Web UI CSS 补丁失败: " + t); }
+        }
+        File index = new File(cli, "dist/web-ui/index.html");
+        try {
+            String s = new String(java.nio.file.Files.readAllBytes(index.toPath()), StandardCharsets.UTF_8);
+            if (!s.contains("workbuddy-webview-clipboard")) {
+                if (!s.contains("</head>")) return;
+                java.nio.file.Files.write(index.toPath(),
+                        s.replace("</head>", CLIPBOARD_PATCH + "</head>").getBytes(StandardCharsets.UTF_8));
+                log("Web UI: 注入剪贴板桥接脚本");
+            }
+        } catch (Throwable t) { log("Web UI 剪贴板补丁失败: " + t); }
     }
 
     /** ubuntu-base 不带 CA 证书：没有它 CLI 的 HTTPS 请求会验签失败 */

@@ -4,6 +4,8 @@ import android.Manifest;
 import android.app.Activity;
 import android.app.DownloadManager;
 import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
@@ -12,6 +14,7 @@ import android.os.Bundle;
 import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
+import android.view.ActionMode;
 import android.view.DisplayCutout;
 import android.view.View;
 import android.view.WindowInsets;
@@ -20,6 +23,7 @@ import android.net.Uri;
 import android.os.Message;
 import android.webkit.CookieManager;
 import android.webkit.DownloadListener;
+import android.webkit.JavascriptInterface;
 import android.webkit.RenderProcessGoneDetail;
 import android.webkit.URLUtil;
 import android.webkit.ValueCallback;
@@ -43,6 +47,7 @@ public class MainActivity extends Activity {
     private volatile boolean loaded = false;
     private boolean wasPaused = false;
     private boolean recreating = false;
+    private boolean actionModeActive = false;
     private final int[] safeInsets = new int[4];
     private ValueCallback<Uri[]> filePathCallback;
     private static final int REQ_FILE_CHOOSER = 1001;
@@ -107,6 +112,8 @@ public class MainActivity extends Activity {
         logText.setTextColor(0xFFFFAAAA);
         logText.setTextSize(10);
         logText.setTypeface(android.graphics.Typeface.MONOSPACE);
+        // 日志也要能长按选择 / 复制，排查问题时可以直接摘取错误信息
+        logText.setTextIsSelectable(true);
         logText.setPadding(24, 24, 24, 24);
         logText.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
@@ -214,7 +221,33 @@ public class MainActivity extends Activity {
         w.setBackgroundColor(Color.BLACK);
         CookieManager.getInstance().setAcceptThirdPartyCookies(w, true);
         w.clearCache(true);
-        w.setOnLongClickListener(showLog);
+        // Android WebView 没有 clipboard-write 权限，navigator.clipboard.writeText 会失败；
+        // 由原生 ClipboardManager 兜底，Web UI 在点击手势内同步调用它。
+        w.addJavascriptInterface(new Object() {
+            @JavascriptInterface
+            public boolean copyText(String text) {
+                if (text == null) return false;
+                try {
+                    ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                    cm.setPrimaryClip(ClipData.newPlainText("WorkBuddy", text));
+                    return true;
+                } catch (Throwable t) {
+                    return false;
+                }
+            }
+        }, "WorkBuddyClipboard");
+        // 长按不能消费：否则 WebView 的原生文本选择/复制菜单不会出现。
+        // 空白处长按（600ms 内没有进入 ActionMode）仍然唤出日志。
+        w.setOnLongClickListener(new View.OnLongClickListener() {
+            @Override public boolean onLongClick(final View v) {
+                h.postDelayed(new Runnable() {
+                    @Override public void run() {
+                        if (!actionModeActive) showLog.onLongClick(v);
+                    }
+                }, 600);
+                return false;
+            }
+        });
         // 覆盖 WebView 的"未与系统栏重叠就归零"默认逻辑，保证 CSS 安全区始终有效
         w.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
             @Override public WindowInsets onApplyWindowInsets(View v, WindowInsets insets) {
@@ -425,6 +458,18 @@ public class MainActivity extends Activity {
                 }
             }
         }, "wait-server").start();
+    }
+
+    @Override
+    public void onActionModeStarted(ActionMode mode) {
+        actionModeActive = true;
+        super.onActionModeStarted(mode);
+    }
+
+    @Override
+    public void onActionModeFinished(ActionMode mode) {
+        actionModeActive = false;
+        super.onActionModeFinished(mode);
     }
 
     @Override
