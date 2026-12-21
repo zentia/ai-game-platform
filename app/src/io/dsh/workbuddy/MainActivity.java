@@ -15,6 +15,7 @@ import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.ActionMode;
+import android.view.Gravity;
 import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowManager;
@@ -27,28 +28,50 @@ import android.webkit.RenderProcessGoneDetail;
 import android.webkit.URLUtil;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
+import android.webkit.WebResourceError;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
+import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
 public class MainActivity extends Activity {
     private FrameLayout root;
     private WebView web;
+    private WebView godotWeb;
+    private LinearLayout tabBar;
+    private TextView[] tabItems;
+    private TextView godotHint;
     private TextView status;
     private ScrollView logView;
     private TextView logText;
     private final Handler h = new Handler(Looper.getMainLooper());
     private volatile boolean loaded = false;
+    private boolean godotLoaded = false;
+    private int currentTab = 0; // 0=WorkBuddy, 1=Godot
     private boolean wasPaused = false;
     private boolean recreating = false;
     private boolean actionModeActive = false;
     private ValueCallback<Uri[]> filePathCallback;
     private static final int REQ_FILE_CHOOSER = 1001;
+    private static final String GODOT_URL = "http://127.0.0.1:18082/";
+
+    /** Web UI 里的「复制公钥 / 下载公钥」是 CLI 自带页面，仓库里没有源码，只能在页面侧摘掉。 */
+    private static final String HIDE_KEY_BUTTONS =
+            "(function(){if(window.__wbHideKey)return;window.__wbHideKey=true;"
+            + "var labels=['复制公钥','下载公钥'];"
+            + "function strip(){var e=document.querySelectorAll('button,[role=button],a');"
+            + "for(var i=0;i<e.length;i++){var t=(e[i].textContent||'').trim();"
+            + "if(labels.indexOf(t)>=0)e[i].remove();}}"
+            + "var pending=false;"
+            + "function schedule(){if(pending)return;pending=true;"
+            + "requestAnimationFrame(function(){pending=false;strip();});}"
+            + "strip();new MutationObserver(schedule).observe(document.documentElement,"
+            + "{childList:true,subtree:true});})()";
 
     /** 黑屏时（状态栏已隐藏）也要能唤出日志，所以挂在 root / WebView / status 三处 */
     private final View.OnLongClickListener showLog = new View.OnLongClickListener() {
@@ -124,6 +147,28 @@ public class MainActivity extends Activity {
         logView.setVisibility(View.GONE);
         root.addView(logView, new FrameLayout.LayoutParams(-1, -1));
 
+        godotHint = new TextView(this);
+        godotHint.setTextColor(0xFFCCCCCC);
+        godotHint.setTextSize(15);
+        godotHint.setPadding(48, 200, 48, 48);
+        godotHint.setText("Godot 预览服务（18082）没起来。\n"
+                + "在内置终端运行 node scripts/godot_web_deploy.mjs --serve\n"
+                + "（或 node scripts/godot_web_serve.mjs）后点此重试");
+        godotHint.setVisibility(View.GONE);
+        godotHint.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (godotWeb == null) return;
+                godotLoaded = true;
+                godotHint.setVisibility(View.GONE);
+                godotWeb.loadUrl(GODOT_URL);
+            }
+        });
+        root.addView(godotHint, new FrameLayout.LayoutParams(-1, -2));
+
+        tabBar = createTabBar();
+        root.addView(tabBar, new FrameLayout.LayoutParams(-1, -2, Gravity.TOP));
+        updateTabColors();
+
         setContentView(root);
         // getInsetsController() 依赖已安装的 DecorView，必须等 setContentView 之后再隐藏系统栏
         hideSystemBars();
@@ -135,6 +180,61 @@ public class MainActivity extends Activity {
         if (Build.VERSION.SDK_INT >= 26) startForegroundService(svc); else startService(svc);
 
         waitForServer();
+    }
+
+    /** 顶部页签条：正好落在挖孔/状态栏那条安全区，中间留空给刘海。 */
+    private LinearLayout createTabBar() {
+        LinearLayout bar = new LinearLayout(this);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setBackgroundColor(0xEE101010);
+        tabItems = new TextView[2];
+        String[] names = { "WorkBuddy", "Godot" };
+        for (int i = 0; i < 2; i++) {
+            TextView t = new TextView(this);
+            t.setText(names[i]);
+            t.setTextSize(14);
+            t.setGravity(Gravity.CENTER);
+            t.setPadding(0, 36, 0, 24);
+            final int tab = i;
+            t.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { switchTab(tab); }
+            });
+            tabItems[i] = t;
+            bar.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
+        }
+        bar.addView(new View(this), 1, new LinearLayout.LayoutParams(0, -2, 1));
+        return bar;
+    }
+
+    private void updateTabColors() {
+        if (tabItems == null) return;
+        for (int i = 0; i < tabItems.length; i++) {
+            boolean on = i == currentTab;
+            tabItems[i].setTextColor(on ? 0xFF79B8FF : 0xFF999999);
+            tabItems[i].setBackgroundColor(on ? 0x333080FF : Color.TRANSPARENT);
+        }
+    }
+
+    private synchronized void switchTab(int tab) {
+        if (tab == currentTab) return;
+        currentTab = tab;
+        updateTabColors();
+        web.setVisibility(tab == 0 ? View.VISIBLE : View.GONE);
+        godotHint.setVisibility(View.GONE);
+        if (tab == 1 && godotWeb == null) {
+            godotWeb = createWebView();
+            root.addView(godotWeb, 0, new FrameLayout.LayoutParams(-1, -1));
+        }
+        if (godotWeb != null) godotWeb.setVisibility(tab == 1 ? View.VISIBLE : View.GONE);
+        if (tab == 1 && !godotLoaded) {
+            godotLoaded = true;
+            godotWeb.loadUrl(GODOT_URL);
+        }
+        if (tab == 0 && loaded) restoreIfNeeded();
+    }
+
+    private WebView currentWebView() {
+        return currentTab == 1 && godotWeb != null ? godotWeb : web;
     }
 
     private WebView createWebView() {
@@ -167,9 +267,22 @@ public class MainActivity extends Activity {
                 // 后台内存紧张时系统会回收渲染进程；返回 true 自己处理，否则整个 App 会被杀掉
                 Boot.log("WebView 渲染进程被回收，重建页面");
                 h.post(new Runnable() {
-                    @Override public void run() { recreateWebView(); }
+                    @Override public void run() {
+                        if (w == godotWeb) recreateGodotWebView(); else recreateWebView();
+                    }
                 });
                 return true;
+            }
+            @Override public void onPageFinished(WebView v, String url) {
+                if (url != null && url.startsWith("http://127.0.0.1:" + Boot.PORT + "/")) {
+                    v.evaluateJavascript(HIDE_KEY_BUTTONS, null);
+                }
+            }
+            @Override public void onReceivedError(WebView v, WebResourceRequest req, WebResourceError err) {
+                if (req.isForMainFrame() && v == godotWeb && currentTab == 1) {
+                    godotLoaded = false;
+                    godotHint.setVisibility(View.VISIBLE);
+                }
             }
         });
 
@@ -364,6 +477,7 @@ public class MainActivity extends Activity {
             loaded = false;
             web = createWebView();
             root.addView(web, 0, new FrameLayout.LayoutParams(-1, -1));
+            web.setVisibility(currentTab == 0 ? View.VISIBLE : View.GONE);
             logView.setVisibility(View.GONE);
             status.setText("页面被系统回收，正在重新加载…\n长按任意处查看日志");
             status.setVisibility(View.VISIBLE);
@@ -373,20 +487,45 @@ public class MainActivity extends Activity {
         }
     }
 
+    private synchronized void recreateGodotWebView() {
+        if (recreating || isFinishing()) return;
+        recreating = true;
+        try {
+            if (godotWeb != null) {
+                root.removeView(godotWeb);
+                godotWeb.destroy();
+            }
+            godotLoaded = false;
+            godotWeb = createWebView();
+            root.addView(godotWeb, 0, new FrameLayout.LayoutParams(-1, -1));
+            godotWeb.setVisibility(currentTab == 1 ? View.VISIBLE : View.GONE);
+            if (currentTab == 1) {
+                godotLoaded = true;
+                godotWeb.loadUrl(GODOT_URL);
+            }
+        } finally {
+            recreating = false;
+        }
+    }
+
     /** 回前台时探一次页面是否还活着：渲染进程被回收时探针不会有正常回调 */
     private void restoreIfNeeded() {
-        final WebView current = web;
-        if (current == null || !loaded) return;
+        final WebView current = currentWebView();
+        if (current == null || (currentTab == 0 && !loaded)) return;
         final boolean[] alive = { false };
         current.evaluateJavascript("document.readyState", new ValueCallback<String>() {
             @Override public void onReceiveValue(String value) {
                 alive[0] = value != null && !"null".equals(value) && !value.isEmpty();
-                if (!alive[0] && current == web) recreateWebView();
+                if (!alive[0] && current == currentWebView()) {
+                    if (current == godotWeb) recreateGodotWebView(); else recreateWebView();
+                }
             }
         });
         h.postDelayed(new Runnable() {
             @Override public void run() {
-                if (!alive[0] && current == web && loaded) recreateWebView();
+                if (!alive[0] && current == currentWebView()) {
+                    if (current == godotWeb) recreateGodotWebView(); else recreateWebView();
+                }
             }
         }, 3000);
     }
@@ -424,7 +563,7 @@ public class MainActivity extends Activity {
                                 if (loaded) return;
                                 loaded = true;
                                 web.loadUrl(Boot.webUiUrl());
-                                web.setVisibility(View.VISIBLE);
+                                web.setVisibility(currentTab == 0 ? View.VISIBLE : View.GONE);
                                 h.postDelayed(new Runnable() {
                                     @Override public void run() { status.setVisibility(View.GONE); }
                                 }, 2000);
@@ -472,10 +611,10 @@ public class MainActivity extends Activity {
     public void onBackPressed() {
         if (logView.getVisibility() == View.VISIBLE) {
             logView.setVisibility(View.GONE);
-        } else if (web.canGoBack()) {
-            web.goBack();
         } else {
-            moveTaskToBack(true);
+            WebView cur = currentWebView();
+            if (cur != null && cur.canGoBack()) cur.goBack();
+            else moveTaskToBack(true);
         }
     }
 
@@ -483,6 +622,7 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         if (web != null) web.onResume();
+        if (godotWeb != null) godotWeb.onResume();
         if (wasPaused) {
             wasPaused = false;
             if (loaded) restoreIfNeeded();
@@ -493,6 +633,7 @@ public class MainActivity extends Activity {
     protected void onPause() {
         super.onPause();
         if (web != null) web.onPause();
+        if (godotWeb != null) godotWeb.onPause();
         wasPaused = true;
         CookieManager.getInstance().flush();
     }

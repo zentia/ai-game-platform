@@ -12,7 +12,7 @@ rm -rf build/classes build/dex
 mkdir -p build/classes build/dex
 
 echo "== javac"
-javac -source 8 -target 8 -nowarn -bootclasspath "$JAR" -classpath "$JAR" \
+javac -encoding UTF-8 -source 8 -target 8 -nowarn -bootclasspath "$JAR" -classpath "$JAR" \
   -d build/classes app/src/io/dsh/workbuddy/*.java 2>&1 | grep -v "^Note:" || true
 
 echo "== d8"
