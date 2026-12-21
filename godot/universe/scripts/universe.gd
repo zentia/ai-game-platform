@@ -109,6 +109,65 @@ func _build() -> void:
     light.light_color = Color(1.0, 0.92, 0.78)
     add_child(light)
 
+    # Procedural planet surfaces: no textures, one shared shader with per-body
+    # uniforms. Terrestrial bodies get continents/oceans/clouds/ice caps,
+    # gas giants get banded turbulence.
+    var planet_shader := Shader.new()
+    planet_shader.code = """
+shader_type spatial;
+uniform vec3 c1;
+uniform vec3 c2;
+uniform float style;
+uniform float seed;
+uniform float bands;
+
+float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float vnoise(vec2 p) {
+    vec2 i = floor(p), f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x),
+               mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+float fbm(vec2 p) {
+    float s = 0.0, a = 0.5;
+    for (int i = 0; i < 4; i++) { s += a * vnoise(p); p *= 2.03; a *= 0.5; }
+    return s;
+}
+void fragment() {
+    vec2 uv = UV;
+    vec2 q = vec2(uv.x * 2.0, uv.y);
+    float n = fbm(q * vec2(9.0, 6.0) + seed);
+    vec3 col;
+    if (style < 0.5) {
+        float land = smoothstep(0.46, 0.54, n);
+        col = mix(c1, c2, land);
+        col = mix(col, c2 * vec3(1.15, 0.95, 0.70),
+                  smoothstep(0.62, 0.78, n) * land * 0.6);
+        float lat = abs(uv.y - 0.5) * 2.0;
+        col = mix(col, vec3(0.90, 0.94, 0.98), smoothstep(0.80, 0.96, lat));
+        float cl = fbm(q * vec2(16.0, 10.0) + vec2(seed * 1.7 + 4.0, 2.0));
+        col = mix(col, vec3(1.0), smoothstep(0.60, 0.74, cl) * 0.55);
+    } else {
+        float b = sin(uv.y * bands + fbm(q * vec2(6.0, 4.0) + seed) * 3.0);
+        col = mix(c1, c2, 0.5 + 0.5 * b);
+        col *= 0.9 + 0.2 * fbm(q * vec2(20.0, 8.0) + seed);
+    }
+    ALBEDO = col;
+    EMISSION = col * 0.30;
+    ROUGHNESS = 0.9;
+}
+"""
+    # name: [deep/base colour, land/high colour, style, band frequency]
+    var surfaces := {
+        "Mercury": [Vector3(0.26, 0.25, 0.23), Vector3(0.62, 0.60, 0.56), 0.0, 0.0],
+        "Venus": [Vector3(0.68, 0.54, 0.32), Vector3(0.95, 0.85, 0.60), 0.0, 0.0],
+        "Earth": [Vector3(0.03, 0.16, 0.40), Vector3(0.16, 0.42, 0.18), 0.0, 0.0],
+        "Mars": [Vector3(0.42, 0.18, 0.11), Vector3(0.78, 0.40, 0.24), 0.0, 0.0],
+        "Jupiter": [Vector3(0.60, 0.46, 0.32), Vector3(0.92, 0.80, 0.62), 1.0, 34.0],
+        "Saturn": [Vector3(0.60, 0.52, 0.34), Vector3(0.94, 0.86, 0.66), 1.0, 28.0],
+        "Uranus": [Vector3(0.38, 0.64, 0.70), Vector3(0.70, 0.88, 0.90), 1.0, 18.0],
+        "Neptune": [Vector3(0.16, 0.28, 0.64), Vector3(0.42, 0.60, 0.92), 1.0, 20.0],
+    }
     var defs := [
         ["Mercury", 20.0, 380.0, 1.60, Color(0.62, 0.60, 0.56), false],
         ["Venus", 33.0, 620.0, 1.18, Color(0.86, 0.72, 0.45), false],
@@ -130,12 +189,14 @@ func _build() -> void:
         pm.radial_segments = 32
         pm.rings = 16
         mi.mesh = pm
-        var mat := StandardMaterial3D.new()
-        mat.albedo_color = d[4]
-        mat.roughness = 0.85
-        mat.emission_enabled = true
-        mat.emission = d[4]
-        mat.emission_energy_multiplier = 0.45
+        var mat := ShaderMaterial.new()
+        mat.shader = planet_shader
+        var sd: Array = surfaces[d[0]]
+        mat.set_shader_parameter("c1", sd[0])
+        mat.set_shader_parameter("c2", sd[1])
+        mat.set_shader_parameter("style", sd[2])
+        mat.set_shader_parameter("bands", sd[3])
+        mat.set_shader_parameter("seed", float(i) * 3.7)
         mi.material_override = mat
         p.add_child(mi)
         if d[5]:
@@ -493,11 +554,14 @@ func pan(dx: float, dy: float) -> void:
     var s: float = cam_dist * 0.0018
     var right: Vector3 = cam.global_transform.basis.x
     var up: Vector3 = cam.global_transform.basis.y
-    cam_focus += (-right * dx + up * dy) * s
-    # Never let a stray drag fling the anchor out of the visible scale.
-    var lim: float = cam_dist * 0.5
-    cam_focus = cam_focus.clamp(Vector3(-lim, -lim, -lim),
-                                Vector3(lim, lim, lim))
+    # Limit only the per-frame step, not the absolute focus: an absolute
+    # clamp tied to cam_dist would yank the anchor back toward the sun when
+    # zooming in (so you could never zoom in on a planet you panned to).
+    var step: Vector3 = (-right * dx + up * dy) * s
+    var max_step: float = cam_dist * 0.15
+    if step.length() > max_step:
+        step = step.normalized() * max_step
+    cam_focus += step
     _place_camera()
 
 func _drag(pos: Vector2, dx: float, dy: float) -> void:
@@ -593,8 +657,8 @@ func _process(delta: float) -> void:
     if galaxy != null:
         galaxy.rotate_y(delta * 0.00002)
     for b in bodies:
-        b["angle"] += b["speed"] * delta * 0.12
+        b["angle"] += b["speed"] * delta * 0.03
         var a: float = b["angle"]
         var node: Node3D = b["node"]
         node.position = Vector3(cos(a) * b["orbit"], 0.0, sin(a) * b["orbit"])
-        node.rotate_y(delta * 0.4)
+        node.rotate_y(delta * 0.08)
