@@ -48,7 +48,6 @@ public class MainActivity extends Activity {
     private boolean wasPaused = false;
     private boolean recreating = false;
     private boolean actionModeActive = false;
-    private final int[] safeInsets = new int[4];
     private ValueCallback<Uri[]> filePathCallback;
     private static final int REQ_FILE_CHOOSER = 1001;
 
@@ -65,9 +64,9 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        // 全屏主题下 adjustResize 会失效，网页输入框无法唤起软键盘
+        // 必须保留：没有 adjustResize，IME 的显示/隐藏不会作为 inset 变化下发
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
-        setupEdgeToEdge();
+        setupFullscreen();
 
         if (Build.VERSION.SDK_INT >= 23
                 && checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
@@ -84,18 +83,21 @@ public class MainActivity extends Activity {
         web = createWebView();
         root.addView(web, 0, new FrameLayout.LayoutParams(-1, -1));
 
-        // 只给原生覆盖层（启动文案 / 日志）避让安全区；WebView 保持铺满全屏，
-        // 由 Chromium 把同一份 inset 转发成网页的 CSS env(safe-area-inset-*)。
-        // 返回原始 insets，不要消费/归零，否则网页拿不到安全区。
+        // 由原生容器统一处理安全区、刘海和键盘（root 加 padding 后 WebView 整体上移），
+        // 再把已处理的 inset 类型归零传给子 View，避免 WebView 的 CSS env() /
+        // 视觉视口重复留白（官方文档 "The Zeroing approach"）。
         root.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
             @Override
             public WindowInsets onApplyWindowInsets(View v, WindowInsets insets) {
-                int[] safe = safeAreaInsets(insets);
-                safeInsets[0] = safe[0];
-                safeInsets[1] = safe[1];
-                safeInsets[2] = safe[2];
-                safeInsets[3] = safe[3];
-                applySafeAreaToOverlays();
+                int[] pad = fullscreenPadding(insets);
+                v.setPadding(pad[0], pad[1], pad[2], pad[3]);
+                if (Build.VERSION.SDK_INT >= 30) {
+                    return new WindowInsets.Builder(insets)
+                            .setInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout(),
+                                    android.graphics.Insets.NONE)
+                            .setInsets(WindowInsets.Type.ime(), android.graphics.Insets.NONE)
+                            .build();
+                }
                 return insets;
             }
         });
@@ -248,12 +250,6 @@ public class MainActivity extends Activity {
                 return false;
             }
         });
-        // 覆盖 WebView 的"未与系统栏重叠就归零"默认逻辑，保证 CSS 安全区始终有效
-        w.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
-            @Override public WindowInsets onApplyWindowInsets(View v, WindowInsets insets) {
-                return insets;
-            }
-        });
         return w;
     }
 
@@ -300,8 +296,8 @@ public class MainActivity extends Activity {
         super.onActivityResult(requestCode, resultCode, data);
     }
 
-    /** 让窗口铺到状态栏 / 导航栏 / 刘海背后，系统栏保持透明且不隐藏。 */
-    private void setupEdgeToEdge() {
+    /** 真全屏：隐藏状态栏 / 导航栏，窗口仍铺到刘海背后（由 root 的 padding 避让）。 */
+    private void setupFullscreen() {
         android.view.Window win = getWindow();
         win.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
         win.setStatusBarColor(Color.TRANSPARENT);
@@ -310,11 +306,9 @@ public class MainActivity extends Activity {
 
         if (Build.VERSION.SDK_INT >= 30) {
             win.setDecorFitsSystemWindows(false);
+            hideSystemBars();
         } else {
-            win.getDecorView().setSystemUiVisibility(
-                    View.SYSTEM_UI_FLAG_LAYOUT_STABLE
-                    | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
-                    | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
+            applyLegacyImmersive();
         }
         if (Build.VERSION.SDK_INT >= 28) {
             WindowManager.LayoutParams lp = win.getAttributes();
@@ -324,17 +318,38 @@ public class MainActivity extends Activity {
         }
     }
 
-    /** 系统栏与刘海的安全区。同方向上取最大值，不能相加，也不能相减。 */
-    private int[] safeAreaInsets(WindowInsets insets) {
+    private void hideSystemBars() {
+        if (Build.VERSION.SDK_INT < 30) return;
+        android.view.WindowInsetsController c = getWindow().getInsetsController();
+        if (c == null) return;
+        c.setSystemBarsBehavior(
+                android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+        c.hide(android.view.WindowInsets.Type.systemBars());
+    }
+
+    private void applyLegacyImmersive() {
+        getWindow().getDecorView().setSystemUiVisibility(
+                View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                | View.SYSTEM_UI_FLAG_FULLSCREEN
+                | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+    }
+
+    /** root 的 padding：安全区（系统栏 / 刘海）+ 键盘高度，键盘弹出时整页上移。 */
+    private int[] fullscreenPadding(WindowInsets insets) {
         int l, t, r, b;
         if (Build.VERSION.SDK_INT >= 30) {
             android.graphics.Insets i = insets.getInsets(
                     WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
             l = i.left; t = i.top; r = i.right; b = i.bottom;
+            b = Math.max(b, insets.getInsets(WindowInsets.Type.ime()).bottom);
         } else {
             l = insets.getSystemWindowInsetLeft();
             t = insets.getSystemWindowInsetTop();
             r = insets.getSystemWindowInsetRight();
+            // 低版本上 getSystemWindowInsetBottom() 已包含软键盘高度
             b = insets.getSystemWindowInsetBottom();
             if (Build.VERSION.SDK_INT >= 28) {
                 DisplayCutout cutout = insets.getDisplayCutout();
@@ -349,11 +364,11 @@ public class MainActivity extends Activity {
         return new int[] { l, t, r, b };
     }
 
-    /** 启动文案与日志是原生覆盖层，不受网页 CSS 安全区保护，需自行避让。 */
-    private void applySafeAreaToOverlays() {
-        int l = safeInsets[0], t = safeInsets[1], r = safeInsets[2], b = safeInsets[3];
-        if (status != null) status.setPadding(48 + l, 120 + t, 48 + r, 48 + b);
-        if (logView != null) logView.setPadding(l, t, r, b);
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (!hasFocus) return;
+        if (Build.VERSION.SDK_INT >= 30) hideSystemBars(); else applyLegacyImmersive();
     }
 
     /** 渲染进程消失后 WebView 实例不可再用，必须整个换掉并重新走一遍等待/加载 */
