@@ -25,6 +25,8 @@ const fps = get('--fps', '12');
 const wheel = parseInt(get('--wheel-in', '0'), 10);
 const wheelOut = parseInt(get('--wheel-out', '0'), 10);
 const keys = get('--key', '').split(',').filter(Boolean);
+const drag = get('--drag', '').split(',').map(Number);
+const godotArgs = get('--godot-args', '').split(' ').filter(Boolean);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const env = { ...process.env, DISPLAY: ':99' };
 
@@ -37,17 +39,19 @@ for (const f of fs.readdirSync(out)) {
     if (/^frame\d+\.png$/.test(f)) fs.unlinkSync(`${out}/${f}`);
 }
 
-const godot = spawn(GODOT, [
+const spawnArgs = [
     '--display-driver', 'x11', '--rendering-driver', 'opengl3',
     '--rendering-method', 'gl_compatibility', '--path', PROJECT,
     '--resolution', '1280x720', '--fixed-fps', fps,
     '--write-movie', `${out}/frame.png`, '--quit-after', frames,
-], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+];
+if (godotArgs.length) spawnArgs.push('--', ...godotArgs);
+const godot = spawn(GODOT, spawnArgs, { env, stdio: ['ignore', 'pipe', 'pipe'] });
 let log = '';
 godot.stdout.on('data', (d) => log += d);
 godot.stderr.on('data', (d) => log += d);
 
-if (wheel > 0 || wheelOut > 0 || keys.length) {
+if (wheel > 0 || wheelOut > 0 || keys.length || drag.length === 4) {
     let win = '';
     for (let i = 0; i < 80; i++) {
         try {
@@ -63,6 +67,16 @@ if (wheel > 0 || wheelOut > 0 || keys.length) {
         for (const k of keys) {
             execFileSync('xdotool', ['key', k], { env });
             await sleep(200);
+        }
+        if (drag.length === 4) {
+            execFileSync('xdotool', ['mousemove', String(drag[0]), String(drag[1])], { env });
+            execFileSync('xdotool', ['mousedown', '1'], { env });
+            execFileSync('xdotool', ['mousemove', String(drag[2]), String(drag[3])], { env });
+            // Give Godot a frame to process the motion BEFORE the button-up,
+            // otherwise the drag is swallowed.
+            await sleep(300);
+            execFileSync('xdotool', ['mouseup', '1'], { env });
+            await sleep(500);
         }
         if (wheel > 0) {
             execFileSync('xdotool', ['click', '--repeat', String(wheel), '--delay', '25', '4'], { env });

@@ -5,7 +5,10 @@ extends Node3D
 # finger drag) so no Control/GUI layer can swallow the gestures.
 
 const SUN_R := 180.0
-const MIN_DIST := 700.0
+const MIN_DIST := 45.0
+const SUN_SAFE_DIST := 500.0
+const MOON_ORBIT := 130.0
+const MOON_R := 9.0
 const MAX_DIST := 3.0e11
 # The solar system sits on an outer arm, ~0.53 R from the galactic centre.
 const GALAXY_CENTER := Vector3(-26000.0, -1200.0, -9000.0)
@@ -30,6 +33,9 @@ const WHEEL_STEP := 0.10
 
 var cam: Camera3D
 var bodies: Array = []
+var earth_body: Node3D
+var moon: Node3D
+var moon_angle := 0.0
 var galaxy: Node3D
 var galaxy_mat: StandardMaterial3D
 var galaxy_core: MeshInstance3D
@@ -53,6 +59,15 @@ var _mouse_last := Vector2.ZERO
 func _ready() -> void:
     _build_environment()
     _build()
+    # Dev-only entry point for screenshots: `godot ... -- --focus=Earth --dist=60`.
+    # No effect in the Web export (user args are empty there).
+    for a in OS.get_cmdline_user_args():
+        if a.begins_with("--focus="):
+            var n := get_node_or_null(a.substr(8))
+            if n != null: cam_focus = n.position
+        elif a.begins_with("--dist="):
+            cam_dist_target = float(a.substr(7))
+            cam_dist = cam_dist_target
     _place_camera()
 
 func _build_environment() -> void:
@@ -120,6 +135,7 @@ uniform vec3 c2;
 uniform float style;
 uniform float seed;
 uniform float bands;
+uniform float features;
 
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float vnoise(vec2 p) {
@@ -144,9 +160,10 @@ void fragment() {
         col = mix(col, c2 * vec3(1.15, 0.95, 0.70),
                   smoothstep(0.62, 0.78, n) * land * 0.6);
         float lat = abs(uv.y - 0.5) * 2.0;
-        col = mix(col, vec3(0.90, 0.94, 0.98), smoothstep(0.80, 0.96, lat));
+        col = mix(col, vec3(0.90, 0.94, 0.98),
+                  smoothstep(0.80, 0.96, lat) * features);
         float cl = fbm(q * vec2(16.0, 10.0) + vec2(seed * 1.7 + 4.0, 2.0));
-        col = mix(col, vec3(1.0), smoothstep(0.60, 0.74, cl) * 0.55);
+        col = mix(col, vec3(1.0), smoothstep(0.60, 0.74, cl) * 0.55 * features);
     } else {
         float b = sin(uv.y * bands + fbm(q * vec2(6.0, 4.0) + seed) * 3.0);
         col = mix(c1, c2, 0.5 + 0.5 * b);
@@ -197,6 +214,7 @@ void fragment() {
         mat.set_shader_parameter("style", sd[2])
         mat.set_shader_parameter("bands", sd[3])
         mat.set_shader_parameter("seed", float(i) * 3.7)
+        mat.set_shader_parameter("features", 1.0 - sd[2])
         mi.material_override = mat
         p.add_child(mi)
         if d[5]:
@@ -216,9 +234,34 @@ void fragment() {
         var angle: float = float(i) * 1.1
         p.position = Vector3(cos(angle) * float(d[2]), 0.0, sin(angle) * float(d[2]))
         add_child(p)
+        if d[0] == "Earth": earth_body = p
         bodies.append({"node": p, "orbit": float(d[2]), "speed": float(d[3]),
                        "angle": angle})
         _add_orbit(float(d[2]))
+
+    # Earth's moon: a separate world-space node so it does not inherit the
+    # planet's spin. The same surface shader with grey tones and no clouds/ice
+    # gives a cratered look without any texture.
+    moon = Node3D.new()
+    moon.name = "Moon"
+    var mm := MeshInstance3D.new()
+    var msm := SphereMesh.new()
+    msm.radius = MOON_R
+    msm.height = MOON_R * 2.0
+    msm.radial_segments = 24
+    msm.rings = 12
+    mm.mesh = msm
+    var mmat := ShaderMaterial.new()
+    mmat.shader = planet_shader
+    mmat.set_shader_parameter("c1", Vector3(0.26, 0.26, 0.28))
+    mmat.set_shader_parameter("c2", Vector3(0.72, 0.72, 0.74))
+    mmat.set_shader_parameter("style", 0.0)
+    mmat.set_shader_parameter("bands", 0.0)
+    mmat.set_shader_parameter("seed", 11.3)
+    mmat.set_shader_parameter("features", 0.0)
+    mm.material_override = mmat
+    moon.add_child(mm)
+    add_child(moon)
 
     cam = Camera3D.new()
     cam.name = "UniverseCamera"
@@ -622,8 +665,12 @@ func _input(event: InputEvent) -> void:
         elif event.keycode == KEY_DOWN: rotate_view(0.0, -0.10)
 
 func _process(delta: float) -> void:
+    # Planet close-ups need a tiny distance, but the same limit at the sun
+    # would put the camera inside it (radius 180).
+    var lo: float = SUN_SAFE_DIST if cam_focus.length() < 300.0 else MIN_DIST
+    cam_dist_target = clampf(cam_dist_target, lo, MAX_DIST)
     var k: float = 1.0 - exp(-ZOOM_SMOOTH * delta)
-    cam_dist = exp(lerpf(log(cam_dist), log(cam_dist_target), k))
+    cam_dist = clampf(exp(lerpf(log(cam_dist), log(cam_dist_target), k)), lo, MAX_DIST)
     if absf(log(cam_dist / cam_dist_target)) < 0.0005:
         cam_dist = cam_dist_target
     _place_camera()
@@ -662,3 +709,8 @@ func _process(delta: float) -> void:
         var node: Node3D = b["node"]
         node.position = Vector3(cos(a) * b["orbit"], 0.0, sin(a) * b["orbit"])
         node.rotate_y(delta * 0.08)
+    if moon != null and earth_body != null:
+        moon_angle += delta * 0.06
+        moon.position = earth_body.position + Vector3(cos(moon_angle) * MOON_ORBIT,
+                0.0, sin(moon_angle) * MOON_ORBIT)
+        moon.rotate_y(delta * 0.06)

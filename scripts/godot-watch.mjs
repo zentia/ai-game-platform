@@ -42,14 +42,20 @@ const SNIPPET = `<script>/* auto-reload */
 function snapshot() {
     const parts = [];
     function walk(dir) {
-        for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+        // A directory/file can vanish mid-scan (editors, temp probes); never
+        // let that kill the watcher.
+        let entries;
+        try { entries = fs.readdirSync(dir, { withFileTypes: true }); }
+        catch { return; }
+        for (const e of entries) {
             if (e.isDirectory()) {
                 if (!SKIP_DIRS.has(e.name)) walk(path.join(dir, e.name));
                 continue;
             }
             if (!WATCH_EXT.has(path.extname(e.name).toLowerCase())) continue;
             const p = path.join(dir, e.name);
-            const s = fs.statSync(p);
+            let s;
+            try { s = fs.statSync(p); } catch { continue; }
             parts.push(path.relative(PROJECT, p) + ':' + s.size + ':' + s.mtimeMs);
         }
     }
