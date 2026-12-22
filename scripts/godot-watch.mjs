@@ -168,6 +168,8 @@ async function loop() {
     } catch (e) {
         console.error(new Date().toISOString(), 'BUILD FAILED', e.message);
     }
+    // 导出过程会临时改写 project.godot，构建结束后重取基线，避免把中间态当成新改动。
+    last = snapshot();
     busy = false;
     if (dirty) {
         dirty = false;
@@ -192,6 +194,7 @@ console.log(new Date().toISOString(), 'watching', PROJECT);
 await loop();
 last = snapshot();
 setInterval(() => {
+    if (busy) return; // 导出期间的工程文件中间态不算源码变更
     const s = snapshot();
     if (s !== last) {
         last = s;
