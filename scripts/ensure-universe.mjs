@@ -6,7 +6,7 @@
  *  Children are spawned detached so they do not die with the CLI session's
  *  Bash background tasks (which is what killed the preview on App restart).
  */
-import { spawn } from 'node:child_process';
+import { spawn, execFile } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -21,6 +21,44 @@ const WATCH_LOG = '/root/workspace/.universe-watch.log';
 const GUARD_LOG = '/root/workspace/.universe-guard.log';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+function git(...a) {
+    return new Promise((resolve) => {
+        execFile('git', ['-C', REPO_ROOT, ...a], { timeout: 30000 }, (err, stdout, stderr) =>
+            resolve({ ok: !err, out: String(stdout).trim(), err: String(stderr).trim().slice(-200) }));
+    });
+}
+
+/** guard 由 SessionStart hook 调用：顺手把 main 快进到最新，无需人工敲命令。 */
+async function autoPull() {
+    try {
+        const f = await git('fetch', '--quiet', 'origin', 'main');
+        if (!f.ok) return 'fetch failed';
+        const head = (await git('rev-parse', '--short', 'HEAD')).out;
+        const remote = (await git('rev-parse', '--short', 'origin/main')).out;
+        if (head === remote) return 'up-to-date ' + head;
+        const dirty = (await git('status', '--porcelain', '--untracked-files=no')).out;
+        if (dirty) return 'skipped: local changes';
+        if (!(await git('merge-base', '--is-ancestor', 'HEAD', 'origin/main')).ok) {
+            return 'skipped: local commits';
+        }
+        const m = await git('merge', '--ff-only', 'origin/main');
+        return m.ok ? 'updated ' + head + '->' + remote : 'merge failed';
+    } catch (e) {
+        return 'git error: ' + String(e).slice(0, 160);
+    }
+}
+
+async function serviceModern() {
+    try {
+        const r = await fetch('http://127.0.0.1:18082/__sync',
+            { signal: AbortSignal.timeout(1200) });
+        await r.json();
+        return r.ok;
+    } catch {
+        return false;
+    }
+}
+
 async function portUp() {
     try {
         const r = await fetch('http://127.0.0.1:18082/__build',
@@ -30,6 +68,29 @@ async function portUp() {
     } catch {
         return false;
     }
+}
+
+function killLegacyServe() {
+    // 旧版服务没有 /__sync（也不会自动同步）；用 pkill 换掉它，随后由 guard 重启新版。
+    return new Promise((resolve) => {
+        execFile('pkill', ['-f', 'universe-serve.mjs'], { timeout: 5000 }, (err) => {
+            if (err) {
+                // 精简 rootfs 没有 pkill 时，扫 /proc 找同名进程兜底。
+                try {
+                    for (const d of fs.readdirSync('/proc')) {
+                        if (!/^\d+$/.test(d) || Number(d) === process.pid) continue;
+                        let cmd = '';
+                        try { cmd = fs.readFileSync('/proc/' + d + '/cmdline', 'utf8'); }
+                        catch { continue; }
+                        if (cmd.includes('universe-serve.mjs')) {
+                            try { process.kill(Number(d), 'SIGTERM'); } catch {}
+                        }
+                    }
+                } catch {}
+            }
+            resolve();
+        });
+    });
 }
 
 function alive(pid) {
@@ -61,6 +122,16 @@ function launch(script, logPath, env = {}, extraArgs = []) {
 (async () => {
     const started = [];
     fs.mkdirSync(WEB_ROOT, { recursive: true });
+    started.push('pull:' + await autoPull());
+    // 旧服务没有 /__sync 能力：先换掉，再让下面的 portUp 拉起新版（带自动同步）。
+    if (await portUp() && !await serviceModern()) {
+        await killLegacyServe();
+        for (let i = 0; i < 10; i++) {
+            await sleep(200);
+            if (!await portUp()) break;
+        }
+        started.push('serve-upgraded');
+    }
     if (!await portUp()) {
         const pid = launch('universe-serve.mjs', WATCH_LOG, {}, ['--dir', WEB_ROOT]);
         started.push('serve:' + pid);
