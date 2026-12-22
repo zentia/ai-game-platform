@@ -416,8 +416,12 @@ public final class Boot {
                 "(git -C /root/workspace/workbuddy-godot stash push -q -m boot-autosync"
                         + " && git -C /root/workspace/workbuddy-godot pull --ff-only origin main)"
                         + " >/root/workspace/.boot-pull.log 2>&1 || true; "
-                        // 旧服务进程带着旧代码，换掉后由 guard 从最新源码重新拉起。
-                        + "pkill -f universe-serve.mjs >/dev/null 2>&1 || true; "
+                        // 旧服务进程带着旧代码：换掉并由 Boot 从最新源码直接拉起（guard 的
+                        // SessionStart hook 不一定每次 CLI serve 启动都触发）。
+                        // 正则用 [-] 避免 pkill -f 命中本 shell 自己的命令行。
+                        + "pkill -f 'universe[-]serve.mjs' >/dev/null 2>&1 || true; "
+                        + "(sleep 1; /opt/node/bin/node /root/workspace/workbuddy-godot/scripts/universe-serve.mjs"
+                        + " --dir /root/workspace/godot-web >>/root/workspace/.universe-watch.log 2>&1 &) ; "
                         + "exec /opt/node/bin/node /opt/workbuddy-cli/bin/codebuddy --serve"
                         + " --host 127.0.0.1 --port " + PORT + " --auth password"
         };
