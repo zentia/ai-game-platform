@@ -54,8 +54,6 @@ public class MainActivity extends Activity {
     private FrameLayout root;
     private WebView web;
     private WebView godotWeb;
-    private LinearLayout tabBar;
-    private TextView[] tabItems;
     private View splash;
     private TextView fab;
     private LinearLayout gamePanel;
@@ -185,13 +183,9 @@ public class MainActivity extends Activity {
         });
         root.addView(godotHint, new FrameLayout.LayoutParams(-1, -2));
 
-        tabBar = createTabBar();
-        // 必须给确定高度：wrap_content 会被 FrameLayout/LinearLayout 连同 spacer 撑满整屏，
-        // 半透明深色背景就变成盖住整个页面的遮罩。40dp 正好是挖孔/状态栏那条安全区。
-        int tabH = (int) (40 * getResources().getDisplayMetrics().density);
-        root.addView(tabBar, new FrameLayout.LayoutParams(-1, tabH, Gravity.TOP));
-        updateTabColors();
+        // 不再有顶部页签条：两个页面都用悬浮按钮 + 面板切换。
         createGameControls();
+        applyChrome();
 
         // 启动页盖在最上层，服务就绪后隐藏
         root.addView(splash, new FrameLayout.LayoutParams(-1, -1));
@@ -369,14 +363,18 @@ public class MainActivity extends Activity {
         rp.topMargin = (int) (16 * d);
         gamePanel.addView(row, rp);
         row.addView(panelButton("游戏大厅", new View.OnClickListener() {
-            @Override public void onClick(View v) { switchGame(""); }
+            @Override public void onClick(View v) {
+                switchTab(1);
+                switchGame("");
+            }
         }), new LinearLayout.LayoutParams(0, -2, 1));
         row.addView(panelButton("WorkBuddy", new View.OnClickListener() {
             @Override public void onClick(View v) { switchTab(0); }
         }), new LinearLayout.LayoutParams(0, -2, 1));
         row.addView(panelButton("刷新", new View.OnClickListener() {
             @Override public void onClick(View v) {
-                if (godotWeb != null) godotWeb.reload();
+                WebView cur = currentWebView();
+                if (cur != null) cur.reload();
                 gamePanel.setVisibility(View.GONE);
             }
         }), new LinearLayout.LayoutParams(0, -2, 1));
@@ -409,16 +407,11 @@ public class MainActivity extends Activity {
         @Override public void run() { if (fab != null) fab.setAlpha(0.18f); }
     };
 
-    /** 进入 Godot 页隐藏顶部页签条，改由悬浮按钮唤出面板。 */
-    private void applyGameMode() {
-        boolean game = currentTab == 1;
-        tabBar.setVisibility(game ? View.GONE : View.VISIBLE);
-        fab.setVisibility(game ? View.VISIBLE : View.GONE);
-        if (game) bumpFab();
-        else {
-            gamePanel.setVisibility(View.GONE);
-            h.removeCallbacks(fabFade);
-        }
+    /** 两页共用的悬浮按钮；页签已移除，切换一律走面板。 */
+    private void applyChrome() {
+        if (fab == null) return;
+        fab.setVisibility(View.VISIBLE);
+        bumpFab();
     }
 
     private void switchGame(String id) {
@@ -483,8 +476,9 @@ public class MainActivity extends Activity {
             gamePanelInfo.setText("还没有小游戏，先在内置终端跑 ensure-universe.mjs 出包");
             return;
         }
-        gamePanelInfo.setText("当前：" + (currentGameId.isEmpty() ? "游戏大厅" : currentGameId)
-                + " · 共 " + items.length + " 个游戏");
+        String where = currentTab == 0 ? "WorkBuddy"
+                : (currentGameId.isEmpty() ? "游戏大厅" : currentGameId);
+        gamePanelInfo.setText("当前：" + where + " · 共 " + items.length + " 个游戏");
         float d = getResources().getDisplayMetrics().density;
         for (final String[] it : items) {
             TextView t = new TextView(this);
@@ -493,50 +487,20 @@ public class MainActivity extends Activity {
             t.setTextSize(16);
             t.setPadding((int) (12 * d), (int) (12 * d), (int) (12 * d), (int) (12 * d));
             t.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) { switchGame(it[0]); }
+                @Override public void onClick(View v) {
+                    switchTab(1);
+                    switchGame(it[0]);
+                }
             });
             gameList.addView(t, new LinearLayout.LayoutParams(-1, -2));
-        }
-    }
-
-    /** 顶部页签条：正好落在挖孔/状态栏那条安全区，中间留空给刘海。 */
-    private LinearLayout createTabBar() {
-        LinearLayout bar = new LinearLayout(this);
-        bar.setOrientation(LinearLayout.HORIZONTAL);
-        bar.setBackgroundColor(0xEE101010);
-        tabItems = new TextView[2];
-        String[] names = { "WorkBuddy", "Godot" };
-        for (int i = 0; i < 2; i++) {
-            TextView t = new TextView(this);
-            t.setText(names[i]);
-            t.setTextSize(14);
-            t.setGravity(Gravity.CENTER);
-            t.setPadding(0, 36, 0, 24);
-            final int tab = i;
-            t.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) { switchTab(tab); }
-            });
-            tabItems[i] = t;
-            bar.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
-        }
-        bar.addView(new View(this), 1, new LinearLayout.LayoutParams(0, -2, 1));
-        return bar;
-    }
-
-    private void updateTabColors() {
-        if (tabItems == null) return;
-        for (int i = 0; i < tabItems.length; i++) {
-            boolean on = i == currentTab;
-            tabItems[i].setTextColor(on ? 0xFF79B8FF : 0xFF999999);
-            tabItems[i].setBackgroundColor(on ? 0x333080FF : Color.TRANSPARENT);
         }
     }
 
     private synchronized void switchTab(int tab) {
         if (tab == currentTab) return;
         currentTab = tab;
-        updateTabColors();
-        applyGameMode();
+        gamePanel.setVisibility(View.GONE);
+        applyChrome();
         web.setVisibility(tab == 0 ? View.VISIBLE : View.GONE);
         godotHint.setVisibility(View.GONE);
         if (tab == 1 && godotWeb == null) {
@@ -598,7 +562,7 @@ public class MainActivity extends Activity {
                 if (v == godotWeb && url != null && url.startsWith(GODOT_URL)) {
                     String rest = url.substring(GODOT_URL.length());
                     currentGameId = rest.isEmpty() || rest.startsWith("__") ? "" : rest.split("/")[0];
-                    if (currentTab == 1) applyGameMode();
+                    if (currentTab == 1) applyChrome();
                     if (gamePanel != null && gamePanel.getVisibility() == View.VISIBLE) loadGames();
                 }
             }
@@ -959,7 +923,7 @@ public class MainActivity extends Activity {
         super.onResume();
         if (web != null) web.onResume();
         if (godotWeb != null) godotWeb.onResume();
-        applyGameMode();
+        applyChrome();
         if (wasPaused) {
             wasPaused = false;
             if (loaded) restoreIfNeeded();
