@@ -20,7 +20,7 @@ func _ready() -> void:
 	_dbg = Label.new()
 	_dbg.text = "TOUCH READY"
 	_dbg.position = Vector2(16, 16)
-	_dbg.add_theme_font_size_override("font_size", 26)
+	_dbg.add_theme_font_size_override("font_size", 18)
 	_dbg.modulate = Color(0.4, 1.0, 0.6)
 	cl.add_child(_dbg)
 	add_child(cl)
@@ -28,29 +28,33 @@ func _ready() -> void:
 
 func _tap_button(pos: Vector2) -> String:
 	# Web 导出下 viewport 的输入分发不接收注入的鼠标事件，改为按坐标命中
-	# Button 并直接发 pressed 信号；同时尝试 stretch 变换的几种坐标口径。
+	# Button 并直接发 pressed 信号。
+	# InputEventScreenTouch.position 是画布物理像素；用 CanvasItem.get_screen_transform()
+	# 把 Button 的本地矩形投到同一坐标系，避免手工猜 stretch / letterbox 缩放。
 	var viewport := get_viewport()
 	var vp_size: Vector2 = viewport.get_visible_rect().size
 	var win_size := Vector2(DisplayServer.window_get_size())
-	var coords := [pos]
-	if vp_size.x > 0.0 and vp_size.y > 0.0:
-		var k: Vector2 = win_size / vp_size
-		if k.x > 0.0 and k.y > 0.0:
-			coords.append(pos / k)
-			coords.append(pos * k)
-	for c in coords:
-		var stack: Array = [viewport]
-		while not stack.is_empty():
-			var n: Node = stack.pop_back()
-			for child in n.get_children():
-				stack.append(child)
-				if child is Button and child.is_visible_in_tree() \
-						and child.mouse_filter != Control.MOUSE_FILTER_IGNORE \
-						and child.get_global_rect().has_point(c):
-					child.grab_focus()
-					child.emit_signal("pressed")
-					return child.name
-	return "none"
+	var k: Vector2 = win_size / vp_size if vp_size.x > 0.0 and vp_size.y > 0.0 else Vector2.ONE
+	var coords := [pos, pos / k, pos * k]
+	var probe := ""
+	var stack: Array = [viewport]
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		for child in n.get_children():
+			stack.append(child)
+			if not (child is Button) or not child.is_visible_in_tree() \
+					or child.mouse_filter == Control.MOUSE_FILTER_IGNORE:
+				continue
+			var btn := child as Button
+			var screen_rect: Rect2 = btn.get_screen_transform() * Rect2(Vector2.ZERO, btn.size)
+			if probe.is_empty():
+				probe = "%s g=%s s=%s" % [btn.name, btn.get_global_rect(), screen_rect]
+			for c in coords:
+				if btn.get_global_rect().has_point(c) or screen_rect.has_point(c):
+					btn.grab_focus()
+					btn.emit_signal("pressed")
+					return btn.name + " | " + probe
+	return "none | " + probe
 
 
 func _unhandled_input(event: InputEvent) -> void:
