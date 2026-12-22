@@ -30,11 +30,11 @@ CogitoTouch="*res://touch_control.gd"
 
 [display]
 
-window/size/viewport_width=720
-window/size/viewport_height=1600
+window/size/viewport_width=1218
+window/size/viewport_height=2712
 window/size/initial_position_type=3
 window/stretch/mode="canvas_items"
-window/stretch/aspect="expand"
+window/stretch/aspect="ignore"
 
 [input_devices]
 
