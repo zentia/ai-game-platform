@@ -114,6 +114,9 @@ async function build() {
     const projFile = path.join(PROJECT, 'project.godot');
     let projBefore = null;
     try { projBefore = fs.readFileSync(projFile); } catch {}
+    // 每次导出前清空暂存目录：Godot 可能复用已存在的 index.html / pck，
+    // 会让 export_presets.cfg 与 project.godot 的改动看起来「没生效」。
+    fs.rmSync(STAGE, { recursive: true, force: true });
     fs.mkdirSync(STAGE, { recursive: true });
     await run(GODOT, ['--headless', '--path', PROJECT, '--export-release', 'Web',
         STAGE + '/index.html']);
