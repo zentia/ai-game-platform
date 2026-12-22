@@ -26,7 +26,9 @@ const ENGINE_FILES = new Set([
     'index.js', 'index.wasm', 'index.audio.worklet.js',
     'index.png', 'index.icon.png', 'index.apple-touch-icon.png',
 ]);
-const WATCH_EXT = new Set(['.gd', '.tscn', '.cfg', '.godot', '.json', '.import',
+// .import 是 Godot 每次 headless 导出都会重写的派生产物，计入快照会导致
+// 「导出 -> 快照变化 -> 再导出」的死循环，页面每 30s 被自动刷新一次。
+const WATCH_EXT = new Set(['.gd', '.tscn', '.cfg', '.godot', '.json',
     '.glb', '.png', '.jpg', '.js', '.html']);
 const SKIP_DIRS = new Set(['.godot']);
 
