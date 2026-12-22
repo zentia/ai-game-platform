@@ -46,6 +46,18 @@ const SNIPPET = `<script>/* auto-reload */
   document.addEventListener('visibilitychange',function(){if(!document.hidden)check()});
   window.addEventListener('focus',check);
   check();
+  /* 适配诊断：把 WebView 里 canvas 的真实尺寸与触摸坐标回传到服务 */
+  function diag(tx,ty){
+    var c=document.getElementById('canvas'); if(!c) return;
+    var r=c.getBoundingClientRect();
+    var d={p:location.pathname,iw:innerWidth,ih:innerHeight,dpr:devicePixelRatio,
+           cw:c.width,ch:c.height,rw:r.width,rh:r.height,rx:r.x,ry:r.y,
+           sw:c.style.width,sh:c.style.height,tx:tx,ty:ty};
+    fetch('/__diag?d='+encodeURIComponent(JSON.stringify(d)),{cache:'no-store'}).catch(function(){});
+  }
+  setTimeout(function(){diag()},1500);
+  addEventListener('resize',function(){diag()});
+  addEventListener('touchstart',function(e){var t=e.changedTouches[0];if(t)diag(t.clientX,t.clientY)},{passive:true});
 })();
 </script>
 `;

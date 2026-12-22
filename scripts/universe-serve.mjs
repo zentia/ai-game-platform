@@ -186,6 +186,17 @@ http.createServer(async (req, res) => {
         res.end(String(Date.now()));
         return;
     }
+    if (urlPath === '/__diag') {
+        // 页面上报的 canvas/触摸实测数值，落盘供排查适配问题
+        const d = new URL(req.url, 'http://localhost').searchParams.get('d') || '';
+        try {
+            fs.appendFileSync('/root/workspace/.diag.log',
+                new Date().toISOString() + ' ' + d + '\n');
+        } catch {}
+        res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' });
+        res.end('ok');
+        return;
+    }
     if (urlPath === '/__sync') {
         // GET 只查状态；带 ?go=1 立即同步一次（App「同步最新」按钮 / CLI 用）。
         let s = syncState;
