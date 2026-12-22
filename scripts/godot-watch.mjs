@@ -50,6 +50,23 @@ const SNIPPET = `<script>/* auto-reload */
 </script>
 `;
 
+// 只在 size/mtime 变化时重算内容哈希：Godot 导出会重写部分工程文件，
+// 若把 mtime 直接计入快照就会「导出 -> 快照变化 -> 再导出」无限循环。
+const hashes = new Map();
+
+function digest(rel, p, key) {
+    let h = hashes.get(rel);
+    if (!h || h.key !== key) {
+        try {
+            h = { key, value: crypto.createHash('sha1').update(fs.readFileSync(p)).digest('hex') };
+            hashes.set(rel, h);
+        } catch {
+            return key; // 读不到就退回 mtime 口径
+        }
+    }
+    return h.value;
+}
+
 function snapshot() {
     const parts = [];
     function walk(dir) {
@@ -67,7 +84,9 @@ function snapshot() {
             const p = path.join(dir, e.name);
             let s;
             try { s = fs.statSync(p); } catch { continue; }
-            parts.push(path.relative(PROJECT, p) + ':' + s.size + ':' + s.mtimeMs);
+            const rel = path.relative(PROJECT, p);
+            const key = rel + ':' + s.size + ':' + s.mtimeMs;
+            parts.push(rel + ':' + digest(rel, p, key));
         }
     }
     walk(PROJECT);
