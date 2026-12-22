@@ -36,6 +36,14 @@ function alive(pid) {
     try { process.kill(pid, 0); return true; } catch { return false; }
 }
 
+function xvfbAlive() {
+    // The socket/lock can outlive a dead Xvfb, so check the lock's pid.
+    try {
+        const pid = parseInt(fs.readFileSync('/tmp/.X99-lock', 'utf8').trim(), 10);
+        return pid > 0 && alive(pid);
+    } catch { return false; }
+}
+
 function launch(script, logPath, env = {}, extraArgs = []) {
     const out = logPath ? fs.openSync(logPath, 'a') : 'ignore';
     const child = spawn(process.execPath,
@@ -82,7 +90,9 @@ function launch(script, logPath, env = {}, extraArgs = []) {
         started.push('watch:' + id + ':' + npid);
     }
     // Screenshot tooling (scripts/godot-shot.mjs) needs a virtual display.
-    if (!fs.existsSync('/tmp/.X11-unix/X99') && fs.existsSync('/usr/bin/Xvfb')) {
+    if (!xvfbAlive() && fs.existsSync('/usr/bin/Xvfb')) {
+        try { fs.unlinkSync('/tmp/.X99-lock'); } catch {}
+        try { fs.unlinkSync('/tmp/.X11-unix/X99'); } catch {}
         const xout = fs.openSync(WATCH_LOG, 'a');
         const x = spawn('/usr/bin/Xvfb',
             [':99', '-screen', '0', '1280x720x24', '-nolisten', 'tcp'],

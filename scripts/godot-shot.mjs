@@ -13,12 +13,12 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const GODOT = process.env.GODOT_BIN || '/root/workspace/.godot-bin/Godot_v4.3-stable_linux.arm64';
-const PROJECT = path.join(REPO_ROOT, 'godot', 'universe');
 const args = process.argv.slice(2);
 const get = (name, def) => {
     const i = args.indexOf(name);
     return i >= 0 ? args[i + 1] : def;
 };
+const PROJECT = path.resolve(REPO_ROOT, get('--project', 'godot/universe'));
 const out = get('--out', '/root/workspace/shots');
 const frames = get('--frames', '90');
 const fps = get('--fps', '12');
@@ -27,6 +27,7 @@ const wheelOut = parseInt(get('--wheel-out', '0'), 10);
 const keys = get('--key', '').split(',').filter(Boolean);
 const drag = get('--drag', '').split(',').map(Number);
 const godotArgs = get('--godot-args', '').split(' ').filter(Boolean);
+const click = get('--click', '').split(',').map(Number);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const env = { ...process.env, DISPLAY: ':99' };
 
@@ -51,7 +52,7 @@ let log = '';
 godot.stdout.on('data', (d) => log += d);
 godot.stderr.on('data', (d) => log += d);
 
-if (wheel > 0 || wheelOut > 0 || keys.length || drag.length === 4) {
+if (wheel > 0 || wheelOut > 0 || keys.length || drag.length === 4 || click.length === 2) {
     let win = '';
     for (let i = 0; i < 80; i++) {
         try {
@@ -77,6 +78,11 @@ if (wheel > 0 || wheelOut > 0 || keys.length || drag.length === 4) {
             await sleep(300);
             execFileSync('xdotool', ['mouseup', '1'], { env });
             await sleep(500);
+        }
+        if (click.length === 2) {
+            execFileSync('xdotool', ['mousemove', String(click[0]), String(click[1])], { env });
+            execFileSync('xdotool', ['click', '1'], { env });
+            await sleep(300);
         }
         if (wheel > 0) {
             execFileSync('xdotool', ['click', '--repeat', String(wheel), '--delay', '25', '4'], { env });
