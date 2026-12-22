@@ -109,3 +109,5 @@ func _release_move() -> void:
 	for a in ["forward", "back", "left", "right"]:
 		Input.action_release(a)
 
+
+# keep portrait WebView letterbox offset handling
