@@ -193,7 +193,13 @@ http.createServer(async (req, res) => {
             if (new URL(req.url, 'http://localhost').searchParams.has('go')) s = await doSync();
         } catch (e) { s = { ...syncState, status: 'failed', reason: String(e) }; }
         res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-        res.end(JSON.stringify({ ...s, intervalMs: SYNC_MS, enabled: SYNC_ENABLED }));
+        let viewport = '';
+        try {
+            const proj = fs.readFileSync(path.join(REPO_ROOT, 'godot', 'cogito', 'project.godot'), 'utf8');
+            viewport = /viewport_width=(\d+)/.exec(proj)?.[1] + 'x' + /viewport_height=(\d+)/.exec(proj)?.[1];
+        } catch {}
+        s.dirty = (await git('status', '--porcelain', '--untracked-files=no')).out.split('\n').filter(Boolean).slice(0, 20);
+        res.end(JSON.stringify({ ...s, viewport, intervalMs: SYNC_MS, enabled: SYNC_ENABLED }));
         return;
     }
 
