@@ -126,3 +126,5 @@ func _set_action(action: String, strength: float) -> void:
 func _release_move() -> void:
 	for a in ["forward", "back", "left", "right"]:
 		Input.action_release(a)
+
+# sync probe
