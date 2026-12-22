@@ -26,7 +26,7 @@ const args = process.argv.slice(2);
 const get = (n, d) => { const i = args.indexOf(n); return i >= 0 ? args[i + 1] : d; };
 const DIR = path.resolve(get('--dir', '/sdcard/Download/DSH-Go/godot-web'));
 const PORT = parseInt(get('--port', '18082'), 10);
-const HOST = '127.0.0.1';
+const HOST = '0.0.0.0';
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SYNC_ENABLED = process.env.GODOT_SYNC !== '0';
 const SYNC_MS = parseInt(process.env.GODOT_SYNC_MS || '300000', 10); // 默认 5 分钟
@@ -159,6 +159,11 @@ function sendFile(res, file) {
 }
 
 http.createServer(async (req, res) => {
+    try {
+        fs.appendFileSync('/root/workspace/.serve-access.log',
+            new Date().toISOString() + ' ' + req.method + ' ' + req.url
+            + ' ua=' + String(req.headers['user-agent'] || '').slice(0, 120) + '\n');
+    } catch {}
     res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
     res.setHeader('Cross-Origin-Embedder-Policy', 'require-corp');
     res.setHeader('Cache-Control', 'no-store');
