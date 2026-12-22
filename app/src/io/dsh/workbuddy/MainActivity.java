@@ -174,16 +174,6 @@ public class MainActivity extends Activity {
         if (Build.VERSION.SDK_INT >= 26) startForegroundService(svc); else startService(svc);
 
         waitForServer();
-
-        // 由 restartIntoGodot 重启后直接进入指定游戏（pck 已复制好）
-        String sg = getIntent() != null ? getIntent().getStringExtra("start_game") : null;
-        if (sg != null && !sg.isEmpty()) {
-            getIntent().removeExtra("start_game");
-            currentGameId = sg;
-            h.postDelayed(new Runnable() {
-                @Override public void run() { startGodotApp(); }
-            }, 800);
-        }
     }
 
     /** 启动页：渐变背景 + 图标 + 名称 + 版本徽标 + 进度，替代原来的控制台风格纯文本。 */
@@ -488,71 +478,45 @@ public class MainActivity extends Activity {
     }
 
     private void switchGame(String id) {
+        if (godotWeb == null) return;
         currentGameId = id;
+        godotLoaded = true;
+        godotHint.setVisibility(View.GONE);
         gamePanel.setVisibility(View.GONE);
-        if (id.isEmpty()) { loadGames(); return; }
-        // Godot 引擎在进程内只能初始化一次，切换游戏必须重启进程；
-        // pck 先复制成 filesDir/main.pck，_cl_ 里 --main-pack 指向它。
-        new Thread(new Runnable() {
-            @Override public void run() { copyGamePack(id); }
-        }, "copy-pck").start();
+        godotWeb.loadUrl(godotUrl());
         bumpFab();
     }
 
-    private void copyGamePack(String id) {
-        java.io.File dst = new java.io.File(getFilesDir(), "main.pck");
-        try {
-            java.io.InputStream in = getAssets().open("games/" + id + ".pck");
-            java.io.FileOutputStream out = new java.io.FileOutputStream(dst);
-            byte[] buf = new byte[65536];
-            int n;
-            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
-            out.close();
-            in.close();
-            Boot.log("game pack ready: " + id + " -> " + dst.length());
-            h.post(new Runnable() {
-                @Override public void run() { restartIntoGodot(id); }
-            });
-        } catch (Throwable t) {
-            Boot.log("copy game pack failed: " + t);
-        }
-    }
-
-    private void restartIntoGodot(String id) {
-        Intent i = getPackageManager().getLaunchIntentForPackage(getPackageName());
-        if (i == null) return;
-        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
-        i.putExtra("start_game", id);
-        startActivity(i);
-        android.os.Process.killProcess(android.os.Process.myPid());
-    }
-
-    private void startGodotApp() {
-        Intent i = new Intent();
-        i.setClassName(this, "com.godot.game.GodotApp");
-        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        startActivity(i);
-    }
-
-    /** 游戏清单来自 APK 内 assets/games/*.pck，不再依赖 18082 服务。 */
+    /** 从 18082 的 /__games 拉清单；失败时面板给出提示，不影响游戏本身。 */
     private void loadGames() {
-        StringBuilder sb = new StringBuilder("{\"games\":[");
-        try {
-            String[] files = getAssets().list("games");
-            boolean first = true;
-            for (String f : files) {
-                if (!f.endsWith(".pck")) continue;
-                String id = f.substring(0, f.length() - 4);
-                if (!first) sb.append(',');
-                first = false;
-                sb.append("{\"id\":\"").append(id).append("\",\"name\":\"")
-                  .append(id).append("\"}");
+        if (gamePanelInfo != null) gamePanelInfo.setText("读取游戏清单…");
+        new Thread(new Runnable() {
+            @Override public void run() {
+                String body = null;
+                HttpURLConnection c = null;
+                try {
+                    c = (HttpURLConnection) new URL(GODOT_GAMES_URL).openConnection();
+                    c.setConnectTimeout(2000);
+                    c.setReadTimeout(3000);
+                    if (c.getResponseCode() == 200) {
+                        InputStream in = c.getInputStream();
+                        ByteArrayOutputStream out = new ByteArrayOutputStream();
+                        byte[] buf = new byte[4096];
+                        int n;
+                        while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                        body = new String(out.toByteArray(), "UTF-8");
+                        in.close();
+                    }
+                } catch (Throwable ignored) {
+                } finally {
+                    if (c != null) c.disconnect();
+                }
+                final String result = body;
+                h.post(new Runnable() {
+                    @Override public void run() { fillGameList(result); }
+                });
             }
-        } catch (Throwable t) {
-            Boot.log("list game packs failed: " + t);
-        }
-        sb.append("]}");
-        fillGameList(sb.toString());
+        }, "load-games").start();
     }
 
     private void fillGameList(String json) {
@@ -602,11 +566,14 @@ public class MainActivity extends Activity {
         applyChrome();
         web.setVisibility(tab == 0 ? View.VISIBLE : View.GONE);
         godotHint.setVisibility(View.GONE);
-        if (tab == 1) {
-            // 原生 Godot 由独立 Activity 承载，这里只展示游戏选择面板
-            loadGames();
-            gamePanel.setVisibility(View.VISIBLE);
-            if (fab != null) fab.setVisibility(View.VISIBLE);
+        if (tab == 1 && godotWeb == null) {
+            godotWeb = createWebView();
+            root.addView(godotWeb, 0, new FrameLayout.LayoutParams(-1, -1));
+        }
+        if (godotWeb != null) godotWeb.setVisibility(tab == 1 ? View.VISIBLE : View.GONE);
+        if (tab == 1 && !godotLoaded) {
+            godotLoaded = true;
+            godotWeb.loadUrl(godotUrl());
         }
         if (tab == 0 && loaded) restoreIfNeeded();
     }
