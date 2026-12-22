@@ -25,6 +25,6 @@ they emit signals and modify the ball.
 
 为适配本仓库的手机 WebView 闭环做了以下改动：
 
-- `project.godot`：`config/features` 改为 `4.3` + `GL Compatibility`，关闭鼠标/触摸互相模拟。
+- `project.godot`：`config/features` 改为 `4.3` + `GL Compatibility`，关闭鼠标/触摸互相模拟，`window/stretch/aspect` 改为 `keep`（竖屏时保持 640×400 视口比例，避免 `expand` 把触控坐标撑偏）。
 - 新增 `logic/touch.gd` 并挂到根节点：左半屏拖动控制左挡板、右半屏拖动控制右挡板，原键盘/手柄输入保留。
 - 新增 `export_presets.cfg`：与 `godot/universe` 一致的 Web 导出预设（`canvas_resize_policy=2`、`touch-action:none`）。
