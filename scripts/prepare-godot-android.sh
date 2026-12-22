@@ -46,7 +46,7 @@ dl/sdktools/build-tools/aapt2 dump resources "$BASE" 2>/dev/null \
 node - "$OUT/assets/_cl_" <<'JS'
 const fs = require('fs');
 const args = ['--xr_mode_regular', '--use_immersive',
-              '--main-pack', '/data/user/0/io.dsh.workbuddy/files/main.pck'];
+              '--main-pack', '/data/user/0/io.dsh.workbuddy.native/files/main.pck'];
 const parts = [Buffer.alloc(4)];
 parts[0].writeUInt32LE(args.length);
 for (const a of args) {
