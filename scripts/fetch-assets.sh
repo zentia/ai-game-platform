@@ -91,4 +91,7 @@ if [ ! -f dl/bt/android-14/lib/d8.jar ]; then
 fi
 
 chmod +x dl/sdktools/build-tools/aapt2 dl/sdktools/build-tools/zipalign
+
+# 初始化资产：git 运行时 + 仓库工作树，供新装 App 离线恢复
+bash scripts/pack-bootstrap.sh
 log "就绪：现在可以执行 bash build.sh"

@@ -299,8 +299,34 @@ public final class Boot {
             new File(rootfs, "root/workspace").mkdirs();  // 绑定点占位
             new File(rootfs, "dev/pts").mkdirs();        // pty 绑定点
             new File(rootfs, "dev/shm").mkdirs();
+
+            // rootfs 是最小 Ubuntu base，不带 git；内置一份供 git pull / clone 用
+            log("安装内置 git…");
+            File gtar = new File(base, "git.tar.gz");
+            copyAsset(ctx, "git.tar.gz", gtar);
+            new TarX(LOG).extract(gtar, rootfs);
+            gtar.delete();
+            chmod(new File(rootfs, "usr/bin/git"), 0755);
+
             writeText(stamp, want);
             log("解压完成");
+        }
+
+        // 新装/清数据后 /root/workspace 是空的；没有仓库就没有服务脚本，
+        // SessionStart hook 也找不到 ensure-universe.mjs。离线内置恢复一份。
+        File repo = new File(hostWorkspace, "workbuddy-godot");
+        if (!new File(repo, "scripts/ensure-universe.mjs").isFile()) {
+            log("首次启动：恢复内置仓库…");
+            File rtar = new File(base, "repo.tar.gz");
+            copyAsset(ctx, "repo.tar.gz", rtar);
+            new TarX(LOG).extract(rtar, hostWorkspace);
+            rtar.delete();
+            // 浅 git 元数据，origin 指向 HTTPS，git pull 与 /__sync 才可用
+            File mtar = new File(base, "git-meta.tar.gz");
+            copyAsset(ctx, "git-meta.tar.gz", mtar);
+            new TarX(LOG).extract(mtar, hostWorkspace);
+            mtar.delete();
+            log("内置仓库恢复完成");
         }
 
         // 每次启动都跑一遍，幂等，不依赖 installed.stamp / CLI 版本
@@ -395,7 +421,7 @@ public final class Boot {
                 proot.getAbsolutePath(),
                 "--link2symlink", "-0",
                 "-r", rootfs.getAbsolutePath(),
-                "-w", "/root/workspace",
+                "-w", "/root/workspace/workbuddy-godot",
                 "-b", "/dev", "-b", "/dev/pts", "-b", "/dev/shm",
                 "-b", "/dev/urandom:/dev/random",
                 "-b", "/proc", "-b", "/proc/self/fd:/dev/fd", "-b", "/sys",
@@ -416,11 +442,10 @@ public final class Boot {
                 "(git -C /root/workspace/workbuddy-godot stash push -q -m boot-autosync"
                         + " && git -C /root/workspace/workbuddy-godot pull --ff-only origin main)"
                         + " >/root/workspace/.boot-pull.log 2>&1 || true; "
-                        // 服务不在这里 kill：pkill -f 会命中本 shell 自己的命令行（里面就有
-                        // 服务路径），把启动进程一起杀掉。旧服务还在时会自然占用端口，下面这次
-                        // 启动会因 EADDRINUSE 退出；服务已停时则由最新源码把它拉回来。
-                        + "(sleep 1; /opt/node/bin/node /root/workspace/workbuddy-godot/scripts/universe-serve.mjs"
-                        + " --dir /root/workspace/godot-web >>/root/workspace/.universe-watch.log 2>&1 &) ; "
+                        // 幂等 guard：拉起 18082 服务、每个工程的自动出包 watch、Xvfb。
+                        // 直接跑 universe-serve.mjs 只会起服务，没有仓库产物时游戏仍是空的。
+                        + "/opt/node/bin/node /root/workspace/workbuddy-godot/scripts/ensure-universe.mjs"
+                        + " >>/root/workspace/.universe-guard.log 2>&1; "
                         + "exec /opt/node/bin/node /opt/workbuddy-cli/bin/codebuddy --serve"
                         + " --host 127.0.0.1 --port " + PORT + " --auth password"
         };
