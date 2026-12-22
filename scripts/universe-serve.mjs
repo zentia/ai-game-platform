@@ -62,7 +62,10 @@ async function doSync() {
                 const m = await git('merge', '--ff-only', 'origin/main');
                 s.status = m.ok ? 'updated' : 'failed';
                 s.reason = m.ok ? '' : (m.err || m.out);
-                if (m.ok) console.log('auto-sync main:', s.head, '->', s.remote);
+                if (m.ok) {
+                    console.log('auto-sync main:', s.head, '->', s.remote);
+                    s.head = s.remote;
+                }
             }
         } else {
             s.status = 'up-to-date';

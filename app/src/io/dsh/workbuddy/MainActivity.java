@@ -407,6 +407,9 @@ public class MainActivity extends Activity {
         row.addView(panelButton("WorkBuddy", new View.OnClickListener() {
             @Override public void onClick(View v) { switchTab(0); }
         }), new LinearLayout.LayoutParams(0, -2, 1));
+        row.addView(panelButton("同步最新", new View.OnClickListener() {
+            @Override public void onClick(View v) { syncLatest(); }
+        }), new LinearLayout.LayoutParams(0, -2, 1));
         row.addView(panelButton("刷新", new View.OnClickListener() {
             @Override public void onClick(View v) {
                 WebView cur = currentWebView();
@@ -416,12 +419,59 @@ public class MainActivity extends Activity {
         }), new LinearLayout.LayoutParams(0, -2, 1));
     }
 
+    /** 一键同步：让 18082 服务拉最新 main；服务本身也会定时自动做，这里只是即时触发。 */
+    private void syncLatest() {
+        gamePanelInfo.setText("正在同步最新…");
+        new Thread(new Runnable() {
+            @Override public void run() {
+                String msg;
+                HttpURLConnection c = null;
+                try {
+                    c = (HttpURLConnection) new URL(GODOT_URL + "__sync?go=1").openConnection();
+                    c.setConnectTimeout(3000);
+                    c.setReadTimeout(30000);
+                    if (c.getResponseCode() == 200) {
+                        InputStream in = c.getInputStream();
+                        ByteArrayOutputStream out = new ByteArrayOutputStream();
+                        byte[] buf = new byte[4096];
+                        int n;
+                        while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                        JSONObject j = new JSONObject(new String(out.toByteArray(), "UTF-8"));
+                        String status = j.optString("status", "");
+                        if ("updated".equals(status)) {
+                            msg = "已更新到 " + j.optString("head") + "，页面将自动刷新";
+                        } else if ("up-to-date".equals(status)) {
+                            msg = "已是最新 " + j.optString("head");
+                        } else if ("skipped".equals(status)) {
+                            msg = "跳过同步：" + j.optString("reason");
+                        } else {
+                            msg = "同步失败：" + j.optString("reason");
+                        }
+                    } else {
+                        msg = "同步失败 HTTP " + c.getResponseCode();
+                    }
+                } catch (Throwable t) {
+                    msg = "同步不可用：" + t.getMessage();
+                } finally {
+                    if (c != null) c.disconnect();
+                }
+                final String result = msg;
+                h.post(new Runnable() {
+                    @Override public void run() {
+                        gamePanelInfo.setText(result);
+                        bumpFab();
+                    }
+                });
+            }
+        }, "sync-latest").start();
+    }
+
     private TextView panelButton(String label, View.OnClickListener l) {
         float d = getResources().getDisplayMetrics().density;
         TextView t = new TextView(this);
         t.setText(label);
         t.setTextColor(0xFFA9CCFF);
-        t.setTextSize(13);
+        t.setTextSize(12);
         t.setGravity(Gravity.CENTER);
         t.setPadding((int) (6 * d), (int) (12 * d), (int) (6 * d), (int) (12 * d));
         GradientDrawable bg = new GradientDrawable();

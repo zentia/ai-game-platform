@@ -24,7 +24,9 @@
 - `/__workbuddy`：App 拦截后切回 WorkBuddy 页
 - `/<id>/`：游戏页，内含相对路径的自动刷新片段轮询本目录的 `__build`
 
-App 没有顶部页签条：WorkBuddy 页和游戏页都是沉浸式，右下角悬浮按钮唤出面板（切游戏 / 游戏大厅 / WorkBuddy / 刷新），清单显示当前所在页；返回键按「日志 → 面板 → 大厅 → WorkBuddy」层层退出。切换游戏只是 `loadUrl`，不重建 WebView。
+App 没有顶部页签条：WorkBuddy 页和游戏页都是沉浸式，悬浮按钮（可拖动并记住位置）唤出面板（切游戏 / 游戏大厅 / WorkBuddy / 同步最新 / 刷新），清单显示当前所在页；返回键按「日志 → 面板 → 大厅 → WorkBuddy」层层退出。切换游戏只是 `loadUrl`，不重建 WebView。
+
+**手机上不需要敲命令**：`universe-serve.mjs` 常驻时每 5 分钟自动 `git fetch` + `merge --ff-only origin/main`（`GODOT_SYNC_MS` 可调、`GODOT_SYNC=0` 关闭），watch 感知文件变化自动重导、页面自动刷新；`GET /__sync` 查状态，`/__sync?go=1` 或面板「同步最新」按钮可立即触发。工作区有已跟踪文件改动或本地有独立提交时会跳过并在状态里给出原因，不会破坏设备侧正在做的修改。
 
 CLI 在 proot 里以 `/root/workspace` 为工作目录（宿主 `persist/workspace`），`/sdcard` 已挂进容器（`app/src/io/dsh/workbuddy/Boot.java:273,277`）。把本仓库放到 `/root/workspace/workbuddy-godot` 并从那里启动 CLI，就会自动加载 `.mcp.json`。
 
