@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="io.dsh.workbuddy.native"
+    package="io.dsh.workbuddy"
     android:versionCode="1"
     android:versionName="1.0">
 
@@ -24,7 +24,7 @@
         android:appComponentFactory="androidx.core.app.CoreComponentFactory">
 
         <activity
-            android:name="io.dsh.workbuddy.MainActivity"
+            android:name=".MainActivity"
             android:exported="true"
             android:launchMode="singleTask"
             android:resizeableActivity="true"
@@ -51,13 +51,13 @@
             android:process=":phoenix"
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
-        <service android:name="io.dsh.workbuddy.ServerService" android:exported="false" />
+        <service android:name=".ServerService" android:exported="false" />
         <service android:name="org.godotengine.godot.GodotDownloaderService" />
 
         <provider
             android:name="androidx.startup.InitializationProvider"
             android:exported="false"
-            android:authorities="io.dsh.workbuddy.native.androidx-startup">
+            android:authorities="io.dsh.workbuddy.androidx-startup">
             <meta-data android:name="androidx.profileinstaller.ProfileInstallerInitializer" android:value="androidx.startup" />
         </provider>
 
