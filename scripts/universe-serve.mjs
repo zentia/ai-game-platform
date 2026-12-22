@@ -132,6 +132,8 @@ http.createServer((req, res) => {
         return;
     }
 
+    // /<id>/ 这类目录 URL 要落到该游戏的 index.html。
+    if (urlPath.endsWith('/')) urlPath += 'index.html';
     const file = path.join(DIR, urlPath);
     if (!file.startsWith(DIR + path.sep)) { res.writeHead(403).end('forbidden'); return; }
     // 引擎运行时只存一份：游戏目录里没有时别名到 _engine/。
