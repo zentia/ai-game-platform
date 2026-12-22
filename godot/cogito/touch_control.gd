@@ -10,20 +10,6 @@ var _move_index := -1
 var _look_index := -1
 var _move_origin := Vector2.ZERO
 var _last_look := Vector2.ZERO
-var _dbg: Label
-
-
-func _ready() -> void:
-	# 临时触摸诊断：左上角显示最近一次触摸与坐标，确认事件到达了引擎。
-	var cl := CanvasLayer.new()
-	cl.layer = 100
-	_dbg = Label.new()
-	_dbg.text = "TOUCH READY"
-	_dbg.position = Vector2(16, 16)
-	_dbg.add_theme_font_size_override("font_size", 18)
-	_dbg.modulate = Color(0.4, 1.0, 0.6)
-	cl.add_child(_dbg)
-	add_child(cl)
 
 
 func _tap_button(pos: Vector2) -> String:
@@ -40,7 +26,6 @@ func _tap_button(pos: Vector2) -> String:
 	# 同时保留居中/等比缩放几种口径，换设备或改 resize policy 也不会失效。
 	var d: Vector2 = win_size - vp_size
 	var coords := [pos, pos - Vector2(0, d.y), pos - d * 0.5, pos - d, pos / k, pos * k]
-	var probe := ""
 	var stack: Array = [viewport]
 	while not stack.is_empty():
 		var n: Node = stack.pop_back()
@@ -51,24 +36,20 @@ func _tap_button(pos: Vector2) -> String:
 				continue
 			var btn := child as Button
 			var screen_rect: Rect2 = btn.get_screen_transform() * Rect2(Vector2.ZERO, btn.size)
-			if probe.is_empty():
-				probe = "%s g=%s s=%s" % [btn.name, btn.get_global_rect(), screen_rect]
 			for c in coords:
 				if btn.get_global_rect().has_point(c) or screen_rect.has_point(c):
 					btn.grab_focus()
 					btn.emit_signal("pressed")
-					return btn.name + " | " + probe
-	return "none | " + probe
+					return btn.name
+	return "none"
 
 
 func _unhandled_input(event: InputEvent) -> void:
 	var vp: Vector2 = get_viewport().get_visible_rect().size
 	if event is InputEventScreenTouch:
 		var t := event as InputEventScreenTouch
-		var hit := "none"
-		if not t.pressed: hit = _tap_button(t.position)
-		_dbg.text = "%s %s vp=%s hit=%s" % [
-			"DOWN" if t.pressed else "UP", t.position, vp, hit]
+		if not t.pressed:
+			_tap_button(t.position)
 		if t.pressed:
 			if t.position.x < vp.x * 0.5 and _move_index < 0:
 				_move_index = t.index
