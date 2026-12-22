@@ -61,6 +61,18 @@ node scripts/godot-watch.mjs        # 监听 godot/universe，启动时先构建
 2. `node scripts/godot_web_deploy.mjs --serve` 下载最近成功的 `universe-web-*` artifact、纯 Node 解压并起静态服务
 3. 项目级 MCP 首次连接需批准，非交互模式用 `--settings '{"enableAllProjectMcpServers": true}'`
 
+## 只给目标，让 CLI 自己验证
+
+`scripts/selfcheck.mjs` 把「平台状态 + 真实渲染截图 + 注入输入 + 构建日志 + Godot 报错」合成一份结构化 JSON，并作为 MCP 工具 `selfcheck` 暴露给 CLI（见 `.mcp.json`）。CLI 拿到目标后可以自己跑：`selfcheck(project="cogito", click="640,360")` → 看 `shot.lastFrame`、`errors`、`logs` → 自己改文本 → watch 自动出包 → 再 `selfcheck` 复核，不需要人在手机上给坐标、截图或测试反馈。
+
+```sh
+node scripts/selfcheck.mjs --probe
+node scripts/selfcheck.mjs --project cogito --frames 30 --click 640,360
+node scripts/selfcheck.mjs --project universe --frames 60 --wheel-in 8 --log 40
+```
+
+`status=failed` 时会带 `reason`（例如 Xvfb 未起、工程路径不存在、平台服务不可用），CLI 可据此自行调用 `ensure-universe.mjs` 或修正参数。截图来自 `scripts/godot-shot.mjs` 的 Xvfb + llvmpipe 真实渲染，与 WebView 里的 Godot 是同一套 Compatibility 渲染路径，可作原生对照诊断。
+
 ## 让 CLI 接管
 
 ```sh

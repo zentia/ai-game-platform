@@ -4,7 +4,7 @@
       "type": "stdio",
       "command": "node",
       "args": ["scripts/device_mcp.mjs"],
-      "description": "设备侧编排：Godot 工程校验 + 触发云端 Web 导出（只需 Node 22）"
+      "description": "设备侧编排：工程校验 + 触发云端 Web 导出 + selfcheck 自主验证（平台清单/截图/注入输入/日志，只需 Node 22）"
     }
   }
 }
