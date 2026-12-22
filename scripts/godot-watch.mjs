@@ -87,9 +87,22 @@ function run(cmd, args) {
 async function build() {
     // Export into a clean dir: Godot does not overwrite an existing pck that
     // already lives on /sdcard, so staging is required.
+    // Godot's headless export rewrites project.godot, dropping non-default
+    // settings like [input_devices] emulate_mouse_from_touch=true. That one is
+    // what makes WebView taps reach Control buttons, so restore it right after.
+    const projFile = path.join(PROJECT, 'project.godot');
+    let projBefore = null;
+    try { projBefore = fs.readFileSync(projFile); } catch {}
     fs.mkdirSync(STAGE, { recursive: true });
     await run(GODOT, ['--headless', '--path', PROJECT, '--export-release', 'Web',
         STAGE + '/index.html']);
+    if (projBefore) {
+        try {
+            if (!fs.readFileSync(projFile).equals(projBefore)) {
+                fs.writeFileSync(projFile, projBefore);
+            }
+        } catch {}
+    }
     fs.mkdirSync(DEPLOY, { recursive: true });
     fs.mkdirSync(ENGINE, { recursive: true });
     for (const f of fs.readdirSync(STAGE)) {
