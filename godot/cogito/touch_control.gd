@@ -15,13 +15,19 @@ var _last_look := Vector2.ZERO
 
 func _ready() -> void:
 	if not OS.has_feature("web"): return
-	# Web 引擎的 canvas_items stretch 仍按 1280x720 基准缩放并 letterbox，
-	# 实测 win=1218x2712 但 visible_rect=1280x720。关掉 stretch，让逻辑视口
-	# 1:1 等于 canvas 物理尺寸：无黑边，触摸坐标即视口坐标。
+	_setup_viewport.call_deferred()
+
+
+func _setup_viewport() -> void:
+	# Web 引擎的 Window.size 不跟随 canvas 尺寸：实测 win=1218x2712
+	# 但 visible_rect 恒为 1280x720。关掉 stretch 并直接把尺寸写进 Window。
 	var w := get_tree().root
 	w.content_scale_mode = 0  # CONTENT_SCALE_MODE_DISABLED
 	w.content_scale_aspect = 0
-	w.content_scale_size = Vector2i(DisplayServer.window_get_size())
+	var sz := Vector2i(DisplayServer.window_get_size())
+	w.content_scale_size = sz
+	w.size = sz
+	get_viewport().size = sz
 	_report.call_deferred()
 
 
