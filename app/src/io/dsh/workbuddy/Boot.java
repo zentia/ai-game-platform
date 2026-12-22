@@ -413,8 +413,11 @@ public final class Boot {
                 // App 启动时自拉取一次 main：让设备侧脚本/服务自动升级到最新版，
                 // 之后 18082 服务每 5 分钟自动同步、watch 自动重导，手机上无需敲命令。
                 // 无 git / 无网络 / 本地有改动时都允许失败，不能影响 CLI 启动。
-                "git -C /root/workspace/workbuddy-godot pull --ff-only origin main"
+                "(git -C /root/workspace/workbuddy-godot stash push -q -m boot-autosync"
+                        + " && git -C /root/workspace/workbuddy-godot pull --ff-only origin main)"
                         + " >/root/workspace/.boot-pull.log 2>&1 || true; "
+                        // 旧服务进程带着旧代码，换掉后由 guard 从最新源码重新拉起。
+                        + "pkill -f universe-serve.mjs >/dev/null 2>&1 || true; "
                         + "exec /opt/node/bin/node /opt/workbuddy-cli/bin/codebuddy --serve"
                         + " --host 127.0.0.1 --port " + PORT + " --auth password"
         };
