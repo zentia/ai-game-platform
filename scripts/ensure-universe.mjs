@@ -12,6 +12,10 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+// /sdcard/Download/DSH-Go/godot-web is owned by the App uid: proot's root can
+// create new files but cannot overwrite/read App-preset ones, which kills the
+// serve on sendFile. Keep artifacts inside the proot workspace instead.
+const WEB_ROOT = process.env.GODOT_WEB_ROOT || '/root/workspace/godot-web';
 const PID_DIR = '/root/workspace';
 const WATCH_LOG = '/root/workspace/.universe-watch.log';
 const GUARD_LOG = '/root/workspace/.universe-guard.log';
@@ -32,9 +36,10 @@ function alive(pid) {
     try { process.kill(pid, 0); return true; } catch { return false; }
 }
 
-function launch(script, logPath, env = {}) {
+function launch(script, logPath, env = {}, extraArgs = []) {
     const out = logPath ? fs.openSync(logPath, 'a') : 'ignore';
-    const child = spawn(process.execPath, [path.join(REPO_ROOT, 'scripts', script)], {
+    const child = spawn(process.execPath,
+        [path.join(REPO_ROOT, 'scripts', script), ...extraArgs], {
         cwd: REPO_ROOT,
         detached: true,
         stdio: ['ignore', out, out],
@@ -47,8 +52,9 @@ function launch(script, logPath, env = {}) {
 
 (async () => {
     const started = [];
+    fs.mkdirSync(WEB_ROOT, { recursive: true });
     if (!await portUp()) {
-        const pid = launch('universe-serve.mjs', WATCH_LOG);
+        const pid = launch('universe-serve.mjs', WATCH_LOG, {}, ['--dir', WEB_ROOT]);
         started.push('serve:' + pid);
         for (let i = 0; i < 20; i++) {
             await sleep(200);
@@ -71,6 +77,7 @@ function launch(script, logPath, env = {}) {
         const npid = launch('godot-watch.mjs', WATCH_LOG, {
             GODOT_PROJECT: 'godot/' + id,
             GODOT_GAME_ID: id,
+            GODOT_WEB_ROOT: WEB_ROOT,
         });
         started.push('watch:' + id + ':' + npid);
     }

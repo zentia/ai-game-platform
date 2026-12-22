@@ -96,7 +96,12 @@ async function build() {
         const src = path.join(STAGE, f);
         if (!fs.statSync(src).isFile()) continue;
         // 引擎运行时与项目无关，只留一份；各游戏目录只放页面、pck、构建号。
-        fs.copyFileSync(src, ENGINE_FILES.has(f) ? path.join(ENGINE, f) : path.join(DEPLOY, f));
+        // App 预置的 _engine 文件属另一个 uid，sdcard FUSE 不允许删除/覆盖，
+        // 已存在时直接复用即可（引擎文件与具体游戏无关）。
+        const isEngine = ENGINE_FILES.has(f);
+        const dest = isEngine ? path.join(ENGINE, f) : path.join(DEPLOY, f);
+        if (isEngine && fs.existsSync(dest)) continue;
+        fs.copyFileSync(src, dest);
     }
     const htmlPath = path.join(DEPLOY, 'index.html');
     const html = fs.readFileSync(htmlPath, 'utf8');
