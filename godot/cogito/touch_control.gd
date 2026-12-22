@@ -35,7 +35,11 @@ func _tap_button(pos: Vector2) -> String:
 	var vp_size: Vector2 = viewport.get_visible_rect().size
 	var win_size := Vector2(DisplayServer.window_get_size())
 	var k: Vector2 = win_size / vp_size if vp_size.x > 0.0 and vp_size.y > 0.0 else Vector2.ONE
-	var coords := [pos, pos / k, pos * k]
+	# Godot Web 的 adaptive canvas 铺满 WebView，但 stretch/aspect=keep 让 1280x720
+	# 视口按 1:1 贴在画布底部，上方是 letterbox 黑边（实测偏移 2712-720=1992）。
+	# 同时保留居中/等比缩放几种口径，换设备或改 resize policy 也不会失效。
+	var d: Vector2 = win_size - vp_size
+	var coords := [pos, pos - Vector2(0, d.y), pos - d * 0.5, pos - d, pos / k, pos * k]
 	var probe := ""
 	var stack: Array = [viewport]
 	while not stack.is_empty():
