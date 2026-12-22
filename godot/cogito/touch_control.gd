@@ -13,48 +13,6 @@ var _move_origin := Vector2.ZERO
 var _last_look := Vector2.ZERO
 
 
-func _ready() -> void:
-	if not OS.has_feature("web"): return
-	_setup_viewport.call_deferred()
-
-
-func _setup_viewport() -> void:
-	# Web 引擎的 Window.size 不跟随 canvas 尺寸：实测 win=1218x2712
-	# 但 visible_rect 恒为 1280x720。关掉 stretch 并直接把尺寸写进 Window。
-	var w := get_tree().root
-	w.content_scale_mode = 0  # CONTENT_SCALE_MODE_DISABLED
-	w.content_scale_aspect = 0
-	var sz := Vector2i(DisplayServer.window_get_size())
-	w.content_scale_size = sz
-	w.size = sz
-	get_viewport().size = sz
-	_report.call_deferred()
-
-
-func _report() -> void:
-	# 临时诊断：回传引擎内部尺寸，确认 stretch 与 UI 实际矩形
-	var vp: Vector2 = get_viewport().get_visible_rect().size
-	var win: Vector2 = Vector2(DisplayServer.window_get_size())
-	var ct: Transform2D = get_viewport().get_canvas_transform()
-	var d := {
-		"src": "engine", "vp": [vp.x, vp.y], "win": [win.x, win.y],
-		"csf": get_tree().root.content_scale_factor,
-		"csm": get_tree().root.content_scale_mode,
-		"csa": get_tree().root.content_scale_aspect,
-		"ct": [ct.x.x, ct.x.y, ct.y.x, ct.y.y, ct.origin.x, ct.origin.y],
-	}
-	var stack: Array = [get_tree().root]
-	while not stack.is_empty():
-		var n: Node = stack.pop_back()
-		for c in n.get_children():
-			stack.append(c)
-			if c.name == "ContentMain" and c is Control:
-				var r: Rect2 = c.get_global_rect()
-				d["cm"] = [r.position.x, r.position.y, r.size.x, r.size.y]
-	JavaScriptBridge.eval("fetch('/__diag?d=' + encodeURIComponent(JSON.stringify(" \
-			+ JSON.stringify(d) + ")))")
-
-
 func _unhandled_input(event: InputEvent) -> void:
 	var vp: Vector2 = get_viewport().get_visible_rect().size
 	if event is InputEventScreenTouch:

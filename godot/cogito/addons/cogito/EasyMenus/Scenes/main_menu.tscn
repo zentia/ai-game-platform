@@ -28,22 +28,18 @@ sound_hover = ExtResource("3_cfl52")
 sound_click = ExtResource("4_mhv4c")
 
 [node name="ContentMain" type="VBoxContainer" parent="."]
-layout_mode = 1
-anchors_preset = 15
-anchor_right = 1.0
-anchor_bottom = 1.0
-offset_left = 90.0
-offset_top = 180.0
-offset_right = -90.0
-offset_bottom = -180.0
+layout_mode = 2
+offset_left = 100.0
+offset_top = 50.0
+offset_right = 600.0
+offset_bottom = 671.0
 grow_horizontal = 2
 grow_vertical = 2
-alignment = 1
-theme_override_constants/separation = 60
+theme_override_constants/separation = 15
 
 [node name="TitleLabel" type="Label" parent="ContentMain"]
 layout_mode = 2
-theme_override_font_sizes/font_size = 135
+theme_override_font_sizes/font_size = 45
 text = "COGITO"
 horizontal_alignment = 1
 

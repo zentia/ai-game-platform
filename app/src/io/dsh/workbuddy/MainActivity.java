@@ -7,6 +7,7 @@ import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.ActivityInfo;
 import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
@@ -562,6 +563,11 @@ public class MainActivity extends Activity {
     private synchronized void switchTab(int tab) {
         if (tab == currentTab) return;
         currentTab = tab;
+        // Godot 模板是 1280x720 横屏设计，竖屏 WebView 下场景/HUD 只占一小块；
+        // 进游戏页转横屏，回 WorkBuddy 页恢复跟随系统。
+        setRequestedOrientation(tab == 1
+                ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                : ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
         gamePanel.setVisibility(View.GONE);
         applyChrome();
         web.setVisibility(tab == 0 ? View.VISIBLE : View.GONE);
