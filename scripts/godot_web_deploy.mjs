@@ -2,7 +2,7 @@
 /** 设备侧：把最近一次成功的 Godot Web 导出 artifact 下载解压到静态服务目录。
  *
  *  只用 Node 22 内置模块（proot 自带，设备上没有 unzip / curl）。
- *    node scripts/godot_web_deploy.mjs [--dir /sdcard/Download/DSH-Go/godot-web] [--port 18082] [--serve]
+ *    node scripts/godot_web_deploy.mjs [--game universe] [--dir /sdcard/Download/DSH-Go/godot-web] [--port 18082] [--serve]
  *  输出 JSON 状态，便于 AI / MCP 消费；不改 APK 构建。
  */
 import { spawn } from 'node:child_process';
@@ -83,13 +83,23 @@ async function probe(port) {
   }
 }
 
+const ENGINE_FILES = new Set([
+  'index.js', 'index.wasm', 'index.audio.worklet.js',
+  'index.png', 'index.icon.png', 'index.apple-touch-icon.png',
+]);
+const SNIPPET = `<script>/* auto-reload */
+(function(){var v=null;function check(){fetch('__build?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.text()}).then(function(t){t=t.trim();if(!t)return;if(v===null){v=t;return}if(t!==v)location.reload()}).catch(function(){})}setInterval(check,1500);document.addEventListener('visibilitychange',function(){if(!document.hidden)check()});window.addEventListener('focus',check);check()})();
+</script>
+`;
+
 export async function runDeploy({
   dir = '/sdcard/Download/DSH-Go/godot-web',
+  game = process.env.GODOT_GAME_ID || 'universe',
   port = 18082,
   serve = false,
   token = readToken(),
 } = {}) {
-  const result = { status: 'ok', repo: REPO, workflow: WORKFLOW, dir, port };
+  const result = { status: 'ok', repo: REPO, workflow: WORKFLOW, dir, game, port };
   if (!token) {
     return { ...result, status: 'failed', error: 'GITHUB_TOKEN 未配置（环境变量或 /sdcard/Download/.github-token）' };
   }
@@ -110,13 +120,34 @@ export async function runDeploy({
     if (dl.status !== 200) throw new Error('artifact 下载失败 HTTP ' + dl.status);
     const buf = Buffer.from(await dl.arrayBuffer());
     fs.mkdirSync(dir, { recursive: true });
-    result.files = unzip(buf, dir);
+    const stage = path.join(dir, '.stage-' + game);
+    fs.rmSync(stage, { recursive: true, force: true });
+    fs.mkdirSync(stage, { recursive: true });
+    result.files = unzip(buf, stage);
     result.bytes = buf.length;
+
+    const gameDir = path.join(dir, game);
+    const engineDir = path.join(dir, '_engine');
+    fs.mkdirSync(gameDir, { recursive: true });
+    fs.mkdirSync(engineDir, { recursive: true });
+    for (const f of fs.readdirSync(stage)) {
+      const src = path.join(stage, f);
+      if (!fs.statSync(src).isFile()) continue;
+      fs.copyFileSync(src, ENGINE_FILES.has(f) ? path.join(engineDir, f) : path.join(gameDir, f));
+    }
+    fs.rmSync(stage, { recursive: true, force: true });
+    const htmlPath = path.join(gameDir, 'index.html');
+    const html = fs.readFileSync(htmlPath, 'utf8');
+    if (!html.includes('auto-reload')) {
+      fs.writeFileSync(htmlPath, html.replace('</body>', SNIPPET + '</body>'));
+    }
+    fs.writeFileSync(path.join(gameDir, '__build'), String(Date.now()));
+    result.gameDir = gameDir;
 
     let s = await probe(port);
     if (s === null && serve) {
       const child = spawn(process.execPath,
-        [path.join(REPO_ROOT, 'scripts', 'godot_web_serve.mjs'), '--dir', dir, '--port', String(port)],
+        [path.join(REPO_ROOT, 'scripts', 'universe-serve.mjs'), '--dir', dir, '--port', String(port)],
         { cwd: REPO_ROOT, detached: true, stdio: 'ignore' });
       child.unref();
       for (let i = 0; i < 10; i++) {
@@ -141,6 +172,7 @@ function main() {
   const get = (n, d) => { const i = args.indexOf(n); return i >= 0 ? args[i + 1] : d; };
   runDeploy({
     dir: path.resolve(get('--dir', '/sdcard/Download/DSH-Go/godot-web')),
+    game: get('--game', process.env.GODOT_GAME_ID || 'universe'),
     port: parseInt(get('--port', '18082'), 10),
     serve: args.includes('--serve'),
   })

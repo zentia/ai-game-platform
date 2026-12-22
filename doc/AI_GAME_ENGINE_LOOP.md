@@ -15,6 +15,17 @@
 | `.github/workflows/build_godot_web.yml` | `workflow_dispatch` → 云端导出 `universe-web-<run_number>` artifact |
 | `scripts/ai_loop.mjs` / `device_mcp.mjs` / `godot_web_deploy.mjs` | 云端编排：`validate_project` / `trigger_build` / `deploy_godot_web` / `project_root`，只用 Node 内置模块 |
 
+## AI 小游戏平台（多游戏）
+
+`godot/<id>/` 下每个带 `project.godot` 的工程都是一个小游戏；`ensure-universe.mjs` 自动发现它们并各起一条 watch。产物按 id 落到 `/sdcard/Download/DSH-Go/godot-web/<id>/`，引擎运行时（`index.js` / `index.wasm` 等，与项目无关）只存一份在 `_engine/`，由 `universe-serve.mjs` 别名提供。
+
+- `/`：游戏大厅（服务端动态生成卡片列表）
+- `/__games`：游戏清单 JSON，App 的悬浮面板读取它来切游戏
+- `/__workbuddy`：App 拦截后切回 WorkBuddy 页
+- `/<id>/`：游戏页，内含相对路径的自动刷新片段轮询本目录的 `__build`
+
+App 进入 Godot 页后隐藏顶部页签条，改由右下角悬浮按钮唤出面板（切游戏 / 游戏大厅 / WorkBuddy / 刷新）；返回键按「日志 → 面板 → 大厅 → WorkBuddy」层层退出。切换游戏只是 `loadUrl`，不重建 WebView。
+
 CLI 在 proot 里以 `/root/workspace` 为工作目录（宿主 `persist/workspace`），`/sdcard` 已挂进容器（`app/src/io/dsh/workbuddy/Boot.java:273,277`）。把本仓库放到 `/root/workspace/workbuddy-godot` 并从那里启动 CLI，就会自动加载 `.mcp.json`。
 
 ## 准备

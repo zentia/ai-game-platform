@@ -24,6 +24,12 @@ import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.net.Uri;
 import android.os.Message;
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import org.json.JSONArray;
+import org.json.JSONObject;
 import android.webkit.CookieManager;
 import android.webkit.DownloadListener;
 import android.webkit.JavascriptInterface;
@@ -51,6 +57,10 @@ public class MainActivity extends Activity {
     private LinearLayout tabBar;
     private TextView[] tabItems;
     private View splash;
+    private TextView fab;
+    private LinearLayout gamePanel;
+    private LinearLayout gameList;
+    private TextView gamePanelInfo;
     private TextView godotHint;
     private TextView status;
     private ScrollView logView;
@@ -58,6 +68,7 @@ public class MainActivity extends Activity {
     private final Handler h = new Handler(Looper.getMainLooper());
     private volatile boolean loaded = false;
     private boolean godotLoaded = false;
+    private volatile String currentGameId = ""; // 空 = 游戏大厅
     private int currentTab = 0; // 0=WorkBuddy, 1=Godot
     private boolean wasPaused = false;
     private boolean recreating = false;
@@ -65,6 +76,13 @@ public class MainActivity extends Activity {
     private ValueCallback<Uri[]> filePathCallback;
     private static final int REQ_FILE_CHOOSER = 1001;
     private static final String GODOT_URL = "http://127.0.0.1:18082/";
+    private static final String GODOT_GAMES_URL = GODOT_URL + "__games";
+    private static final String GODOT_BACK_URL = GODOT_URL + "__workbuddy";
+
+    /** 当前游戏页地址；空串时是大厅。 */
+    private String godotUrl() {
+        return currentGameId.isEmpty() ? GODOT_URL : GODOT_URL + currentGameId + "/";
+    }
 
     /** Web UI 里的「复制公钥 / 下载公钥」是 CLI 自带页面，仓库里没有源码，只能在页面侧摘掉。 */
     private static final String HIDE_KEY_BUTTONS =
@@ -153,16 +171,16 @@ public class MainActivity extends Activity {
         godotHint.setTextColor(0xFFCCCCCC);
         godotHint.setTextSize(15);
         godotHint.setPadding(48, 200, 48, 48);
-        godotHint.setText("Godot 预览服务（18082）没起来。\n"
-                + "在内置终端运行 node scripts/godot_web_deploy.mjs --serve\n"
-                + "（或 node scripts/godot_web_serve.mjs）后点此重试");
+        godotHint.setText("小游戏平台服务（18082）没起来。\n"
+                + "在内置终端运行 node scripts/ensure-universe.mjs\n"
+                + "后点此重试");
         godotHint.setVisibility(View.GONE);
         godotHint.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 if (godotWeb == null) return;
                 godotLoaded = true;
                 godotHint.setVisibility(View.GONE);
-                godotWeb.loadUrl(GODOT_URL);
+                godotWeb.loadUrl(godotUrl());
             }
         });
         root.addView(godotHint, new FrameLayout.LayoutParams(-1, -2));
@@ -173,6 +191,7 @@ public class MainActivity extends Activity {
         int tabH = (int) (40 * getResources().getDisplayMetrics().density);
         root.addView(tabBar, new FrameLayout.LayoutParams(-1, tabH, Gravity.TOP));
         updateTabColors();
+        createGameControls();
 
         // 启动页盖在最上层，服务就绪后隐藏
         root.addView(splash, new FrameLayout.LayoutParams(-1, -1));
@@ -278,6 +297,208 @@ public class MainActivity extends Activity {
         return s;
     }
 
+    /** 沉浸式游戏页：悬浮按钮 + 半透明游戏面板（切游戏 / 回大厅 / 回 WorkBuddy / 刷新）。 */
+    private void createGameControls() {
+        float d = getResources().getDisplayMetrics().density;
+        fab = new TextView(this);
+        fab.setText("☰");
+        fab.setTextColor(Color.WHITE);
+        fab.setTextSize(18);
+        fab.setGravity(Gravity.CENTER);
+        GradientDrawable circle = new GradientDrawable();
+        circle.setColor(0x884C8DFF);
+        circle.setCornerRadius(26 * d);
+        fab.setBackground(circle);
+        fab.setAlpha(0.45f);
+        fab.setVisibility(View.GONE);
+        fab.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                bumpFab();
+                if (gamePanel.getVisibility() == View.VISIBLE) {
+                    gamePanel.setVisibility(View.GONE);
+                } else {
+                    gamePanel.setVisibility(View.VISIBLE);
+                    gamePanel.bringToFront();
+                    loadGames();
+                }
+            }
+        });
+        int size = (int) (52 * d);
+        FrameLayout.LayoutParams fp = new FrameLayout.LayoutParams(size, size, Gravity.BOTTOM | Gravity.END);
+        fp.setMargins(0, 0, (int) (20 * d), (int) (28 * d));
+        root.addView(fab, fp);
+
+        gamePanel = new LinearLayout(this);
+        gamePanel.setOrientation(LinearLayout.VERTICAL);
+        GradientDrawable card = new GradientDrawable();
+        card.setColor(0xF0152038);
+        card.setCornerRadius(20 * d);
+        gamePanel.setBackground(card);
+        gamePanel.setPadding((int) (20 * d), (int) (20 * d), (int) (20 * d), (int) (20 * d));
+        gamePanel.setVisibility(View.GONE);
+        gamePanel.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { /* 吃掉点击，别穿透到游戏 */ }
+        });
+        FrameLayout.LayoutParams gp = new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER);
+        gp.setMargins((int) (40 * d), 0, (int) (40 * d), 0);
+        root.addView(gamePanel, gp);
+
+        TextView title = new TextView(this);
+        title.setText("AI 小游戏平台");
+        title.setTextColor(Color.WHITE);
+        title.setTextSize(19);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        gamePanel.addView(title, new LinearLayout.LayoutParams(-1, -2));
+
+        gamePanelInfo = new TextView(this);
+        gamePanelInfo.setTextColor(0xFF9FB3D0);
+        gamePanelInfo.setTextSize(12);
+        LinearLayout.LayoutParams ip = new LinearLayout.LayoutParams(-1, -2);
+        ip.topMargin = (int) (8 * d);
+        gamePanel.addView(gamePanelInfo, ip);
+
+        gameList = new LinearLayout(this);
+        gameList.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.topMargin = (int) (12 * d);
+        gamePanel.addView(gameList, lp);
+
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(-1, -2);
+        rp.topMargin = (int) (16 * d);
+        gamePanel.addView(row, rp);
+        row.addView(panelButton("游戏大厅", new View.OnClickListener() {
+            @Override public void onClick(View v) { switchGame(""); }
+        }), new LinearLayout.LayoutParams(0, -2, 1));
+        row.addView(panelButton("WorkBuddy", new View.OnClickListener() {
+            @Override public void onClick(View v) { switchTab(0); }
+        }), new LinearLayout.LayoutParams(0, -2, 1));
+        row.addView(panelButton("刷新", new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (godotWeb != null) godotWeb.reload();
+                gamePanel.setVisibility(View.GONE);
+            }
+        }), new LinearLayout.LayoutParams(0, -2, 1));
+    }
+
+    private TextView panelButton(String label, View.OnClickListener l) {
+        float d = getResources().getDisplayMetrics().density;
+        TextView t = new TextView(this);
+        t.setText(label);
+        t.setTextColor(0xFFA9CCFF);
+        t.setTextSize(13);
+        t.setGravity(Gravity.CENTER);
+        t.setPadding((int) (6 * d), (int) (12 * d), (int) (6 * d), (int) (12 * d));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(0x333080FF);
+        bg.setCornerRadius(10 * d);
+        t.setBackground(bg);
+        t.setOnClickListener(l);
+        return t;
+    }
+
+    private void bumpFab() {
+        if (fab == null) return;
+        fab.setAlpha(0.55f);
+        h.removeCallbacks(fabFade);
+        h.postDelayed(fabFade, 4000);
+    }
+
+    private final Runnable fabFade = new Runnable() {
+        @Override public void run() { if (fab != null) fab.setAlpha(0.18f); }
+    };
+
+    /** 进入 Godot 页隐藏顶部页签条，改由悬浮按钮唤出面板。 */
+    private void applyGameMode() {
+        boolean game = currentTab == 1;
+        tabBar.setVisibility(game ? View.GONE : View.VISIBLE);
+        fab.setVisibility(game ? View.VISIBLE : View.GONE);
+        if (game) bumpFab();
+        else {
+            gamePanel.setVisibility(View.GONE);
+            h.removeCallbacks(fabFade);
+        }
+    }
+
+    private void switchGame(String id) {
+        if (godotWeb == null) return;
+        currentGameId = id;
+        godotLoaded = true;
+        godotHint.setVisibility(View.GONE);
+        gamePanel.setVisibility(View.GONE);
+        godotWeb.loadUrl(godotUrl());
+        bumpFab();
+    }
+
+    /** 从 18082 的 /__games 拉清单；失败时面板给出提示，不影响游戏本身。 */
+    private void loadGames() {
+        if (gamePanelInfo != null) gamePanelInfo.setText("读取游戏清单…");
+        new Thread(new Runnable() {
+            @Override public void run() {
+                String body = null;
+                HttpURLConnection c = null;
+                try {
+                    c = (HttpURLConnection) new URL(GODOT_GAMES_URL).openConnection();
+                    c.setConnectTimeout(2000);
+                    c.setReadTimeout(3000);
+                    if (c.getResponseCode() == 200) {
+                        InputStream in = c.getInputStream();
+                        ByteArrayOutputStream out = new ByteArrayOutputStream();
+                        byte[] buf = new byte[4096];
+                        int n;
+                        while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                        body = new String(out.toByteArray(), "UTF-8");
+                        in.close();
+                    }
+                } catch (Throwable ignored) {
+                } finally {
+                    if (c != null) c.disconnect();
+                }
+                final String result = body;
+                h.post(new Runnable() {
+                    @Override public void run() { fillGameList(result); }
+                });
+            }
+        }, "load-games").start();
+    }
+
+    private void fillGameList(String json) {
+        if (gameList == null) return;
+        gameList.removeAllViews();
+        String[][] items;
+        try {
+            JSONArray a = new JSONObject(json).getJSONArray("games");
+            items = new String[a.length()][2];
+            for (int i = 0; i < a.length(); i++) {
+                JSONObject o = a.getJSONObject(i);
+                items[i][0] = o.getString("id");
+                items[i][1] = o.optString("name", items[i][0]);
+            }
+        } catch (Throwable t) {
+            gamePanelInfo.setText("游戏清单不可用：18082 服务没起来？");
+            return;
+        }
+        if (items.length == 0) {
+            gamePanelInfo.setText("还没有小游戏，先在内置终端跑 ensure-universe.mjs 出包");
+            return;
+        }
+        gamePanelInfo.setText("当前：" + (currentGameId.isEmpty() ? "游戏大厅" : currentGameId)
+                + " · 共 " + items.length + " 个游戏");
+        float d = getResources().getDisplayMetrics().density;
+        for (final String[] it : items) {
+            TextView t = new TextView(this);
+            t.setText((it[0].equals(currentGameId) ? "● " : "○ ") + it[1]);
+            t.setTextColor(0xFFE6EEFC);
+            t.setTextSize(16);
+            t.setPadding((int) (12 * d), (int) (12 * d), (int) (12 * d), (int) (12 * d));
+            t.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { switchGame(it[0]); }
+            });
+            gameList.addView(t, new LinearLayout.LayoutParams(-1, -2));
+        }
+    }
+
     /** 顶部页签条：正好落在挖孔/状态栏那条安全区，中间留空给刘海。 */
     private LinearLayout createTabBar() {
         LinearLayout bar = new LinearLayout(this);
@@ -315,6 +536,7 @@ public class MainActivity extends Activity {
         if (tab == currentTab) return;
         currentTab = tab;
         updateTabColors();
+        applyGameMode();
         web.setVisibility(tab == 0 ? View.VISIBLE : View.GONE);
         godotHint.setVisibility(View.GONE);
         if (tab == 1 && godotWeb == null) {
@@ -324,7 +546,7 @@ public class MainActivity extends Activity {
         if (godotWeb != null) godotWeb.setVisibility(tab == 1 ? View.VISIBLE : View.GONE);
         if (tab == 1 && !godotLoaded) {
             godotLoaded = true;
-            godotWeb.loadUrl(GODOT_URL);
+            godotWeb.loadUrl(godotUrl());
         }
         if (tab == 0 && loaded) restoreIfNeeded();
     }
@@ -372,6 +594,12 @@ public class MainActivity extends Activity {
             @Override public void onPageFinished(WebView v, String url) {
                 if (url != null && url.startsWith("http://127.0.0.1:" + Boot.PORT + "/")) {
                     v.evaluateJavascript(HIDE_KEY_BUTTONS, null);
+                }
+                if (v == godotWeb && url != null && url.startsWith(GODOT_URL)) {
+                    String rest = url.substring(GODOT_URL.length());
+                    currentGameId = rest.isEmpty() || rest.startsWith("__") ? "" : rest.split("/")[0];
+                    if (currentTab == 1) applyGameMode();
+                    if (gamePanel != null && gamePanel.getVisibility() == View.VISIBLE) loadGames();
                 }
             }
             @Override public void onReceivedError(WebView v, WebResourceRequest req, WebResourceError err) {
@@ -597,7 +825,7 @@ public class MainActivity extends Activity {
             godotWeb.setVisibility(currentTab == 1 ? View.VISIBLE : View.GONE);
             if (currentTab == 1) {
                 godotLoaded = true;
-                godotWeb.loadUrl(GODOT_URL);
+                godotWeb.loadUrl(godotUrl());
             }
         } finally {
             recreating = false;
@@ -629,6 +857,12 @@ public class MainActivity extends Activity {
     /** 本机地址留在 WebView 内，其它统统跳系统浏览器 */
     private boolean routeUrl(String url) {
         if (url == null) return false;
+        if (url.startsWith(GODOT_BACK_URL)) {
+            h.post(new Runnable() {
+                @Override public void run() { switchTab(0); }
+            });
+            return true;
+        }
         Uri u;
         try { u = Uri.parse(url); } catch (Throwable t) { return false; }
         String host = u.getHost();
@@ -707,6 +941,12 @@ public class MainActivity extends Activity {
     public void onBackPressed() {
         if (logView.getVisibility() == View.VISIBLE) {
             logView.setVisibility(View.GONE);
+        } else if (gamePanel != null && gamePanel.getVisibility() == View.VISIBLE) {
+            gamePanel.setVisibility(View.GONE);
+        } else if (currentTab == 1 && !currentGameId.isEmpty()) {
+            switchGame(""); // 游戏中：先回大厅
+        } else if (currentTab == 1) {
+            switchTab(0);   // 大厅：回 WorkBuddy
         } else {
             WebView cur = currentWebView();
             if (cur != null && cur.canGoBack()) cur.goBack();
@@ -719,6 +959,7 @@ public class MainActivity extends Activity {
         super.onResume();
         if (web != null) web.onResume();
         if (godotWeb != null) godotWeb.onResume();
+        applyGameMode();
         if (wasPaused) {
             wasPaused = false;
             if (loaded) restoreIfNeeded();

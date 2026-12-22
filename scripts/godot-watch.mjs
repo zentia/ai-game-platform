@@ -15,9 +15,17 @@ import { fileURLToPath } from 'node:url';
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 // GODOT_PROJECT 可指向其它 Godot 工程（如 godot/pong），相对路径按仓库根解析。
 const PROJECT = path.resolve(REPO_ROOT, process.env.GODOT_PROJECT || 'godot/universe');
+// 每个工程导出到平台根目录下的 <id>/ 子目录，引擎运行时共享一份 _engine/。
+const GAME_ID = process.env.GODOT_GAME_ID || path.basename(PROJECT);
+const ROOT = process.env.GODOT_WEB_ROOT || '/sdcard/Download/DSH-Go/godot-web';
 const GODOT = process.env.GODOT_BIN || '/root/workspace/.godot-bin/Godot_v4.3-stable_linux.arm64';
-const STAGE = path.join(REPO_ROOT, '..', 'godot-web-check');
-const DEPLOY = '/sdcard/Download/DSH-Go/godot-web';
+const STAGE = path.join(REPO_ROOT, '..', 'godot-web-check-' + GAME_ID);
+const DEPLOY = path.join(ROOT, GAME_ID);
+const ENGINE = path.join(ROOT, '_engine');
+const ENGINE_FILES = new Set([
+    'index.js', 'index.wasm', 'index.audio.worklet.js',
+    'index.png', 'index.icon.png', 'index.apple-touch-icon.png',
+]);
 const WATCH_EXT = new Set(['.gd', '.tscn', '.cfg', '.godot', '.json', '.import',
     '.glb', '.png', '.jpg', '.js', '.html']);
 const SKIP_DIRS = new Set(['.godot']);
@@ -26,7 +34,7 @@ const SNIPPET = `<script>/* auto-reload */
 (function(){
   var v=null;
   function check(){
-    fetch('/__build?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.text()}).then(function(t){
+    fetch('__build?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.text()}).then(function(t){
       t=t.trim(); if(!t) return;
       if(v===null){v=t;return}
       if(t!==v) location.reload();
@@ -83,14 +91,24 @@ async function build() {
     await run(GODOT, ['--headless', '--path', PROJECT, '--export-release', 'Web',
         STAGE + '/index.html']);
     fs.mkdirSync(DEPLOY, { recursive: true });
+    fs.mkdirSync(ENGINE, { recursive: true });
     for (const f of fs.readdirSync(STAGE)) {
-        fs.copyFileSync(path.join(STAGE, f), path.join(DEPLOY, f));
+        const src = path.join(STAGE, f);
+        if (!fs.statSync(src).isFile()) continue;
+        // 引擎运行时与项目无关，只留一份；各游戏目录只放页面、pck、构建号。
+        fs.copyFileSync(src, ENGINE_FILES.has(f) ? path.join(ENGINE, f) : path.join(DEPLOY, f));
     }
     const htmlPath = path.join(DEPLOY, 'index.html');
     const html = fs.readFileSync(htmlPath, 'utf8');
     if (!html.includes('auto-reload')) {
         fs.writeFileSync(htmlPath, html.replace('</body>', SNIPPET + '</body>'));
     }
+    let name = GAME_ID;
+    try {
+        const m = /config\/name="([^"]*)"/.exec(fs.readFileSync(path.join(PROJECT, 'project.godot'), 'utf8'));
+        if (m) name = m[1];
+    } catch {}
+    fs.writeFileSync(path.join(DEPLOY, 'meta.json'), JSON.stringify({ name }));
     fs.writeFileSync(path.join(DEPLOY, '__build'), String(Date.now()));
     console.log(new Date().toISOString(), 'BUILD OK ->', DEPLOY);
 }
@@ -124,7 +142,7 @@ function mark() {
 }
 
 // PID file lets ensure-universe.mjs check whether we survive a CLI restart.
-const PID_FILE = '/root/workspace/.universe-watch.pid';
+const PID_FILE = '/root/workspace/.universe-watch-' + GAME_ID + '.pid';
 fs.writeFileSync(PID_FILE, String(process.pid));
 process.on('exit', () => { try { fs.unlinkSync(PID_FILE); } catch {} });
 
