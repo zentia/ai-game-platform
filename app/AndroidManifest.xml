@@ -11,15 +11,17 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
+    <uses-permission android:name="android.permission.VIBRATE" />
 
+    <uses-feature android:glEsVersion="0x00030000" android:required="true" />
+
+    <!-- 资源 ID 由 Godot 导出 APK 的 resources.arsc 提供，这里不引用自定义资源 -->
     <application
         android:label="WorkBuddy"
-        android:icon="@mipmap/ic_launcher"
-        android:roundIcon="@mipmap/ic_launcher"
         android:allowBackup="false"
         android:extractNativeLibs="true"
         android:usesCleartextTraffic="true"
-        android:theme="@style/AppTheme">
+        android:appComponentFactory="androidx.core.app.CoreComponentFactory">
 
         <activity
             android:name=".MainActivity"
@@ -35,8 +37,31 @@
             </intent-filter>
         </activity>
 
-        <service
-            android:name=".ServerService"
-            android:exported="false" />
+        <activity
+            android:name="com.godot.game.GodotApp"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:resizeableActivity="true"
+            android:theme="@android:style/Theme.NoTitleBar.Fullscreen"
+            android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|smallestScreenSize|density|navigation|uiMode" />
+
+        <activity
+            android:name="org.godotengine.godot.utils.ProcessPhoenix"
+            android:exported="false"
+            android:process=":phoenix"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
+        <service android:name=".ServerService" android:exported="false" />
+        <service android:name="org.godotengine.godot.GodotDownloaderService" />
+
+        <provider
+            android:name="androidx.startup.InitializationProvider"
+            android:exported="false"
+            android:authorities="io.dsh.workbuddy.androidx-startup">
+            <meta-data android:name="androidx.profileinstaller.ProfileInstallerInitializer" android:value="androidx.startup" />
+        </provider>
+
+        <meta-data android:name="org.godotengine.library.version" android:value="4.3.0.stable" />
+        <meta-data android:name="org.godotengine.editor.version" android:value="4.3.0.stable" />
     </application>
 </manifest>

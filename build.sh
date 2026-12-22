@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# 构建 WorkBuddy Android APK（aarch64 主机上用 ARM 版 aapt2）
+# 构建 WorkBuddy Android APK：以 Godot Android 导出包为基座，合入 WorkBuddy 的
+# dex、全部小游戏的 pck、以及一份新的二进制 manifest。不走 WebView。
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -7,9 +8,13 @@ VCODE="${VCODE:-1}"
 VNAME="${VNAME:-1.0}"
 JAR=dl/platform30/android-11/android.jar
 BT=dl/sdktools/build-tools
+R=build/godot-runtime
+BASE=/root/workspace/godot-android/runtime.apk
 
-rm -rf build/classes build/dex
-mkdir -p build/classes build/dex
+[ -f "$BASE" ] && [ -f "$R/classes.dex" ] || bash scripts/prepare-godot-android.sh
+
+rm -rf build/classes build/dex build/apk
+mkdir -p build/classes build/dex build/apk
 
 echo "== javac"
 javac -encoding UTF-8 -source 8 -target 8 -nowarn -bootclasspath "$JAR" -classpath "$JAR" \
@@ -19,29 +24,31 @@ echo "== d8"
 java -cp dl/bt/android-14/lib/d8.jar com.android.tools.r8.D8 \
   --lib "$JAR" --min-api 26 --output build/dex build/classes/io/dsh/workbuddy/*.class
 
-echo "== aapt2 compile"
-if [ -d app/res ]; then
-  "$BT/aapt2" compile --dir app/res -o build/res.zip
-fi
-
 echo "== manifest"
-# 清单里写死了 versionCode/versionName，aapt2 的 --version-* 不会覆盖已有属性；
-# 生成一份带真实版本号的临时清单，App 才能从 PackageManager 读到 versionName。
+# aapt2 link 只用来把文本清单编成二进制；resources.arsc 用基座里 Godot 的那份，
+# 它的资源 ID 与基座 classes.dex 天然一致（重新 link 会打乱 AndroidX 的 ID）。
 mkdir -p build
 sed -e "s/android:versionCode=\"[^\"]*\"/android:versionCode=\"$VCODE\"/" \
     -e "s/android:versionName=\"[^\"]*\"/android:versionName=\"$VNAME\"/" \
     app/AndroidManifest.xml > build/AndroidManifest.xml
-
-echo "== aapt2 link"
-rm -f build/app-unsigned.apk build/app-aligned.apk build/workbuddy.apk
-RESARG=""; [ -f build/res.zip ] && RESARG="-R build/res.zip"
-"$BT/aapt2" link -o build/app-unsigned.apk -I "$JAR" \
-  --manifest build/AndroidManifest.xml -A app/assets -0 gz --auto-add-overlay ${RESARG:-} \
+"$BT/aapt2" link -o build/manifest.apk -I "$JAR" \
+  --manifest build/AndroidManifest.xml \
   --min-sdk-version 26 --target-sdk-version 28 \
   --version-code "$VCODE" --version-name "$VNAME"
 
-echo "== add dex"
-(cd build && zip -q -j app-unsigned.apk dex/classes.dex)
+echo "== assemble apk"
+rm -f build/app-unsigned.apk build/app-aligned.apk build/workbuddy.apk
+(cd build/apk && unzip -qo "$BASE")
+rm -rf build/apk/META-INF
+unzip -p build/manifest.apk AndroidManifest.xml > build/apk/AndroidManifest.xml
+# 基座 dex 是 classes.dex，我们的作为 classes2.dex（minSdk 26 原生 multidex）
+cp build/dex/classes.dex build/apk/classes2.dex
+# 资源只来自 --main-pack 指向的 pck，清掉基座导出时散落的 assets
+rm -rf build/apk/assets
+mkdir -p build/apk/assets/games
+cp "$R"/assets/games/*.pck build/apk/assets/games/
+cp "$R/assets/_cl_" build/apk/assets/_cl_
+(cd build/apk && zip -qr ../app-unsigned.apk .)
 
 echo "== zipalign"
 "$BT/zipalign" -f -p 4 build/app-unsigned.apk build/app-aligned.apk
