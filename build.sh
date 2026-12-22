@@ -53,8 +53,8 @@ rm -rf build/apk/META-INF
 unzip -p build/manifest.apk AndroidManifest.xml > build/apk/AndroidManifest.xml
 # 基座 dex 是 classes.dex，我们的作为 classes2.dex（minSdk 26 原生 multidex）
 cp build/dex/classes.dex build/apk/classes2.dex
-# 资源只来自 --main-pack 指向的 pck，清掉基座导出时散落的 assets
-rm -rf build/apk/assets
+# proot / Node.js / CLI 等启动资产必须一起进包，否则 Boot 解压 rootfs 失败
+cp -a app/assets/. build/apk/assets/
 mkdir -p build/apk/assets/games
 cp "$R"/assets/games/*.pck build/apk/assets/games/
 # _cl_ 按本次构建的应用 ID 生成，prepare 脚本里的默认只供常规/CI 使用
