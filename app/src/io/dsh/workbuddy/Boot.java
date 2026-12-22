@@ -409,10 +409,14 @@ public final class Boot {
                 "LANG=C.UTF-8", "TERM=xterm",
                 "SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt",
                 "NODE_EXTRA_CA_CERTS=/etc/ssl/certs/ca-certificates.crt",
-                "/opt/node/bin/node", "/opt/workbuddy-cli/bin/codebuddy",
-                "--serve",
-                "--host", "127.0.0.1", "--port", String.valueOf(PORT),
-                "--auth", "password"
+                "/bin/sh", "-c",
+                // App 启动时自拉取一次 main：让设备侧脚本/服务自动升级到最新版，
+                // 之后 18082 服务每 5 分钟自动同步、watch 自动重导，手机上无需敲命令。
+                // 无 git / 无网络 / 本地有改动时都允许失败，不能影响 CLI 启动。
+                "git -C /root/workspace/workbuddy-godot pull --ff-only origin main"
+                        + " >/root/workspace/.boot-pull.log 2>&1 || true; "
+                        + "exec /opt/node/bin/node /opt/workbuddy-cli/bin/codebuddy --serve"
+                        + " --host 127.0.0.1 --port " + PORT + " --auth password"
         };
 
         ProcessBuilder pb = new ProcessBuilder(cmd);
