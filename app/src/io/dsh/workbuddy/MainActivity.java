@@ -56,6 +56,12 @@ public class MainActivity extends Activity {
     private WebView godotWeb;
     private View splash;
     private TextView fab;
+    private static final String FAB_PREFS = "wb_ui";
+    private static final String FAB_X = "fab_x";
+    private static final String FAB_Y = "fab_y";
+    private float fabRawX, fabRawY;
+    private int fabStartX, fabStartY;
+    private boolean fabDragged;
     private LinearLayout gamePanel;
     private LinearLayout gameList;
     private TextView gamePanelInfo;
@@ -305,22 +311,52 @@ public class MainActivity extends Activity {
         fab.setBackground(circle);
         fab.setAlpha(0.45f);
         fab.setVisibility(View.GONE);
-        fab.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                bumpFab();
-                if (gamePanel.getVisibility() == View.VISIBLE) {
-                    gamePanel.setVisibility(View.GONE);
-                } else {
-                    gamePanel.setVisibility(View.VISIBLE);
-                    gamePanel.bringToFront();
-                    loadGames();
+        int size = (int) (52 * d);
+        FrameLayout.LayoutParams fp = new FrameLayout.LayoutParams(size, size, Gravity.TOP | Gravity.START);
+        // 默认在右上方（避开底部输入框与顶部标题栏），位置可拖动并持久化。
+        int defX = getResources().getDisplayMetrics().widthPixels - size - (int) (20 * d);
+        int defY = (int) (100 * d);
+        android.content.SharedPreferences prefs = getSharedPreferences(FAB_PREFS, MODE_PRIVATE);
+        fp.leftMargin = prefs.getInt(FAB_X, defX);
+        fp.topMargin = prefs.getInt(FAB_Y, defY);
+        root.addView(fab, fp);
+        fab.setOnTouchListener(new View.OnTouchListener() {
+            @Override public boolean onTouch(View v, android.view.MotionEvent e) {
+                FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) v.getLayoutParams();
+                int action = e.getActionMasked();
+                if (action == android.view.MotionEvent.ACTION_DOWN) {
+                    fabRawX = e.getRawX();
+                    fabRawY = e.getRawY();
+                    fabStartX = lp.leftMargin;
+                    fabStartY = lp.topMargin;
+                    fabDragged = false;
+                    return true;
                 }
+                if (action == android.view.MotionEvent.ACTION_MOVE) {
+                    float dx = e.getRawX() - fabRawX;
+                    float dy = e.getRawY() - fabRawY;
+                    if (!fabDragged && Math.abs(dx) + Math.abs(dy) < 12) return true;
+                    fabDragged = true;
+                    int maxX = getResources().getDisplayMetrics().widthPixels - v.getWidth();
+                    int maxY = getResources().getDisplayMetrics().heightPixels - v.getHeight();
+                    lp.leftMargin = Math.max(0, Math.min(maxX, (int) (fabStartX + dx)));
+                    lp.topMargin = Math.max(0, Math.min(maxY, (int) (fabStartY + dy)));
+                    v.requestLayout();
+                    bumpFab();
+                    return true;
+                }
+                if (action == android.view.MotionEvent.ACTION_UP) {
+                    if (fabDragged) {
+                        getSharedPreferences(FAB_PREFS, MODE_PRIVATE).edit()
+                                .putInt(FAB_X, lp.leftMargin).putInt(FAB_Y, lp.topMargin).apply();
+                    } else {
+                        toggleGamePanel();
+                    }
+                    return true;
+                }
+                return false;
             }
         });
-        int size = (int) (52 * d);
-        FrameLayout.LayoutParams fp = new FrameLayout.LayoutParams(size, size, Gravity.BOTTOM | Gravity.END);
-        fp.setMargins(0, 0, (int) (20 * d), (int) (28 * d));
-        root.addView(fab, fp);
 
         gamePanel = new LinearLayout(this);
         gamePanel.setOrientation(LinearLayout.VERTICAL);
@@ -394,6 +430,17 @@ public class MainActivity extends Activity {
         t.setBackground(bg);
         t.setOnClickListener(l);
         return t;
+    }
+
+    private void toggleGamePanel() {
+        bumpFab();
+        if (gamePanel.getVisibility() == View.VISIBLE) {
+            gamePanel.setVisibility(View.GONE);
+        } else {
+            gamePanel.setVisibility(View.VISIBLE);
+            gamePanel.bringToFront();
+            loadGames();
+        }
     }
 
     private void bumpFab() {
