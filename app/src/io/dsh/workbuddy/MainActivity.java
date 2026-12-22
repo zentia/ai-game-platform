@@ -47,7 +47,6 @@ import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
-import android.widget.ScrollView;
 import android.widget.TextView;
 
 public class MainActivity extends Activity {
@@ -67,8 +66,6 @@ public class MainActivity extends Activity {
     private TextView gamePanelInfo;
     private TextView godotHint;
     private TextView status;
-    private ScrollView logView;
-    private TextView logText;
     private final Handler h = new Handler(Looper.getMainLooper());
     private volatile boolean loaded = false;
     private boolean godotLoaded = false;
@@ -101,15 +98,6 @@ public class MainActivity extends Activity {
             + "strip();new MutationObserver(schedule).observe(document.documentElement,"
             + "{childList:true,subtree:true});})()";
 
-    /** 黑屏时（状态栏已隐藏）也要能唤出日志，所以挂在 root / WebView / status 三处 */
-    private final View.OnLongClickListener showLog = new View.OnLongClickListener() {
-        @Override public boolean onLongClick(View v) {
-            logText.setText("（点按日志重新加载页面）\n\n" + Boot.readLog(60000));
-            logView.setVisibility(logView.getVisibility() == View.GONE ? View.VISIBLE : View.GONE);
-            if (logView.getVisibility() == View.VISIBLE) logView.bringToFront();
-            return true;
-        }
-    };
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -153,24 +141,6 @@ public class MainActivity extends Activity {
 
         splash = createSplash(); // 内部创建 status（启动进度文字）
 
-        logView = new ScrollView(this);
-        logText = new TextView(this);
-        logText.setTextColor(0xFFFFAAAA);
-        logText.setTextSize(10);
-        logText.setTypeface(android.graphics.Typeface.MONOSPACE);
-        // 日志也要能长按选择 / 复制，排查问题时可以直接摘取错误信息
-        logText.setTextIsSelectable(true);
-        logText.setPadding(24, 24, 24, 24);
-        logText.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                logView.setVisibility(View.GONE);
-                recreateWebView();
-            }
-        });
-        logView.addView(logText);
-        logView.setVisibility(View.GONE);
-        root.addView(logView, new FrameLayout.LayoutParams(-1, -1));
-
         godotHint = new TextView(this);
         godotHint.setTextColor(0xFFCCCCCC);
         godotHint.setTextSize(15);
@@ -195,14 +165,10 @@ public class MainActivity extends Activity {
 
         // 启动页盖在最上层，服务就绪后隐藏
         root.addView(splash, new FrameLayout.LayoutParams(-1, -1));
-        splash.setOnLongClickListener(showLog);
 
         setContentView(root);
         // getInsetsController() 依赖已安装的 DecorView，必须等 setContentView 之后再隐藏系统栏
         hideSystemBars();
-
-        root.setOnLongClickListener(showLog);
-        status.setOnLongClickListener(showLog);
 
         Intent svc = new Intent(this, ServerService.class);
         if (Build.VERSION.SDK_INT >= 26) startForegroundService(svc); else startService(svc);
@@ -735,18 +701,6 @@ public class MainActivity extends Activity {
                 }
             }
         }, "WorkBuddyClipboard");
-        // 长按不能消费：否则 WebView 的原生文本选择/复制菜单不会出现。
-        // 空白处长按（600ms 内没有进入 ActionMode）仍然唤出日志。
-        w.setOnLongClickListener(new View.OnLongClickListener() {
-            @Override public boolean onLongClick(final View v) {
-                h.postDelayed(new Runnable() {
-                    @Override public void run() {
-                        if (!actionModeActive) showLog.onLongClick(v);
-                    }
-                }, 600);
-                return false;
-            }
-        });
         return w;
     }
 
@@ -863,8 +817,7 @@ public class MainActivity extends Activity {
             web = createWebView();
             root.addView(web, 0, new FrameLayout.LayoutParams(-1, -1));
             web.setVisibility(currentTab == 0 ? View.VISIBLE : View.GONE);
-            logView.setVisibility(View.GONE);
-            status.setText("页面被系统回收，正在重新加载…\n长按任意处查看日志");
+            status.setText("页面被系统回收，正在重新加载…");
             splash.setVisibility(View.VISIBLE);
             waitForServer();
         } finally {
@@ -964,7 +917,7 @@ public class MainActivity extends Activity {
                     }
                     if ("failed".equals(Boot.state())) {
                         h.post(new Runnable() {
-                            @Override public void run() { status.setText("启动失败，长按这里查看日志"); }
+                            @Override public void run() { status.setText("启动失败"); }
                         });
                         return;
                     }
@@ -976,7 +929,7 @@ public class MainActivity extends Activity {
                     });
                     if (System.currentTimeMillis() > deadline) {
                         h.post(new Runnable() {
-                            @Override public void run() { status.setText("启动超时，长按这里查看日志"); }
+                            @Override public void run() { status.setText("启动超时"); }
                         });
                         return;
                     }
@@ -1000,9 +953,7 @@ public class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
-        if (logView.getVisibility() == View.VISIBLE) {
-            logView.setVisibility(View.GONE);
-        } else if (gamePanel != null && gamePanel.getVisibility() == View.VISIBLE) {
+        if (gamePanel != null && gamePanel.getVisibility() == View.VISIBLE) {
             gamePanel.setVisibility(View.GONE);
         } else if (currentTab == 1 && !currentGameId.isEmpty()) {
             switchGame(""); // 游戏中：先回大厅
