@@ -8,7 +8,10 @@ import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.content.res.ColorStateList;
 import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
@@ -35,7 +38,9 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
@@ -45,6 +50,7 @@ public class MainActivity extends Activity {
     private WebView godotWeb;
     private LinearLayout tabBar;
     private TextView[] tabItems;
+    private View splash;
     private TextView godotHint;
     private TextView status;
     private ScrollView logView;
@@ -78,6 +84,7 @@ public class MainActivity extends Activity {
         @Override public boolean onLongClick(View v) {
             logText.setText("（点按日志重新加载页面）\n\n" + Boot.readLog(60000));
             logView.setVisibility(logView.getVisibility() == View.GONE ? View.VISIBLE : View.GONE);
+            if (logView.getVisibility() == View.VISIBLE) logView.bringToFront();
             return true;
         }
     };
@@ -122,12 +129,7 @@ public class MainActivity extends Activity {
             }
         });
 
-        status = new TextView(this);
-        status.setTextColor(0xFFCCCCCC);
-        status.setText("正在启动 WorkBuddy…\n首次启动需要解压约 500MB，请稍候");
-        status.setTextSize(16);
-        status.setPadding(48, 120, 48, 48);
-        root.addView(status, new FrameLayout.LayoutParams(-1, -2));
+        splash = createSplash(); // 内部创建 status（启动进度文字）
 
         logView = new ScrollView(this);
         logText = new TextView(this);
@@ -172,6 +174,10 @@ public class MainActivity extends Activity {
         root.addView(tabBar, new FrameLayout.LayoutParams(-1, tabH, Gravity.TOP));
         updateTabColors();
 
+        // 启动页盖在最上层，服务就绪后隐藏
+        root.addView(splash, new FrameLayout.LayoutParams(-1, -1));
+        splash.setOnLongClickListener(showLog);
+
         setContentView(root);
         // getInsetsController() 依赖已安装的 DecorView，必须等 setContentView 之后再隐藏系统栏
         hideSystemBars();
@@ -183,6 +189,93 @@ public class MainActivity extends Activity {
         if (Build.VERSION.SDK_INT >= 26) startForegroundService(svc); else startService(svc);
 
         waitForServer();
+    }
+
+    /** 启动页：渐变背景 + 图标 + 名称 + 版本徽标 + 进度，替代原来的控制台风格纯文本。 */
+    private View createSplash() {
+        float d = getResources().getDisplayMetrics().density;
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[] { 0xFF172B4D, 0xFF0E1728, 0xFF080B14 }));
+
+        LinearLayout inner = new LinearLayout(this);
+        inner.setOrientation(LinearLayout.VERTICAL);
+        inner.setGravity(Gravity.CENTER);
+        box.addView(inner, new LinearLayout.LayoutParams(-1, 0, 1));
+
+        ImageView icon = new ImageView(this);
+        try { icon.setImageDrawable(getApplicationInfo().loadIcon(getPackageManager())); }
+        catch (Throwable ignored) {}
+        int iconSize = (int) (84 * d);
+        LinearLayout.LayoutParams ip = new LinearLayout.LayoutParams(iconSize, iconSize);
+        ip.bottomMargin = (int) (26 * d);
+        inner.addView(icon, ip);
+
+        TextView title = new TextView(this);
+        title.setText("WorkBuddy");
+        title.setTextColor(Color.WHITE);
+        title.setTextSize(28);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        inner.addView(title, new LinearLayout.LayoutParams(-2, -2));
+
+        TextView sub = new TextView(this);
+        sub.setText("WorkBuddy + Godot · AI 游戏引擎");
+        sub.setTextColor(0xFF8FA5C0);
+        sub.setTextSize(13);
+        LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-2, -2);
+        sp.topMargin = (int) (8 * d);
+        inner.addView(sub, sp);
+
+        TextView ver = new TextView(this);
+        ver.setText(versionLabel());
+        ver.setTextColor(0xFFA9CCFF);
+        ver.setTextSize(12);
+        GradientDrawable pill = new GradientDrawable();
+        pill.setColor(0x224C8DFF);
+        pill.setCornerRadius(18 * d);
+        ver.setBackground(pill);
+        ver.setPadding((int) (18 * d), (int) (6 * d), (int) (18 * d), (int) (6 * d));
+        LinearLayout.LayoutParams vp = new LinearLayout.LayoutParams(-2, -2);
+        vp.topMargin = (int) (20 * d);
+        inner.addView(ver, vp);
+
+        ProgressBar progress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        progress.setIndeterminate(true);
+        progress.setIndeterminateTintList(ColorStateList.valueOf(0xFF4C8DFF));
+        LinearLayout.LayoutParams pp = new LinearLayout.LayoutParams((int) (220 * d), (int) (3 * d));
+        pp.topMargin = (int) (36 * d);
+        inner.addView(progress, pp);
+
+        status = new TextView(this);
+        status.setTextColor(0xFFA9BBD4);
+        status.setTextSize(13);
+        status.setGravity(Gravity.CENTER_HORIZONTAL);
+        status.setText("正在启动本地服务…\n首次启动需解压约 500MB");
+        LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(-2, -2);
+        tp.topMargin = (int) (24 * d);
+        inner.addView(status, tp);
+        return box;
+    }
+
+    private String versionLabel() {
+        try {
+            return "v" + getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+        } catch (Throwable t) {
+            return "v?";
+        }
+    }
+
+    private void hideSplash() {
+        if (splash != null) splash.setVisibility(View.GONE);
+    }
+
+    private String friendlyState(String s) {
+        if ("idle".equals(s)) return "准备中";
+        if ("starting".equals(s)) return "启动本地服务";
+        if ("running".equals(s)) return "服务就绪";
+        if ("failed".equals(s)) return "启动失败";
+        return s;
     }
 
     /** 顶部页签条：正好落在挖孔/状态栏那条安全区，中间留空给刘海。 */
@@ -483,7 +576,7 @@ public class MainActivity extends Activity {
             web.setVisibility(currentTab == 0 ? View.VISIBLE : View.GONE);
             logView.setVisibility(View.GONE);
             status.setText("页面被系统回收，正在重新加载…\n长按任意处查看日志");
-            status.setVisibility(View.VISIBLE);
+            splash.setVisibility(View.VISIBLE);
             waitForServer();
         } finally {
             recreating = false;
@@ -568,7 +661,7 @@ public class MainActivity extends Activity {
                                 web.loadUrl(Boot.webUiUrl());
                                 web.setVisibility(currentTab == 0 ? View.VISIBLE : View.GONE);
                                 h.postDelayed(new Runnable() {
-                                    @Override public void run() { status.setVisibility(View.GONE); }
+                                    @Override public void run() { hideSplash(); }
                                 }, 2000);
                             }
                         });
@@ -581,8 +674,8 @@ public class MainActivity extends Activity {
                         return;
                     }
                     long left = (deadline - System.currentTimeMillis()) / 1000;
-                    final String msg = "正在启动 WorkBuddy…\n状态：" + Boot.state()
-                            + "，剩余 " + Math.max(left, 0) + "s\n首次启动需解压约 500MB";
+                    final String msg = friendlyState(Boot.state()) + "…\n剩余约 "
+                            + Math.max(left, 0) + "s · 首次启动需解压约 500MB";
                     h.post(new Runnable() {
                         @Override public void run() { if (!loaded) status.setText(msg); }
                     });

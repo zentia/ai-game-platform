@@ -24,11 +24,19 @@ if [ -d app/res ]; then
   "$BT/aapt2" compile --dir app/res -o build/res.zip
 fi
 
+echo "== manifest"
+# 清单里写死了 versionCode/versionName，aapt2 的 --version-* 不会覆盖已有属性；
+# 生成一份带真实版本号的临时清单，App 才能从 PackageManager 读到 versionName。
+mkdir -p build
+sed -e "s/android:versionCode=\"[^\"]*\"/android:versionCode=\"$VCODE\"/" \
+    -e "s/android:versionName=\"[^\"]*\"/android:versionName=\"$VNAME\"/" \
+    app/AndroidManifest.xml > build/AndroidManifest.xml
+
 echo "== aapt2 link"
 rm -f build/app-unsigned.apk build/app-aligned.apk build/workbuddy.apk
 RESARG=""; [ -f build/res.zip ] && RESARG="-R build/res.zip"
 "$BT/aapt2" link -o build/app-unsigned.apk -I "$JAR" \
-  --manifest app/AndroidManifest.xml -A app/assets -0 gz --auto-add-overlay ${RESARG:-} \
+  --manifest build/AndroidManifest.xml -A app/assets -0 gz --auto-add-overlay ${RESARG:-} \
   --min-sdk-version 26 --target-sdk-version 28 \
   --version-code "$VCODE" --version-name "$VNAME"
 
