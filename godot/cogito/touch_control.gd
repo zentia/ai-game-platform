@@ -1,7 +1,8 @@
 extends Node
 
 # 手机 WebView 触屏适配层：COGITO 原模板是键鼠/手柄第一人称，这里补最小操作。
-# 左半屏按住拖动 = 虚拟摇杆移动；右半屏拖动 = 转视角；点按按坐标命中 Button 发 pressed。
+# 左半屏按住拖动 = 虚拟摇杆移动；右半屏拖动 = 转视角；点按由引擎的
+# emulate_mouse_from_touch 交给 UI（不要再手工命中 Button，会重复触发）。
 
 const JOY_RADIUS := 80.0
 const LOOK_SCALE := 1.0
@@ -12,59 +13,10 @@ var _move_origin := Vector2.ZERO
 var _last_look := Vector2.ZERO
 
 
-func _canvas_size() -> Vector2:
-	# Web 导出下 DisplayServer.window_get_size() 可能只报视口尺寸；
-	# 用浏览器真实画布物理像素算 letterbox，不依赖引擎口径。
-	if not OS.has_feature("web"):
-		return Vector2.ZERO
-	var w := JavaScriptBridge.eval("window.innerWidth * (window.devicePixelRatio || 1)", true)
-	var h := JavaScriptBridge.eval("window.innerHeight * (window.devicePixelRatio || 1)", true)
-	if (w is float or w is int) and (h is float or h is int):
-		return Vector2(float(w), float(h))
-	return Vector2.ZERO
-
-
-func _tap_button(pos: Vector2) -> String:
-	var viewport := get_viewport()
-	var vp_size: Vector2 = viewport.get_visible_rect().size
-	var win_size := Vector2(DisplayServer.window_get_size())
-	var canvas := _canvas_size()
-	var k: Vector2 = win_size / vp_size if vp_size.x > 0.0 and vp_size.y > 0.0 else Vector2.ONE
-	# adaptive canvas 铺满 WebView，stretch/aspect=keep 让视口 1:1 贴在画布底部，
-	# 上方是 letterbox 黑边（实测 2712-720=1992）。两种尺寸口径都试，外加居中/等比缩放。
-	var coords := [pos]
-	for d in [canvas - vp_size, win_size - vp_size]:
-		if d.x > -vp_size.x and d.y > -vp_size.y:
-			coords.append(pos - Vector2(0, d.y))
-			coords.append(pos - d * 0.5)
-			coords.append(pos - d)
-			coords.append(pos - Vector2(d.x * 0.5, d.y))
-	coords.append(pos / k)
-	coords.append(pos * k)
-	var stack: Array = [viewport]
-	while not stack.is_empty():
-		var n: Node = stack.pop_back()
-		for child in n.get_children():
-			stack.append(child)
-			if not (child is Button) or not child.is_visible_in_tree() \
-					or child.mouse_filter == Control.MOUSE_FILTER_IGNORE:
-				continue
-			var btn := child as Button
-			var screen_rect: Rect2 = btn.get_screen_transform() * Rect2(Vector2.ZERO, btn.size)
-			for c in coords:
-				if btn.get_global_rect().has_point(c) or screen_rect.has_point(c):
-					btn.grab_focus()
-					btn.emit_signal("pressed")
-					return btn.name
-	return "none"
-
-
 func _unhandled_input(event: InputEvent) -> void:
 	var vp: Vector2 = get_viewport().get_visible_rect().size
 	if event is InputEventScreenTouch:
 		var t := event as InputEventScreenTouch
-		if not t.pressed:
-			_tap_button(t.position)
 		if t.pressed:
 			if t.position.x < vp.x * 0.5 and _move_index < 0:
 				_move_index = t.index
@@ -110,4 +62,3 @@ func _release_move() -> void:
 		Input.action_release(a)
 
 
-# keep portrait WebView letterbox offset handling
