@@ -42,6 +42,8 @@ node scripts/godot-watch.mjs        # 监听 godot/universe，启动时先构建
 
 > 导出必须先落到干净暂存目录再同步：Godot 不会覆盖 `/sdcard` 上已存在的 `index.pck`。
 
+移植进来的其它 Godot 工程（如 `godot/pong`）也能走同一条闭环：设备侧 `GODOT_PROJECT=godot/pong node scripts/godot-watch.mjs`，云端则 `workflow_dispatch` 时把 `project` 输入填成 `godot/pong`；前提是工程自带 `Web` 导出预设且为 4.3 / GL Compatibility。
+
 ## 云端导出（可选）
 
 1. `node scripts/ai_loop.mjs` 校验工程文本；`node scripts/ai_loop.mjs --trigger` 触发 `build_godot_web.yml`

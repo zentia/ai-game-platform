@@ -4,6 +4,11 @@ name: Godot Web Export (Universe)
 # 设备侧触发：node scripts/ai_loop.mjs --trigger-only --workflow build_godot_web.yml
 on:
   workflow_dispatch:
+    inputs:
+      project:
+        description: 要导出的 Godot 工程目录（相对仓库根，需自带 Web export preset）
+        required: false
+        default: godot/universe
 
 permissions:
   contents: read
@@ -31,7 +36,7 @@ jobs:
         run: |
           mkdir -p artifact
           /tmp/godot-bin/Godot_v4.3-stable_linux.x86_64 \
-            --headless --path godot/universe \
+            --headless --path "${{ inputs.project }}" \
             --export-release "Web" "$PWD/artifact/index.html"
           ls -lh artifact/
 

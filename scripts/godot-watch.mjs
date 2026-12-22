@@ -13,7 +13,8 @@ import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const PROJECT = path.join(REPO_ROOT, 'godot', 'universe');
+// GODOT_PROJECT 可指向其它 Godot 工程（如 godot/pong），相对路径按仓库根解析。
+const PROJECT = path.resolve(REPO_ROOT, process.env.GODOT_PROJECT || 'godot/universe');
 const GODOT = process.env.GODOT_BIN || '/root/workspace/.godot-bin/Godot_v4.3-stable_linux.arm64';
 const STAGE = path.join(REPO_ROOT, '..', 'godot-web-check');
 const DEPLOY = '/sdcard/Download/DSH-Go/godot-web';
