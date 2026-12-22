@@ -30,15 +30,16 @@ func _unhandled_input(event: InputEvent) -> void:
 	var vp: Vector2 = get_viewport().get_visible_rect().size
 	if event is InputEventScreenTouch:
 		var t := event as InputEventScreenTouch
-		_dbg.text = "TOUCH %s %s" % ["DOWN" if t.pressed else "UP", t.position]
-		# 引擎的 emulate_mouse_from_touch 在 Web 导出下没有把点按交给 UI，
-		# 沿用在用的 Input.parse_input_event 路子显式注入鼠标按钮事件。
+		_dbg.text = "PUSH %s %s" % ["DOWN" if t.pressed else "UP", t.position]
+		# Input.parse_input_event 只能被 _input 读到（转视角有效），但 UI 按钮
+		# 走 Viewport 的 _gui_input；这里直接把事件推进 viewport 并补齐 mask。
 		var mb := InputEventMouseButton.new()
 		mb.button_index = MOUSE_BUTTON_LEFT
 		mb.pressed = t.pressed
+		mb.button_mask = MOUSE_BUTTON_MASK_LEFT if t.pressed else 0
 		mb.position = t.position
 		mb.global_position = t.position
-		Input.parse_input_event(mb)
+		get_viewport().push_input(mb, true)
 		if t.pressed:
 			if t.position.x < vp.x * 0.5 and _move_index < 0:
 				_move_index = t.index
