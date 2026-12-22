@@ -1,6 +1,6 @@
 {
   "name": "workbuddy-godot",
-  "version": "2.6.13",
+  "version": "2.6.14",
   "private": true,
   "description": "WorkBuddy Code CLI packed into an Android APK (proot + Ubuntu rootfs + Node.js + codebuddy --serve)",
   "scripts": {
