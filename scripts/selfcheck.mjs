@@ -39,6 +39,10 @@ async function probe() {
         result.errors.push('平台服务不可用（先跑 node scripts/ensure-universe.mjs）');
         result.status = 'failed';
     }
+    try {
+        const r = await fetch('http://127.0.0.1:18082/__sync', { signal: AbortSignal.timeout(2500) });
+        out.sync = await r.json();
+    } catch { /* 服务是旧版，没有同步端点 */ }
     return out;
 }
 

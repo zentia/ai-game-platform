@@ -12,17 +12,69 @@
  *    DIR/<id>/meta.json     可选：{"name":"...","desc":"..."}
  *
  *  路由：/ 大厅、/__games 游戏清单、/__workbuddy 由 App 拦截回 WorkBuddy 页、
- *        /<id>/... 游戏文件（.js/.wasm 等别名到 _engine/）。
+ *        /__sync 自动同步状态（?go=1 立即同步 main）、/<id>/... 游戏文件（别名到 _engine/）。
+ *  服务常驻时每 5 分钟 git fetch + ff-only merge 一次（GODOT_SYNC_MS 可调、GODOT_SYNC=0 关闭），
+ *  watch 感知文件变化自动重导、页面自动刷新，所以设备上不需要敲任何命令。
  */
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
+import { execFile } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 
 const args = process.argv.slice(2);
 const get = (n, d) => { const i = args.indexOf(n); return i >= 0 ? args[i + 1] : d; };
 const DIR = path.resolve(get('--dir', '/sdcard/Download/DSH-Go/godot-web'));
 const PORT = parseInt(get('--port', '18082'), 10);
 const HOST = '127.0.0.1';
+const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const SYNC_ENABLED = process.env.GODOT_SYNC !== '0';
+const SYNC_MS = parseInt(process.env.GODOT_SYNC_MS || '300000', 10); // 默认 5 分钟
+let syncState = { status: 'idle', head: '', remote: '', reason: '', last: '', busy: false };
+
+function git(...a) {
+    return new Promise((resolve) => {
+        execFile('git', ['-C', REPO_ROOT, ...a], { timeout: 30000 }, (err, stdout, stderr) =>
+            resolve({ ok: !err, out: String(stdout).trim(), err: String(stderr).trim().slice(-300) }));
+    });
+}
+
+/** 服务常驻，顺带把 main 的最新提交自动快进到设备上；watch 会感知文件变化并重导。 */
+async function doSync() {
+    if (!SYNC_ENABLED || syncState.busy) return syncState;
+    syncState = { ...syncState, busy: true };
+    let s = { status: 'idle', head: '', remote: '', reason: '', last: new Date().toISOString(), busy: false };
+    try {
+        const f = await git('fetch', '--quiet', 'origin', 'main');
+        if (!f.ok) throw new Error('git fetch 失败: ' + (f.err || f.out));
+        s.head = (await git('rev-parse', '--short', 'HEAD')).out;
+        s.remote = (await git('rev-parse', '--short', 'origin/main')).out;
+        // 只看已跟踪文件的改动；.godot/ 等未跟踪产物不应挡住自动同步。
+        const dirty = (await git('status', '--porcelain', '--untracked-files=no')).out;
+        if (s.head !== s.remote) {
+            if (dirty) {
+                s.status = 'skipped';
+                s.reason = '有已跟踪文件的本地修改，先提交或还原';
+            } else if (!(await git('merge-base', '--is-ancestor', 'HEAD', 'origin/main')).ok) {
+                s.status = 'skipped';
+                s.reason = '本地有独立提交，需人工 rebase';
+            } else {
+                const m = await git('merge', '--ff-only', 'origin/main');
+                s.status = m.ok ? 'updated' : 'failed';
+                s.reason = m.ok ? '' : (m.err || m.out);
+                if (m.ok) console.log('auto-sync main:', s.head, '->', s.remote);
+            }
+        } else {
+            s.status = 'up-to-date';
+        }
+    } catch (e) {
+        s.status = 'failed';
+        s.reason = String(e).slice(0, 300);
+    }
+    syncState = s;
+    return s;
+}
+
 const ENGINE_FILES = new Set([
     'index.js', 'index.wasm', 'index.audio.worklet.js',
     'index.png', 'index.icon.png', 'index.apple-touch-icon.png',
@@ -103,7 +155,7 @@ function sendFile(res, file) {
     });
 }
 
-http.createServer((req, res) => {
+http.createServer(async (req, res) => {
     res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
     res.setHeader('Cross-Origin-Embedder-Policy', 'require-corp');
     res.setHeader('Cache-Control', 'no-store');
@@ -131,6 +183,16 @@ http.createServer((req, res) => {
         res.end(String(Date.now()));
         return;
     }
+    if (urlPath === '/__sync') {
+        // GET 只查状态；带 ?go=1 立即同步一次（App「同步最新」按钮 / CLI 用）。
+        let s = syncState;
+        try {
+            if (new URL(req.url, 'http://localhost').searchParams.has('go')) s = await doSync();
+        } catch (e) { s = { ...syncState, status: 'failed', reason: String(e) }; }
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ ...s, intervalMs: SYNC_MS, enabled: SYNC_ENABLED }));
+        return;
+    }
 
     // /<id>/ 这类目录 URL 要落到该游戏的 index.html。
     if (urlPath.endsWith('/')) urlPath += 'index.html';
@@ -146,4 +208,9 @@ http.createServer((req, res) => {
     sendFile(res, target);
 }).listen(PORT, HOST, () => {
     console.log(`AI 小游戏平台: http://${HOST}:${PORT}/ <- ${DIR} (${games().length} games)`);
+    if (SYNC_ENABLED) {
+        setTimeout(doSync, 3000);
+        setInterval(doSync, SYNC_MS);
+        console.log(`自动同步 main: 每 ${SYNC_MS}ms 一次，也可 GET /__sync?go=1 立即触发`);
+    }
 });
