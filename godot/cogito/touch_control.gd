@@ -10,19 +10,6 @@ var _move_index := -1
 var _look_index := -1
 var _move_origin := Vector2.ZERO
 var _last_look := Vector2.ZERO
-var _dbg: Label
-
-
-func _ready() -> void:
-	var cl := CanvasLayer.new()
-	cl.layer = 100
-	_dbg = Label.new()
-	_dbg.text = "TOUCH READY"
-	_dbg.position = Vector2(16, 16)
-	_dbg.add_theme_font_size_override("font_size", 16)
-	_dbg.modulate = Color(0.4, 1.0, 0.6)
-	cl.add_child(_dbg)
-	add_child(cl)
 
 
 func _canvas_size() -> Vector2:
@@ -54,7 +41,6 @@ func _tap_button(pos: Vector2) -> String:
 			coords.append(pos - Vector2(d.x * 0.5, d.y))
 	coords.append(pos / k)
 	coords.append(pos * k)
-	var probe := ""
 	var stack: Array = [viewport]
 	while not stack.is_empty():
 		var n: Node = stack.pop_back()
@@ -65,14 +51,12 @@ func _tap_button(pos: Vector2) -> String:
 				continue
 			var btn := child as Button
 			var screen_rect: Rect2 = btn.get_screen_transform() * Rect2(Vector2.ZERO, btn.size)
-			if probe.is_empty():
-				probe = "%s%s" % [btn.name, btn.get_global_rect()]
 			for c in coords:
 				if btn.get_global_rect().has_point(c) or screen_rect.has_point(c):
 					btn.grab_focus()
 					btn.emit_signal("pressed")
 					return btn.name
-	return "none | " + probe
+	return "none"
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -80,9 +64,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch:
 		var t := event as InputEventScreenTouch
 		if not t.pressed:
-			var hit := _tap_button(t.position)
-			_dbg.text = "UP %s vp=%s win=%s canvas=%s hit=%s" % [
-				t.position, vp, Vector2(DisplayServer.window_get_size()), _canvas_size(), hit]
+			_tap_button(t.position)
 		if t.pressed:
 			if t.position.x < vp.x * 0.5 and _move_index < 0:
 				_move_index = t.index
@@ -127,4 +109,3 @@ func _release_move() -> void:
 	for a in ["forward", "back", "left", "right"]:
 		Input.action_release(a)
 
-# sync probe
