@@ -16,6 +16,12 @@ BASE=/root/workspace/godot-android/runtime.apk
 
 [ -f "$BASE" ] && [ -f "$R/classes.dex" ] || bash scripts/prepare-godot-android.sh
 
+# Boot 启动时会从 assets 释放这些文件；缺任何一个都会导致「启动失败」。
+for f in proot loader loader32 libtalloc.so.2 libandroid-shmem.so \
+         ca-certificates.crt cli-version.txt rootfs.tar.gz node.tar.gz cli.tar.gz; do
+  [ -s "app/assets/$f" ] || { echo "缺少启动资产 app/assets/$f（先跑 bash scripts/fetch-assets.sh 8）"; exit 1; }
+done
+
 rm -rf build/classes build/dex build/apk
 mkdir -p build/classes build/dex build/apk
 
