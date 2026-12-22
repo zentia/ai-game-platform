@@ -155,7 +155,10 @@ public class MainActivity extends Activity {
                 if (godotWeb == null) return;
                 godotLoaded = true;
                 godotHint.setVisibility(View.GONE);
-                godotWeb.loadUrl(godotUrl());
+                // 旋转方向切换是异步的，等 WebView 稳定后再加载
+                h.postDelayed(new Runnable() {
+                    @Override public void run() { godotWeb.loadUrl(godotUrl()); }
+                }, 400);
             }
         });
         root.addView(godotHint, new FrameLayout.LayoutParams(-1, -2));
@@ -638,7 +641,16 @@ public class MainActivity extends Activity {
             @Override public void onReceivedError(WebView v, WebResourceRequest req, WebResourceError err) {
                 if (req.isForMainFrame() && v == godotWeb && currentTab == 1) {
                     godotLoaded = false;
-                    godotHint.setVisibility(View.VISIBLE);
+                    final String detail = err.getErrorCode() + " " + err.getDescription()
+                            + "\n" + req.getUrl();
+                    Boot.log("godot webview error: " + detail);
+                    h.post(new Runnable() {
+                        @Override public void run() {
+                            godotHint.setText("小游戏页面加载失败：" + detail
+                                    + "\n点此重试");
+                            godotHint.setVisibility(View.VISIBLE);
+                        }
+                    });
                 }
             }
         });
