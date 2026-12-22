@@ -26,20 +26,41 @@ func _ready() -> void:
 	add_child(cl)
 
 
+func _tap_button(pos: Vector2) -> String:
+	# Web 导出下 viewport 的输入分发不接收注入的鼠标事件，改为按坐标命中
+	# Button 并直接发 pressed 信号；同时尝试 stretch 变换的几种坐标口径。
+	var viewport := get_viewport()
+	var vp_size: Vector2 = viewport.get_visible_rect().size
+	var win_size := Vector2(DisplayServer.window_get_size())
+	var coords := [pos]
+	if vp_size.x > 0.0 and vp_size.y > 0.0:
+		var k: Vector2 = win_size / vp_size
+		if k.x > 0.0 and k.y > 0.0:
+			coords.append(pos / k)
+			coords.append(pos * k)
+	for c in coords:
+		var stack: Array = [viewport]
+		while not stack.is_empty():
+			var n: Node = stack.pop_back()
+			for child in n.get_children():
+				stack.append(child)
+				if child is Button and child.is_visible_in_tree() \
+						and child.mouse_filter != Control.MOUSE_FILTER_IGNORE \
+						and child.get_global_rect().has_point(c):
+					child.grab_focus()
+					child.emit_signal("pressed")
+					return child.name
+	return "none"
+
+
 func _unhandled_input(event: InputEvent) -> void:
 	var vp: Vector2 = get_viewport().get_visible_rect().size
 	if event is InputEventScreenTouch:
 		var t := event as InputEventScreenTouch
-		_dbg.text = "PUSH %s %s" % ["DOWN" if t.pressed else "UP", t.position]
-		# Input.parse_input_event 只能被 _input 读到（转视角有效），但 UI 按钮
-		# 走 Viewport 的 _gui_input；这里直接把事件推进 viewport 并补齐 mask。
-		var mb := InputEventMouseButton.new()
-		mb.button_index = MOUSE_BUTTON_LEFT
-		mb.pressed = t.pressed
-		mb.button_mask = MOUSE_BUTTON_MASK_LEFT if t.pressed else 0
-		mb.position = t.position
-		mb.global_position = t.position
-		get_viewport().push_input(mb, true)
+		var hit := "none"
+		if not t.pressed: hit = _tap_button(t.position)
+		_dbg.text = "%s %s vp=%s hit=%s" % [
+			"DOWN" if t.pressed else "UP", t.position, vp, hit]
 		if t.pressed:
 			if t.position.x < vp.x * 0.5 and _move_index < 0:
 				_move_index = t.index
