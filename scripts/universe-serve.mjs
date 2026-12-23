@@ -96,6 +96,9 @@ const MIME = {
     '.css': 'text/css',
     '.svg': 'image/svg+xml',
     '.ico': 'image/x-icon',
+    '.ogg': 'audio/ogg',
+    '.woff2': 'font/woff2',
+    '.glb': 'model/gltf-binary',
 };
 
 function esc(s) {

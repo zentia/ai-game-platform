@@ -50,6 +50,15 @@ CLI 在 proot 里以 `/root/workspace` 为工作目录（宿主 `persist/workspa
 - **触摸控制**：手机无键盘，底部按钮派发合成 `KeyboardEvent` 到 `90_main.js` 的 keydown 处理（-5s / 暂停 / +5s / 静音 / 重播 / 配乐）；canvas id 改为 `canvas` 复用现有诊断片段，`window.onerror` 上报 `/__diag`，便于在 `.diag.log` 里排查 WebGL 失败
 - 上游桌面基准为 1080p / Apple M4 约 20–30 ms 一帧，手机 WebView 上靠 `90_main.js` 的自适应分辨率降档，实际帧率与 WebGL2 渲染仍需在 App 里确认
 
+### Unsung Vale（Vite 产物 + 触摸手柄）
+
+`three/unsung-vale/` 是 [Leonxlnx/unsung-vale](https://github.com/Leonxlnx/unsung-vale) 的适配版：three.js 程序化生成的第三人称 RPG（2 km 可探索核心区）。代码 MIT（`LICENSE`），`public/audio` 是 CC BY 4.0 / CC0 第三方音频，署名与逐文件改动见 `CREDITS.md`，字体为 OFL 1.1（`FONTS-LICENSE.txt`）。
+
+- **不在设备侧跑 npm/vite**：`bundle/` 里提交已构建的 Vite 产物（`--base=./`，约 1.5 MB JS/CSS/字体）。37 MB 的 `public/` 素材（高度图、`hero.glb`、音频）靠 `node scripts/stage-unsung-vale.mjs` 一次性浅克隆到 gitignored 的 `dl/unsung-vale/public/`，再由 `build.mjs` 按文件大小增量复制到部署目录；`--update` 可更新上游。沿用「仓库不含二进制」的隔离
+- **路径与 MIME**：上游写死 `/world/…`、`/audio/…`、`/models/hero.glb`，已在 bundle 里改成相对路径以适配 `/unsung-vale/` 子路径；`universe-serve.mjs` 的 MIME 表补了 `.ogg` / `.woff2` / `.glb`。canvas id 改为 `canvas` 复用诊断片段，`window.onerror` 上报 `/__diag`
+- **触摸手柄**：上游 `src/game/input.js` 只在 pointer lock 下读鼠标，手机 WebView 没有键盘/指针锁。`touch.js` 利用其 `Input.puppet` 脚本输入口（左半屏摇杆 + 右半屏视角拖动 + 12 个动作按钮），只在 `game.state === 'playing'` 时接管，标题/菜单/过场仍交给上游 UI；`look` 用 getter 让每帧只消费一次累计拖动量
+- **移动端降档**：首次进入写 `localStorage` 的 low 预设（关阴影/体积云/反射，governor 目标 30fps），用户仍可在游戏设置里调高；`meta.json` 声明 `orientation: landscape`。上游开发机是 Radeon 780M 集显，手机上的实际帧率需在 App 里确认
+
 ## 准备
 
 - Node 22：proot 自带，无需安装
