@@ -222,6 +222,10 @@ http.createServer(async (req, res) => {
         catch {}
         try { s.guardLog = fs.readFileSync('/root/workspace/.universe-guard.log', 'utf8').trim().split('\n').slice(-8); }
         catch {}
+        try {
+            s.watchLog = fs.readFileSync('/root/workspace/.universe-watch.log', 'utf8')
+                .trim().split('\n').slice(-14);
+        } catch {}
         try { s.watchEngine = fs.readFileSync('/root/workspace/.godot-watch-engine', 'utf8').trim(); }
         catch {}
         res.end(JSON.stringify({ ...s, viewport, intervalMs: SYNC_MS, enabled: SYNC_ENABLED }));
