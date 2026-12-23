@@ -35,6 +35,9 @@ func _setup_viewport() -> void:
 	root.content_scale_size = sz
 	root.size = sz
 	get_viewport().size = sz
+	# 2D/CanvasItem 铺满还不够：Web 的 WebGL 视口由 DisplayServer 的
+	# desired_size 决定，必须同步写入，3D 场景才会一起铺满。
+	DisplayServer.window_set_size(sz)
 	# 屏幕旋转（竖屏 <-> 横屏）时 canvas 尺寸会变，重新对齐一次。
 	get_viewport().size_changed.connect(_setup_viewport, CONNECT_DEFERRED)
 
