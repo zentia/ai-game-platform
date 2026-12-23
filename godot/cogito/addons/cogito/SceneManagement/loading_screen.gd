@@ -14,6 +14,8 @@ var load_mode
 
 func _ready():
 	if OS.has_feature("web"):
+		JavaScriptBridge.eval("fetch('/__diag?d=LOADSCREEN_BUS_SFX=" + str(AudioServer.get_bus_index("SFX")) + "_MUSIC=" + str(AudioServer.get_bus_index("Music")) + "_COUNT=" + str(AudioServer.bus_count) + "')")
+	if OS.has_feature("web"):
 		# Web 单线程导出没有真正的后台加载线程：load_threaded_request 可能一直停在
 		# IN_PROGRESS 或变成 FAILED，而原来的 _process 只处理 LOADED，于是永久 LOADING。
 		# 直接同步加载并在失败时退出加载画面。
