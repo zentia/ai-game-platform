@@ -241,6 +241,10 @@ http.createServer(async (req, res) => {
             s.watchLog = fs.readFileSync('/root/workspace/.universe-watch.log', 'utf8')
                 .trim().split('\n').slice(-14);
         } catch {}
+        try {
+            const tpl = '/root/.local/share/godot/export_templates/4.7.2.stable';
+            s.templates = fs.readdirSync(tpl).map((f) => f + ':' + fs.statSync(path.join(tpl, f)).size);
+        } catch {}
         try { s.watchEngine = fs.readFileSync('/root/workspace/.godot-watch-engine', 'utf8').trim(); }
         catch {}
         res.end(JSON.stringify({ ...s, viewport, intervalMs: SYNC_MS, enabled: SYNC_ENABLED }));
