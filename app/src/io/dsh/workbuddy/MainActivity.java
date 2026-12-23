@@ -113,6 +113,26 @@ public class MainActivity extends Activity {
             + "strip();new MutationObserver(schedule).observe(document.documentElement,"
             + "{childList:true,subtree:true});})()";
 
+    /** 悬浮窗里 CLI 页面被压窄后，固定 100vh/overflow:hidden 的容器会把登录方式裁掉、
+     *  页面又不会滚动（IOA/企业域名登录点不到）。只把「内容超出且禁止滚动」的容器放开。 */
+    private static final String FLOAT_SCROLL_ON =
+            "(function(){if(document.getElementById('__wbFloatScroll'))return;"
+            + "var s=document.createElement('style');s.id='__wbFloatScroll';"
+            + "s.textContent='html,body{height:auto!important;min-height:100%!important;"
+            + "overflow-x:hidden!important;overflow-y:auto!important;"
+            + "-webkit-overflow-scrolling:touch!important}';"
+            + "document.head.appendChild(s);"
+            + "function fix(){var a=document.querySelectorAll('*');"
+            + "for(var i=0;i<a.length;i++){var e=a[i],c=getComputedStyle(e);"
+            + "if((c.overflowY==='hidden'||c.overflowY==='clip')&&e.scrollHeight>e.clientHeight+8){"
+            + "e.style.setProperty('overflow-y','auto','important');"
+            + "e.style.setProperty('height','auto','important');"
+            + "e.style.setProperty('min-height',e.clientHeight+'px','important');}}}"
+            + "fix();setTimeout(fix,300);setTimeout(fix,1200);})()";
+    private static final String FLOAT_SCROLL_OFF =
+            "(function(){var e=document.getElementById('__wbFloatScroll');if(e)e.remove();})()";
+    private boolean wbFloatScrollInjected = false;
+
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -463,6 +483,10 @@ public class MainActivity extends Activity {
                 : (currentTab == 0 || floating ? View.VISIBLE : View.GONE));
         wbFloat.setVisibility(currentTab == 0 || floating ? View.VISIBLE : View.GONE);
         wbFloat.requestLayout();
+        if (floating != wbFloatScrollInjected) {
+            wbFloatScrollInjected = floating;
+            web.evaluateJavascript(floating ? FLOAT_SCROLL_ON : FLOAT_SCROLL_OFF, null);
+        }
         if (floating) {
             wbFloat.bringToFront();
             if (gamePanel != null) gamePanel.bringToFront();
@@ -844,6 +868,12 @@ public class MainActivity extends Activity {
             @Override public void onPageFinished(WebView v, String url) {
                 if (url != null && url.startsWith("http://127.0.0.1:" + Boot.PORT + "/")) {
                     v.evaluateJavascript(HIDE_KEY_BUTTONS, null);
+                    // 页面在浮窗打开期间重载时，重新放开被裁的滚动容器。
+                    wbFloatScrollInjected = false;
+                    if (v == web && wbFloatVisible && currentTab == 1) {
+                        wbFloatScrollInjected = true;
+                        v.evaluateJavascript(FLOAT_SCROLL_ON, null);
+                    }
                 }
                 if (v == godotWeb && url != null && url.startsWith(GODOT_URL)) {
                     String rest = url.substring(GODOT_URL.length());
