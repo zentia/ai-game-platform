@@ -81,8 +81,10 @@ async function main() {
             fs.mkdirSync(TPL, { recursive: true });
             const files = fs.readdirSync(STAGE).filter((f) => f === 'version.txt' || f.startsWith('web'));
             for (const f of files) await stageTo(path.join(STAGE, f), path.join(TPL, f));
-            if (!fs.existsSync(verFile) || fs.readFileSync(verFile, 'utf8').trim() !== TPL_DIR) {
-                throw new Error('template version.txt mismatch');
+            const got = fs.existsSync(verFile) ? fs.readFileSync(verFile, 'utf8').trim() : '(missing)';
+            if (got !== TPL_DIR) {
+                throw new Error('template version.txt mismatch: got "' + got + '", want "'
+                    + TPL_DIR + '", files=' + files.join(','));
             }
             result.steps.push('templates: installed ' + files.length + ' files');
         }
