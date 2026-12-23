@@ -20,7 +20,11 @@ cp -a /usr/lib/git-core "$T/usr/lib/"
 for bin in /usr/bin/git /usr/lib/git-core/git-remote-https; do
 	[ -f "$bin" ] || continue
 	ldd "$bin" | awk '$3 ~ /^\// { print $3 }' | while read -r f; do
-		[ -f "$f" ] && cp -a "$f" "$T/lib/aarch64-linux-gnu/"
+		# ldd 给的多是 SONAME 符号链接（libcurl-gnutls.so.4 -> …4.8.0），
+		# 直接 cp -a 只会打包一个悬空链接；解引用后按 SONAME 名字复制实体。
+		real=$(readlink -f "$f" 2>/dev/null || true)
+		[ -n "$real" ] && [ -f "$real" ] \
+			&& cp -f "$real" "$T/lib/aarch64-linux-gnu/$(basename "$f")"
 	done
 done
 tar --hard-dereference -czf "$A/git.tar.gz" -C "$T" .
