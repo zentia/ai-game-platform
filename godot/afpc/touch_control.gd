@@ -13,9 +13,23 @@ var _move_origin := Vector2.ZERO
 var _last_look := Vector2.ZERO
 var _last_sz := Vector2i.ZERO
 var _check_t := 0.0
+var _dbg: Label
+
+
+func _dbg_ready() -> void:
+	var cl := CanvasLayer.new()
+	cl.layer = 100
+	_dbg = Label.new()
+	_dbg.text = "TOUCH READY"
+	_dbg.position = Vector2(400, 20)
+	_dbg.add_theme_font_size_override("font_size", 24)
+	_dbg.modulate = Color(0.4, 1.0, 0.6)
+	cl.add_child(_dbg)
+	add_child(cl)
 
 
 func _ready() -> void:
+	_dbg_ready()
 	if not OS.has_feature("web"):
 		return
 	_setup_viewport.call_deferred()
@@ -69,6 +83,7 @@ func _process(delta: float) -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
 	var vp: Vector2 = get_viewport().get_visible_rect().size
+	_dbg.text = "%s vp=%s" % [event.as_text().substr(0, 60), vp]
 	if event is InputEventScreenTouch:
 		var t := event as InputEventScreenTouch
 		if t.pressed:
