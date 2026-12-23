@@ -135,4 +135,3 @@ func _camera_object(n: Node) -> Node3D:
 			return r
 	return null
 
-# ci-loop e2e probe
