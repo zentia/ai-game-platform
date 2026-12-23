@@ -19,7 +19,7 @@
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const args = process.argv.slice(2);
@@ -242,5 +242,22 @@ http.createServer(async (req, res) => {
         setTimeout(doSync, 3000);
         setInterval(doSync, SYNC_MS);
         console.log(`自动同步 main: 每 ${SYNC_MS}ms 一次，也可 GET /__sync?go=1 立即触发`);
+    }
+    // guard 的 SessionStart hook 不一定随 App 启动触发，但本服务由 Boot 每次从最新
+    // 源码拉起。让它在启动后跑一次 guard：引擎版本切换、watch 补拉都由此确定性完成。
+    if (process.env.GODOT_SKIP_GUARD !== '1' && fs.existsSync('/root/workspace')) {
+        setTimeout(() => {
+            try {
+                const out = fs.openSync('/root/workspace/.universe-watch.log', 'a');
+                const c = spawn(process.execPath,
+                    [path.join(REPO_ROOT, 'scripts', 'ensure-universe.mjs')],
+                    { cwd: REPO_ROOT, detached: true, stdio: ['ignore', out, out] });
+                c.unref();
+                fs.closeSync(out);
+                console.log('guard spawned:', c.pid);
+            } catch (e) {
+                console.log('guard spawn failed:', e);
+            }
+        }, 5000);
     }
 });
