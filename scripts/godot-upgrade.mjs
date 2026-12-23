@@ -21,6 +21,12 @@ const STAGE = `/sdcard/Download/godot-${VERSION.replace(/-stable$/, '')}`;
 const STATUS = '/root/workspace/.godot-upgrade.json';
 const LOG = '/root/workspace/.godot-upgrade.log';
 const VER_MARK = VERSION.replace(/-stable$/, '.stable');
+const TEMPLATE_FILES = [
+    'version.txt', 'web_debug.zip', 'web_dlink_debug.zip',
+    'web_dlink_nothreads_debug.zip', 'web_dlink_nothreads_release.zip',
+    'web_dlink_release.zip', 'web_nothreads_debug.zip',
+    'web_nothreads_release.zip', 'web_release.zip',
+];
 const FALLBACK_BIN = '/root/workspace/.godot-bin/Godot_v4.3-stable_linux.arm64';
 
 function log(s) {
@@ -48,9 +54,7 @@ async function stageTo(src, dest) {
     try {
         fs.copyFileSync(src, dest);
         return;
-    } catch (e) {
-        if (e.code !== 'EACCES' && e.code !== 'EPERM') throw e;
-    }
+    } catch {}
     await fetchTo(SERVE_URL + '/' + path.basename(src), dest);
 }
 
@@ -77,9 +81,8 @@ async function main() {
         if (fs.existsSync(verFile) && fs.readFileSync(verFile, 'utf8').trim() === TPL_DIR) {
             result.steps.push('templates: already installed');
         } else {
-            if (!fs.existsSync(STAGE)) throw new Error('template stage missing: ' + STAGE);
             fs.mkdirSync(TPL, { recursive: true });
-            const files = fs.readdirSync(STAGE).filter((f) => f === 'version.txt' || f.startsWith('web'));
+            const files = TEMPLATE_FILES;
             for (const f of files) await stageTo(path.join(STAGE, f), path.join(TPL, f));
             const got = fs.existsSync(verFile) ? fs.readFileSync(verFile, 'utf8').trim() : '(missing)';
             if (got !== TPL_DIR) {
