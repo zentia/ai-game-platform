@@ -220,6 +220,10 @@ http.createServer(async (req, res) => {
         } catch {}
         try { s.godot = JSON.parse(fs.readFileSync('/root/workspace/.godot-upgrade.json', 'utf8')); }
         catch {}
+        try { s.guardLog = fs.readFileSync('/root/workspace/.universe-guard.log', 'utf8').trim().split('\n').slice(-8); }
+        catch {}
+        try { s.watchEngine = fs.readFileSync('/root/workspace/.godot-watch-engine', 'utf8').trim(); }
+        catch {}
         res.end(JSON.stringify({ ...s, viewport, intervalMs: SYNC_MS, enabled: SYNC_ENABLED }));
         return;
     }
