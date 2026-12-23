@@ -83,6 +83,10 @@ public class MainActivity extends Activity {
     private final Handler h = new Handler(Looper.getMainLooper());
     private volatile boolean loaded = false;
     private boolean godotLoaded = false;
+    /** 旧版服务的大厅还有「← 返回 WorkBuddy」链接；主界面已是大厅，直接隐藏。 */
+    private static final String HIDE_BACK_LINK =
+            "(function(){var a=document.querySelector('a.back');if(a)a.remove();})()";
+
     private volatile String currentGameId = ""; // 空 = 游戏大厅
     private int currentTab = 1; // 主界面就是游戏大厅；WorkBuddy 只以悬浮框出现
     /** 各游戏在 /__games 里声明的方向（portrait/landscape），未声明默认横屏。 */
@@ -871,6 +875,7 @@ public class MainActivity extends Activity {
                 }
                 if (v == godotWeb && url != null && url.startsWith(GODOT_URL)) {
                     String rest = url.substring(GODOT_URL.length());
+                    if (rest.isEmpty() || rest.startsWith("?")) v.evaluateJavascript(HIDE_BACK_LINK, null);
                     currentGameId = rest.isEmpty() || rest.startsWith("__") ? "" : rest.split("/")[0];
                     if (currentTab == 1) applyChrome();
                     if (gamePanel != null && gamePanel.getVisibility() == View.VISIBLE) loadGames();

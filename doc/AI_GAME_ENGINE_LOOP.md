@@ -163,3 +163,5 @@ node scripts/download_release.mjs --conn 8 --out /sdcard/Download/wb.apk
 App 主界面就是 18082 的**游戏大厅（竖屏）**，WorkBuddy CLI 仍会加载但只作为悬浮框内容，不再有「返回 WorkBuddy 整页」这一步；返回键顺序是收面板 → 收悬浮框 → 回大厅 → 退到后台，`/__workbuddy` 链接也改成「收起悬浮框 + 回大厅」。
 
 每个游戏可在自己的 `meta.json` 里声明 `"orientation": "portrait" | "landscape"`（示例 `three/three-universe/meta.json`），`godot-watch.mjs` 会把工程目录下的 `meta.json` 合并进部署产物，`universe-serve.mjs` 的 `/__games` 把它透出，App 在 `switchGame()` 里按该字段 `setRequestedOrientation`；大厅固定竖屏，未声明方向的游戏默认横屏。
+
+大厅 HTML 里原有的「← 返回 WorkBuddy」链接已从 `scripts/universe-serve.mjs` 移除；为兼容尚未同步的旧版服务，App 在 `onPageFinished` 对大厅页注入 `HIDE_BACK_LINK` 隐藏它。

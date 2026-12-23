@@ -139,10 +139,9 @@ h1{font-size:22px;margin:0 0 6px}p.sub{color:#8fa5c0;font-size:13px;margin:0 0 2
 .card{display:block;text-decoration:none;color:inherit;background:#182746;border:1px solid #27406c;
 border-radius:16px;padding:18px 20px;margin-bottom:14px}
 .card b{display:block;font-size:18px;margin-bottom:6px}.card span{color:#9fb3d0;font-size:13px}
-a.back{display:inline-block;margin-top:24px;color:#79b8ff;font-size:14px}
 p.empty{color:#9fb3d0;line-height:1.7}code{color:#a9ccff}
 </style></head><body><h1>AI 小游戏平台</h1><p class="sub">选一个游戏开始 · 游戏中点悬浮按钮可随时切回</p>
-${cards}<a class="back" href="/__workbuddy">← 返回 WorkBuddy</a></body></html>`;
+${cards}</body></html>`;
 }
 
 function sendFile(res, file) {
