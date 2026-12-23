@@ -156,4 +156,4 @@ node scripts/download_release.mjs --conn 8 --out /sdcard/Download/wb.apk
 
 浮窗标题栏可拖动、右下角把手可缩放、「—」收起成一条标题栏、「×」关闭；位置与尺寸持久化在 `wb_ui` prefs（`wb_float_*`），旋转后按当前屏幕尺寸钳制。`onBackPressed` 会先收起浮窗；`switchTab(0)` 与 `recreateWebView()` 都走 `applyFloatLayout()` 统一收口，避免重建 WebView 时把它挂回 root。游戏页不再因为打开 WorkBuddy 而旋转回竖屏。
 
-浮窗里 CLI 页面被压窄时，其固定视口 + `overflow:hidden` 会把登录方式裁掉且页面滚不动（iOA 登录点不到）；`applyFloatLayout()` 在浮窗模式注入 `FLOAT_SCROLL_ON`，只把「内容超出且禁止滚动」的容器改成可滚动，退出浮窗时 `FLOAT_SCROLL_OFF` 撤销，页面在浮窗期间重载则于 `onPageFinished` 补注入。
+浮窗里 CLI 页面用**整体等比缩放**而不是滚动/自适应：CLI 是 flex 全屏布局，把容器改成可滚动会把中间对话消息区挤没。`applyFloatLayout()` 按「浮窗尺寸 / 整屏尺寸」算出 zoom（下限 0.4）并注入 `html{zoom:…}`，缩放把手改变尺寸时实时重算；退出浮窗用 `FLOAT_ZOOM_OFF` 撤销，页面在浮窗期间重载则于 `onPageFinished` 补注入。登录页的 iOA 登录与对话页的消息列表都能完整看到。

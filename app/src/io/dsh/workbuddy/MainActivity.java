@@ -113,25 +113,18 @@ public class MainActivity extends Activity {
             + "strip();new MutationObserver(schedule).observe(document.documentElement,"
             + "{childList:true,subtree:true});})()";
 
-    /** 悬浮窗里 CLI 页面被压窄后，固定 100vh/overflow:hidden 的容器会把登录方式裁掉、
-     *  页面又不会滚动（IOA/企业域名登录点不到）。只把「内容超出且禁止滚动」的容器放开。 */
-    private static final String FLOAT_SCROLL_ON =
-            "(function(){if(document.getElementById('__wbFloatScroll'))return;"
-            + "var s=document.createElement('style');s.id='__wbFloatScroll';"
-            + "s.textContent='html,body{height:auto!important;min-height:100%!important;"
-            + "overflow-x:hidden!important;overflow-y:auto!important;"
-            + "-webkit-overflow-scrolling:touch!important}';"
-            + "document.head.appendChild(s);"
-            + "function fix(){var a=document.querySelectorAll('*');"
-            + "for(var i=0;i<a.length;i++){var e=a[i],c=getComputedStyle(e);"
-            + "if((c.overflowY==='hidden'||c.overflowY==='clip')&&e.scrollHeight>e.clientHeight+8){"
-            + "e.style.setProperty('overflow-y','auto','important');"
-            + "e.style.setProperty('height','auto','important');"
-            + "e.style.setProperty('min-height',e.clientHeight+'px','important');}}}"
-            + "fix();setTimeout(fix,300);setTimeout(fix,1200);})()";
-    private static final String FLOAT_SCROLL_OFF =
-            "(function(){var e=document.getElementById('__wbFloatScroll');if(e)e.remove();})()";
-    private boolean wbFloatScrollInjected = false;
+    /** 悬浮窗里 CLI 页面要「整体等比缩小」，不能改成可滚动/高度自适应：
+     *  CLI 是 flex 全屏布局，放开容器高度会把中间对话消息区挤没（看不到对话）。
+     *  用根元素 zoom 让整个界面按浮窗/屏幕比例缩小，布局比例与整页模式一致。 */
+    private static String floatZoomScript(float z) {
+        return "(function(){var s=document.getElementById('__wbFloatZoom');"
+                + "if(!s){s=document.createElement('style');s.id='__wbFloatZoom';"
+                + "document.head.appendChild(s);}"
+                + "s.textContent='html{zoom:" + z + "!important}';})()";
+    }
+    private static final String FLOAT_ZOOM_OFF =
+            "(function(){var e=document.getElementById('__wbFloatZoom');if(e)e.remove();})()";
+    private float wbFloatZoom = -1f;
 
 
     @Override
@@ -483,9 +476,17 @@ public class MainActivity extends Activity {
                 : (currentTab == 0 || floating ? View.VISIBLE : View.GONE));
         wbFloat.setVisibility(currentTab == 0 || floating ? View.VISIBLE : View.GONE);
         wbFloat.requestLayout();
-        if (floating != wbFloatScrollInjected) {
-            wbFloatScrollInjected = floating;
-            web.evaluateJavascript(floating ? FLOAT_SCROLL_ON : FLOAT_SCROLL_OFF, null);
+        // 浮窗尺寸变化时按「浮窗/整屏」比例重算 zoom，整页模式撤销。
+        int sw = getResources().getDisplayMetrics().widthPixels;
+        int sh = getResources().getDisplayMetrics().heightPixels;
+        float zoom = -1f;
+        if (floating) {
+            zoom = Math.max(0.4f, Math.min(1f, Math.min(
+                    (float) wbFloatW / sw, (float) (wbFloatH - wbFloatBarH) / sh)));
+        }
+        if (zoom != wbFloatZoom) {
+            wbFloatZoom = zoom;
+            web.evaluateJavascript(zoom > 0 ? floatZoomScript(zoom) : FLOAT_ZOOM_OFF, null);
         }
         if (floating) {
             wbFloat.bringToFront();
@@ -868,11 +869,9 @@ public class MainActivity extends Activity {
             @Override public void onPageFinished(WebView v, String url) {
                 if (url != null && url.startsWith("http://127.0.0.1:" + Boot.PORT + "/")) {
                     v.evaluateJavascript(HIDE_KEY_BUTTONS, null);
-                    // 页面在浮窗打开期间重载时，重新放开被裁的滚动容器。
-                    wbFloatScrollInjected = false;
-                    if (v == web && wbFloatVisible && currentTab == 1) {
-                        wbFloatScrollInjected = true;
-                        v.evaluateJavascript(FLOAT_SCROLL_ON, null);
+                    // 页面在浮窗打开期间重载时，重新应用整体缩放。
+                    if (v == web && wbFloatZoom > 0) {
+                        v.evaluateJavascript(floatZoomScript(wbFloatZoom), null);
                     }
                 }
                 if (v == godotWeb && url != null && url.startsWith(GODOT_URL)) {
