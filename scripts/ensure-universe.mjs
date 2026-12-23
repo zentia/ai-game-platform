@@ -105,6 +105,24 @@ function xvfbAlive() {
     } catch { return false; }
 }
 
+/** 装好对应版本的 arm64 编辑器 + Web 模板；失败则回退 4.3，不让 watch 起不来。 */
+async function ensureGodot() {
+    const status = '/root/workspace/.godot-upgrade.json';
+    const newest = '/root/workspace/.godot-bin/Godot_v4.7.2-stable_linux.arm64';
+    const fallback = '/root/workspace/.godot-bin/Godot_v4.3-stable_linux.arm64';
+    return new Promise((resolve) => {
+        execFile(process.execPath, [path.join(REPO_ROOT, 'scripts', 'godot-upgrade.mjs')],
+            { cwd: REPO_ROOT, timeout: 180000 }, () => {
+                try {
+                    const j = JSON.parse(fs.readFileSync(status, 'utf8'));
+                    resolve(j.ok ? j.bin || newest : fallback);
+                } catch {
+                    resolve(fs.existsSync(fallback) ? fallback : newest);
+                }
+            });
+    });
+}
+
 function launch(script, logPath, env = {}, extraArgs = []) {
     const out = logPath ? fs.openSync(logPath, 'a') : 'ignore';
     const child = spawn(process.execPath,
@@ -140,6 +158,9 @@ function launch(script, logPath, env = {}, extraArgs = []) {
             if (await portUp()) break;
         }
     }
+    // 引擎升级：装好新版才把 GODOT_BIN 指过去，否则 watch 继续用 4.3。
+    const godotBin = await ensureGodot();
+    started.push('godot:' + path.basename(godotBin));
     // 自动发现 godot/<id>/project.godot：每新增一个工程就多一个小游戏与一条自动出包 watch。
     const godotDir = path.join(REPO_ROOT, 'godot');
     let ids = [];
@@ -157,6 +178,7 @@ function launch(script, logPath, env = {}, extraArgs = []) {
             GODOT_PROJECT: 'godot/' + id,
             GODOT_GAME_ID: id,
             GODOT_WEB_ROOT: WEB_ROOT,
+            GODOT_BIN: godotBin,
         });
         started.push('watch:' + id + ':' + npid);
     }

@@ -218,6 +218,8 @@ http.createServer(async (req, res) => {
         try {
             s.diag = fs.readFileSync('/root/workspace/.diag.log', 'utf8').trim().split('\n').slice(-6);
         } catch {}
+        try { s.godot = JSON.parse(fs.readFileSync('/root/workspace/.godot-upgrade.json', 'utf8')); }
+        catch {}
         res.end(JSON.stringify({ ...s, viewport, intervalMs: SYNC_MS, enabled: SYNC_ENABLED }));
         return;
     }

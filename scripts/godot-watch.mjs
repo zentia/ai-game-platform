@@ -18,7 +18,7 @@ const PROJECT = path.resolve(REPO_ROOT, process.env.GODOT_PROJECT || 'godot/univ
 // 每个工程导出到平台根目录下的 <id>/ 子目录，引擎运行时共享一份 _engine/。
 const GAME_ID = process.env.GODOT_GAME_ID || path.basename(PROJECT);
 const ROOT = process.env.GODOT_WEB_ROOT || '/sdcard/Download/DSH-Go/godot-web';
-const GODOT = process.env.GODOT_BIN || '/root/workspace/.godot-bin/Godot_v4.3-stable_linux.arm64';
+const GODOT = process.env.GODOT_BIN || '/root/workspace/.godot-bin/Godot_v4.7.2-stable_linux.arm64';
 const STAGE = path.join(REPO_ROOT, '..', 'godot-web-check-' + GAME_ID);
 const DEPLOY = path.join(ROOT, GAME_ID);
 const ENGINE = path.join(ROOT, '_engine');
