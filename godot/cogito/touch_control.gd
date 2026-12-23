@@ -11,6 +11,32 @@ var _move_index := -1
 var _look_index := -1
 var _move_origin := Vector2.ZERO
 var _last_look := Vector2.ZERO
+var _last_sz := Vector2i.ZERO
+
+
+func _ready() -> void:
+	if not OS.has_feature("web"):
+		return
+	_setup_viewport.call_deferred()
+
+
+func _setup_viewport() -> void:
+	# Godot 4.3 Web 的 canvas_items stretch 会按 1280x720 基准缩放并 letterbox，
+	# 即使 canvas 已被 canvasResizePolicy=2 拉到 WebView 物理尺寸，渲染视口仍只占
+	# 一条 720px 高的区域，触摸坐标也随之错位。关掉 stretch，把 Window 尺寸写成
+	# DisplayServer 实测的 canvas 物理尺寸，逻辑视口与 canvas 1:1：铺满且点击直达 UI。
+	var root := get_tree().root
+	var sz := Vector2i(DisplayServer.window_get_size())
+	if sz.x <= 0 or sz.y <= 0 or sz == _last_sz:
+		return
+	_last_sz = sz
+	root.content_scale_mode = Window.CONTENT_SCALE_MODE_DISABLED
+	root.content_scale_aspect = Window.CONTENT_SCALE_ASPECT_IGNORE
+	root.content_scale_size = sz
+	root.size = sz
+	get_viewport().size = sz
+	# 屏幕旋转（竖屏 <-> 横屏）时 canvas 尺寸会变，重新对齐一次。
+	get_viewport().size_changed.connect(_setup_viewport, CONNECT_DEFERRED)
 
 
 func _unhandled_input(event: InputEvent) -> void:
