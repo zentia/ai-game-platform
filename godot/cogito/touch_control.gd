@@ -46,7 +46,6 @@ func _setup_viewport() -> void:
 	DisplayServer.window_set_size(sz)
 	# 屏幕旋转（竖屏 <-> 横屏）时 canvas 尺寸会变，重新对齐一次。
 	get_viewport().size_changed.connect(_setup_viewport, CONNECT_DEFERRED)
-	_report.call_deferred()
 
 
 func _process(delta: float) -> void:
@@ -66,15 +65,6 @@ func _process(delta: float) -> void:
 	if Vector2i(get_viewport().size) != _last_sz:
 		get_viewport().size = _last_sz
 		root.size = _last_sz
-
-
-func _report() -> void:
-	var vp: Vector2 = get_viewport().get_visible_rect().size
-	var win: Vector2 = Vector2(DisplayServer.window_get_size())
-	var d := {"sz": [_last_sz.x, _last_sz.y], "vp": [vp.x, vp.y],
-		"win": [win.x, win.y], "csm": get_tree().root.content_scale_mode}
-	JavaScriptBridge.eval("fetch('/__diag?d=' + encodeURIComponent(JSON.stringify(" \
-			+ JSON.stringify(d) + ")))")
 
 
 func _unhandled_input(event: InputEvent) -> void:
