@@ -12,6 +12,7 @@ var _look_index := -1
 var _move_origin := Vector2.ZERO
 var _last_look := Vector2.ZERO
 var _last_sz := Vector2i.ZERO
+var _check_t := 0.0
 
 
 func _ready() -> void:
@@ -46,6 +47,25 @@ func _setup_viewport() -> void:
 	# 屏幕旋转（竖屏 <-> 横屏）时 canvas 尺寸会变，重新对齐一次。
 	get_viewport().size_changed.connect(_setup_viewport, CONNECT_DEFERRED)
 	_report.call_deferred()
+
+
+func _process(delta: float) -> void:
+	# 模板的启动/选项脚本与场景切换可能把窗口尺寸重置回 1280x720；
+	# 轻量看门狗每 0.5s 把 WebGL 视口拉回画布实测尺寸。
+	if _last_sz == Vector2i.ZERO:
+		return
+	_check_t += delta
+	if _check_t < 0.5:
+		return
+	_check_t = 0.0
+	if Vector2i(DisplayServer.window_get_size()) != _last_sz:
+		DisplayServer.window_set_size(_last_sz)
+	var root := get_tree().root
+	if root.content_scale_mode != Window.CONTENT_SCALE_MODE_DISABLED:
+		root.content_scale_mode = Window.CONTENT_SCALE_MODE_DISABLED
+	if Vector2i(get_viewport().size) != _last_sz:
+		get_viewport().size = _last_sz
+		root.size = _last_sz
 
 
 func _report() -> void:
