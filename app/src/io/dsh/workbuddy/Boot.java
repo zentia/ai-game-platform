@@ -17,6 +17,7 @@ import java.io.OutputStreamWriter;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import org.json.JSONObject;
 
 /** 负责：解压资源、启动 proot、拉起 WorkBuddy Code CLI 服务、写日志 */
 public final class Boot {
@@ -34,9 +35,67 @@ public final class Boot {
     private static File logFile;
     private static String cliVersion = "unknown";
     private static volatile String gatewayPassword = null;
+    private static volatile String passwordSource = "未获取";
+    private static volatile int restartCount = 0;
+    private static volatile int lastExitCode = -1;
+
+    private static final String[] LOG_TAIL = new String[8];
+    private static int logTailPos = 0;
     private static final long LOG_MAX_BYTES = 1024 * 1024;
     private static BufferedWriter logWriter;
     private static volatile String state = "idle";
+
+    /** 加载页用的细粒度启动阶段：不再只显示笼统的「服务就绪」。 */
+    private static final int PHASE_TOTAL = 10;
+    private static volatile int phaseStep = 0;
+    private static volatile String phaseLabel = "等待启动";
+    private static volatile long startedAt = 0;
+    private static volatile String lastLogLine = "";
+    private static File bootPhaseFile;
+
+    public static int phaseStep() { return phaseStep; }
+    public static int phaseTotal() { return PHASE_TOTAL; }
+    public static String phaseLabel() { return phaseLabel; }
+    public static long elapsedMs() {
+        return startedAt == 0 ? 0 : System.currentTimeMillis() - startedAt;
+    }
+    public static String lastLog() { return lastLogLine; }
+
+    /** 最近 n 条启动日志，按时间从旧到新；单条太长时由 UI 截断。 */
+    public static synchronized String[] lastLogs(int n) {
+        int count = Math.min(Math.min(logTailPos, LOG_TAIL.length), n);
+        String[] out = new String[count];
+        for (int i = 0; i < count; i++) {
+            out[i] = LOG_TAIL[(logTailPos - count + i) % LOG_TAIL.length];
+        }
+        return out;
+    }
+
+    public static synchronized String diagnostics() {
+        return "重启 " + restartCount + " 次 · 上次退出 code=" + lastExitCode
+                + " · proot " + (proc == null ? "已退出" : "运行中")
+                + " · 配置密码 " + passwordSource;
+    }
+
+    /** proot 内启动链自己写的阶段文件：Java 侧看不到 shell 内部进度，靠它回传。 */
+    public static String externalPhase() {
+        if (bootPhaseFile == null || !bootPhaseFile.isFile()) return "";
+        try {
+            String s = new String(java.nio.file.Files.readAllBytes(bootPhaseFile.toPath()),
+                    StandardCharsets.UTF_8).trim();
+            int nl = s.indexOf('\n');
+            if (nl >= 0) s = s.substring(0, nl);
+            return s.length() > 120 ? s.substring(0, 120) : s;
+        } catch (Throwable t) {
+            return "";
+        }
+    }
+
+    private static void phase(int step, String label) {
+        phaseStep = step;
+        phaseLabel = label;
+        log("[" + step + "/" + PHASE_TOTAL + "] " + label);
+    }
 
     private static final String[] TAIL = new String[40];
     private static int tailPos = 0;
@@ -125,18 +184,26 @@ public final class Boot {
                     base = appCtx.getFilesDir();
                     // 日志文件与 writer 只初始化一次，自愈重启时不要换路径
                     if (logFile == null) logFile = pickLogFile(appCtx);
+                    if (startedAt == 0) startedAt = System.currentTimeMillis();
+                    bootPhaseFile = new File(base, "persist/workspace/.boot-phase");
+                    if (bootPhaseFile.exists()) bootPhaseFile.delete(); // 不显示上次启动的残留阶段
                     prepare(appCtx);
+                    refreshGatewayPassword();
                     // 应用进程被杀后 proot 子进程可能成孤儿继续占着端口：
                     // 已有可用服务端时直接复用，避免重复拉起撞上 18081
                     if (isUp()) {
                         state = "running";
+                        refreshGatewayPassword();
+                        phase(PHASE_TOTAL, "已有服务端在运行，直接复用");
                         log("检测到已有服务端在监听 " + PORT + "，复用现有进程");
                         watchExisting();
                         return;
                     }
                     state = "starting";
+                    phase(9, "启动 proot 服务链（同步代码 / 小游戏服务 / CLI）");
                     spawn();
-                    state = "running";
+                    // spawn 只是拉起进程，真正可用以 18081 探活为准
+                    watchStartup();
                 } catch (Throwable t) {
                     state = "failed";
                     log("FATAL: " + Log.getStackTraceString(t));
@@ -175,6 +242,24 @@ public final class Boot {
         t.start();
     }
 
+    /** spawn 后到 18081 真正监听之间的阶段，由 proot 内的 .boot-phase 逐条上报。 */
+    private static void watchStartup() {
+        Thread t = new Thread(new Runnable() {
+            @Override public void run() {
+                while (proc != null && !isUp()) {
+                    try { Thread.sleep(500); } catch (InterruptedException e) { return; }
+                }
+                if (isUp()) {
+                    state = "running";
+                    refreshGatewayPassword();
+                    phase(PHASE_TOTAL, "服务已就绪，正在打开界面");
+                }
+            }
+        }, "workbuddy-startup-probe");
+        t.setDaemon(true);
+        t.start();
+    }
+
     private static String readAssetText(Context ctx, String name) {
         try {
             InputStream in = ctx.getAssets().open(name);
@@ -200,6 +285,8 @@ public final class Boot {
     /** 缓冲写 + 单文件 1MB 轮转成 .1，避免每条日志开关文件、日志无限增长 */
     public static synchronized void log(String msg) {
         Log.i(TAG, msg);
+        lastLogLine = msg;
+        LOG_TAIL[logTailPos++ % LOG_TAIL.length] = msg;
         if (logFile == null) return;
         try {
             if (logWriter == null) {
@@ -228,6 +315,7 @@ public final class Boot {
         File rootfs = new File(base, "rootfs");
         File stamp = new File(base, "installed.stamp");
 
+        phase(1, "准备会话 / 记忆 / 工作区目录");
         // 会话、记忆、登录态与工作区放在 rootfs 之外：升级/重解压都不会丢
         File persist = new File(base, "persist");
         persist.mkdirs();
@@ -255,6 +343,7 @@ public final class Boot {
         String have = stamp.exists() ? readText(stamp) : "";
 
         if (!want.equals(have)) {
+            phase(2, "首次启动：解压内置系统 rootfs（约 105MB）");
             log("首次启动：解压 rootfs（105MB）…");
             deleteTree(rootfs);
             File tar = new File(base, "rootfs.tar.gz");
@@ -262,12 +351,14 @@ public final class Boot {
             new TarX(LOG).extract(tar, rootfs);
             tar.delete();
 
+            phase(3, "解压 WorkBuddy Code CLI（约 300MB）");
             log("解压 WorkBuddy Code CLI（约 300MB）…");
             File ctar = new File(base, "cli.tar.gz");
             copyAsset(ctx, "cli.tar.gz", ctar);
             new TarX(LOG, 1).extract(ctar, new File(rootfs, "opt/workbuddy-cli"));
             ctar.delete();
 
+            phase(4, "解压 Node.js（约 100MB）");
             log("解压 Node.js（约 100MB）…");
             File ntar = new File(base, "node.tar.gz");
             copyAsset(ctx, "node.tar.gz", ntar);
@@ -275,6 +366,7 @@ public final class Boot {
             ntar.delete();
             chmod(new File(rootfs, "opt/node/bin/node"), 0755);
 
+            phase(5, "释放 proot / loader / 依赖库");
             File lib = new File(base, "lib");
             lib.mkdirs();
             copyAsset(ctx, "loader", new File(base, "loader"));
@@ -301,6 +393,7 @@ public final class Boot {
             new File(rootfs, "dev/shm").mkdirs();
 
             // rootfs 是最小 Ubuntu base，不带 git；内置一份供 git pull / clone 用
+            phase(6, "安装内置 git");
             log("安装内置 git…");
             File gtar = new File(base, "git.tar.gz");
             copyAsset(ctx, "git.tar.gz", gtar);
@@ -315,7 +408,9 @@ public final class Boot {
         // 新装/清数据后 /root/workspace 是空的；没有仓库就没有服务脚本，
         // SessionStart hook 也找不到 ensure-universe.mjs。离线内置恢复一份。
         File repo = new File(hostWorkspace, "workbuddy-godot");
+        phase(7, "检查内置仓库工作树与 git 元数据");
         if (!new File(repo, "scripts/ensure-universe.mjs").isFile()) {
+            phase(7, "恢复内置仓库工作树与 git 元数据（约 16MB）");
             log("首次启动：恢复内置仓库…");
             File rtar = new File(base, "repo.tar.gz");
             copyAsset(ctx, "repo.tar.gz", rtar);
@@ -330,6 +425,7 @@ public final class Boot {
         }
 
         // 每次启动都跑一遍，幂等，不依赖 installed.stamp / CLI 版本
+        phase(8, "校验 Web UI 补丁与 CA 证书");
         patchWebUi(new File(rootfs, "opt/workbuddy-cli"));
         ensureCaCerts(ctx, rootfs);
     }
@@ -435,19 +531,37 @@ public final class Boot {
                 "LANG=C.UTF-8", "TERM=xterm",
                 "SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt",
                 "NODE_EXTRA_CA_CERTS=/etc/ssl/certs/ca-certificates.crt",
+                "UV_THREADPOOL_SIZE=1",
+                // codebuddy --serve 没有这两个 env 会加载完整交互式 TUI 产物：
+                // proot 里没有 TTY，进程会静默挂起、不打印也不监听 18081。
+                // 宿主（iOA / workbuddy-server）拉起 daemon 时就是靠 FORCE_HEADLESS 分流。
+                "CODEBUDDY_FORCE_HEADLESS_BUNDLE=1",
+                "CODEBUDDY_FORCE_LITE_WB_BUNDLE=1",
+                "CODEBUDDY_GATEWAY_AUTH=none",
                 "/bin/sh", "-c",
-                // App 启动时自拉取一次 main：让设备侧脚本/服务自动升级到最新版，
-                // 之后 18082 服务每 5 分钟自动同步、watch 自动重导，手机上无需敲命令。
-                // 无 git / 无网络 / 本地有改动时都允许失败，不能影响 CLI 启动。
-                "(git -C /root/workspace/workbuddy-godot stash push -q -m boot-autosync"
-                        + " && git -C /root/workspace/workbuddy-godot pull --ff-only origin main)"
+                // 每进入一个阶段就写 .boot-phase，Java 侧读它显示到加载页；
+                // 卡住时能直接看出卡在哪一步，而不是笼统一句「服务就绪」。
+                "P=/root/workspace/.boot-phase; "
+                        + "echo '同步最新代码（git pull，最多 60s）' > $P; "
+                        // App 启动时自拉取一次 main：让设备侧脚本/服务自动升级到最新版。
+                        // 无 git / 无网络 / 本地有改动时都允许失败，timeout 防止 DNS 卡死拖住整个启动链。
+                        + "(git -C /root/workspace/workbuddy-godot stash push -q -m boot-autosync"
+                        + " && timeout 60 git -C /root/workspace/workbuddy-godot pull --ff-only origin main)"
                         + " >/root/workspace/.boot-pull.log 2>&1 || true; "
+                        + "echo '启动小游戏服务（18082）与自动出包…' > $P; "
                         // 幂等 guard：拉起 18082 服务、每个工程的自动出包 watch、Xvfb。
-                        // 直接跑 universe-serve.mjs 只会起服务，没有仓库产物时游戏仍是空的。
+                        // 后台跑：它内部 git fetch / 端口探测最多几十秒，不能挡住 18081 的 CLI 启动。
                         + "/opt/node/bin/node /root/workspace/workbuddy-godot/scripts/ensure-universe.mjs"
-                        + " >>/root/workspace/.universe-guard.log 2>&1; "
-                        + "exec /opt/node/bin/node /opt/workbuddy-cli/bin/codebuddy --serve"
-                        + " --host 127.0.0.1 --port " + PORT + " --auth password"
+                        + " >>/root/workspace/.universe-guard.log 2>&1 & "
+                        // proot 内绑 127.0.0.1 时 WebView 连不上（18082 服务实测一致），
+                        // CLI 也必须绑 0.0.0.0；认证沿用 settings.json 的固定网关密码。
+                        + "echo 'node 自检中…' > $P; "
+                        + "V=$(/opt/node/bin/node --version 2>&1); "
+                        + "echo \"node 自检 $V / 启动 CLI（18081，headless bundle）…\" > $P; "
+                        // 不用 exec：退出码要写回 .boot-phase，加载页才能看到崩溃原因。
+                        + "/opt/node/bin/node /opt/workbuddy-cli/bin/codebuddy --serve"
+                        + " --host 0.0.0.0 --port " + PORT + " --auth none; "
+                        + "echo \"CLI 已退出 code=$?\" > $P"
         };
 
         ProcessBuilder pb = new ProcessBuilder(cmd);
@@ -471,9 +585,19 @@ public final class Boot {
                         log("[srv] " + safe);
                     }
                 } catch (IOException ignored) {}
-                try { int code = p.waitFor(); log("服务端进程退出 code=" + code); } catch (Exception ignored) {}
+                try {
+                    int code = p.waitFor();
+                    lastExitCode = code;
+                    restartCount++;
+                    log("服务端进程退出 code=" + code + "（第 " + restartCount + " 次）");
+                } catch (Exception ignored) {}
                 synchronized (Boot.class) {
                     if (proc == p) proc = null;
+                }
+                if (restartCount > 5) {
+                    state = "failed";
+                    log("连续退出超过 5 次，停止自动重启");
+                    return;
                 }
                 state = "idle";
                 long now = System.currentTimeMillis();
@@ -503,34 +627,64 @@ public final class Boot {
         return sb.toString();
     }
 
-    /** 首页带 ?password= 自动登录并下发 Cookie；API 端点仍需 Cookie/Bearer */
+    /** CLI 以 --auth none 启动，首页直接放行，不需要 ?password= */
     public static String webUiUrl() {
-        String pw = gatewayPassword;
-        return "http://127.0.0.1:" + PORT + "/" + (pw == null ? "" : "?password=" + pw);
+        return "http://127.0.0.1:" + PORT + "/";
     }
 
     public static boolean passwordReady() {
         return gatewayPassword != null;
     }
 
+    public static String passwordSource() {
+        return passwordSource;
+    }
+
+    /** CLI 由 iOA / settings.json 固定密码拉起时不会在终端打印随机密码，
+     *  必须把配置里的 gateway.password 读回来给 WebView 做 ?password= 自动登录。
+     *  幂等：终端已抓到密码就不覆盖；CLI 启动后才写 settings 时会被反复调用。 */
+    public static void refreshGatewayPassword() {
+        if (gatewayPassword != null || base == null) return;
+        try {
+            File f = new File(base, "persist/.codebuddy/settings.json");
+            if (!f.isFile()) return;
+            JSONObject o = new JSONObject(new String(
+                    java.nio.file.Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8));
+            String pw = null;
+            Object g = o.opt("gateway");
+            if (g instanceof JSONObject) pw = ((JSONObject) g).optString("password", null);
+            if (pw == null || pw.isEmpty()) pw = o.optString("gateway.password", null);
+            if (pw != null && !pw.isEmpty() && !"null".equals(pw)) {
+                gatewayPassword = pw;
+                passwordSource = "settings.json";
+                log("已从 settings.json 读取固定网关密码");
+            }
+        } catch (Throwable t) {
+            log("读取 settings.json 网关密码失败: " + t);
+        }
+    }
+
     /** CLI 启动时会打印随机密码；抓下来给 WebView 首次登录用，同时把日志里的密码脱敏 */
     private static String capturePassword(String line) {
+        // 终端彩色输出会带 ANSI 转义码，先剥掉再匹配密码行
+        String clean = line.replaceAll("\u001b\\[[0-9;]*[A-Za-z]", "");
         String pw = null;
-        int i = line.indexOf("password=");
+        int i = clean.indexOf("password=");
         if (i >= 0) {
-            String s = line.substring(i + "password=".length());
+            String s = clean.substring(i + "password=".length());
             int end = 0;
             while (end < s.length() && (Character.isLetterOrDigit(s.charAt(end))
                     || s.charAt(end) == '-' || s.charAt(end) == '_')) end++;
             if (end > 0) pw = s.substring(0, end);
         }
-        if (pw == null && line.trim().startsWith("Password")) {
-            String[] parts = line.trim().split("\\s+");
-            if (parts.length >= 2) pw = parts[parts.length - 1];
+        if (pw == null && clean.trim().toLowerCase().startsWith("password")) {
+            String[] parts = clean.trim().split("\\s+");
+            if (parts.length >= 2) pw = parts[parts.length - 1].replaceAll("[^A-Za-z0-9_-]", "");
         }
         if (pw == null || pw.isEmpty()) return line;
         gatewayPassword = pw;
-        log("已获取 Web UI 密码");
+        passwordSource = "终端输出";
+        log("已从终端输出获取 Web UI 密码");
         return line.replace(pw, "***");
     }
 

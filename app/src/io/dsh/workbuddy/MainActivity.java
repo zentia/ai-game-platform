@@ -238,11 +238,14 @@ public class MainActivity extends Activity {
 
         status = new TextView(this);
         status.setTextColor(0xFFA9BBD4);
-        status.setTextSize(13);
+        status.setTextSize(12);
         status.setGravity(Gravity.CENTER_HORIZONTAL);
-        status.setText("正在启动本地服务…\n首次启动需解压约 500MB");
-        LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(-2, -2);
+        status.setMinLines(4);
+        status.setText("[1/10] 准备启动…\n首次启动需解压约 500MB，请勿退出");
+        LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(-1, -2);
         tp.topMargin = (int) (24 * d);
+        tp.leftMargin = (int) (24 * d);
+        tp.rightMargin = (int) (24 * d);
         inner.addView(status, tp);
         return box;
     }
@@ -259,12 +262,53 @@ public class MainActivity extends Activity {
         if (splash != null) splash.setVisibility(View.GONE);
     }
 
-    private String friendlyState(String s) {
-        if ("idle".equals(s)) return "准备中";
-        if ("starting".equals(s)) return "启动本地服务";
-        if ("running".equals(s)) return "服务就绪";
-        if ("failed".equals(s)) return "启动失败";
-        return s;
+    /** 日志一行可能很长，加载页只留前 48 个字符。 */
+    private String brief(String s) {
+        if (s == null) return "";
+        s = s.replace('\n', ' ').trim();
+        return s.length() > 48 ? s.substring(0, 48) + "…" : s;
+    }
+
+    private String fmtDuration(long ms) {
+        long s = ms / 1000;
+        return s >= 60 ? (s / 60) + "m" + (s % 60) + "s" : s + "s";
+    }
+
+    private void setStatus(final String text) {
+        h.post(new Runnable() {
+            @Override public void run() { if (!loaded) status.setText(text); }
+        });
+    }
+
+    /** 失败/超时文案：阶段、proot 内部阶段、最近 3 条日志、重启次数与退出码。 */
+    private String failureText(String title, String extra) {
+        StringBuilder sb = new StringBuilder(title)
+                .append(" · [").append(Boot.phaseStep()).append("/").append(Boot.phaseTotal())
+                .append("] ").append(Boot.phaseLabel());
+        String ext = Boot.externalPhase();
+        if (!ext.isEmpty()) sb.append("\n· ").append(ext);
+        for (String s : Boot.lastLogs(3)) sb.append("\n最近：").append(brief(s));
+        sb.append("\n").append(Boot.diagnostics());
+        if (!extra.isEmpty()) sb.append("\n").append(extra);
+        return sb.toString();
+    }
+
+    /** 加载页文案：阶段序号 + proot 内部阶段 + 最近日志 + 已耗时 / 剩余上限。 */
+    private String progressMessage(long leftSec) {
+        StringBuilder sb = new StringBuilder()
+                .append("[").append(Boot.phaseStep()).append("/").append(Boot.phaseTotal())
+                .append("] ").append(Boot.phaseLabel());
+        String ext = Boot.externalPhase();
+        if (!ext.isEmpty()) sb.append("\n· ").append(ext);
+        if (Boot.phaseStep() >= 9) {
+            sb.append("\n· 正在等待 18081 端口响应（0.0.0.0 / headless）");
+        }
+        for (String s : Boot.lastLogs(3)) sb.append("\n最近：").append(brief(s));
+        sb.append("\n").append(Boot.diagnostics());
+        sb.append("\n已用 ").append(fmtDuration(Boot.elapsedMs()))
+                .append(" · 上限剩余 ").append(leftSec).append("s");
+        if (Boot.phaseStep() <= 6) sb.append("\n首次启动解压约 500MB，请勿退出");
+        return sb.toString();
     }
 
     /** 沉浸式游戏页：悬浮按钮 + 半透明游戏面板（切游戏 / 回大厅 / 回 WorkBuddy / 刷新）。 */
@@ -916,14 +960,13 @@ public class MainActivity extends Activity {
             @Override public void run() {
                 while (!isFinishing() && !loaded) {
                     if (Boot.isUp()) {
-                        // CLI 启动后才会打印密码，最多等 5s，避免只加载到登录页
-                        for (int i = 0; i < 10 && !Boot.passwordReady(); i++) {
-                            try { Thread.sleep(500); } catch (InterruptedException e) { return; }
-                        }
+                        setStatus("[10/10] 18081 已响应，准备打开界面…\n· 免认证（--auth none）");
+                        final String key = "免认证，直接打开 Web UI";
                         h.post(new Runnable() {
                             @Override public void run() {
                                 if (loaded) return;
                                 loaded = true;
+                                status.setText("[10/10] 正在载入 WorkBuddy 界面…\n" + key);
                                 web.loadUrl(Boot.webUiUrl());
                                 web.setVisibility(currentTab == 0 ? View.VISIBLE : View.GONE);
                                 h.postDelayed(new Runnable() {
@@ -934,23 +977,15 @@ public class MainActivity extends Activity {
                         return;
                     }
                     if ("failed".equals(Boot.state())) {
-                        h.post(new Runnable() {
-                            @Override public void run() { status.setText("启动失败"); }
-                        });
+                        setStatus(failureText("启动失败", "日志：/sdcard/Download/workbuddy-apk.log"));
                         return;
                     }
-                    long left = (deadline - System.currentTimeMillis()) / 1000;
-                    final String msg = friendlyState(Boot.state()) + "…\n剩余约 "
-                            + Math.max(left, 0) + "s · 首次启动需解压约 500MB";
-                    h.post(new Runnable() {
-                        @Override public void run() { if (!loaded) status.setText(msg); }
-                    });
-                    if (System.currentTimeMillis() > deadline) {
-                        h.post(new Runnable() {
-                            @Override public void run() { status.setText("启动超时"); }
-                        });
+                    long left = Math.max((deadline - System.currentTimeMillis()) / 1000, 0);
+                    if (left == 0) {
+                        setStatus(failureText("启动超时（20 分钟）", ""));
                         return;
                     }
+                    setStatus(progressMessage(left));
                     try { Thread.sleep(1200); } catch (InterruptedException e) { return; }
                 }
             }
