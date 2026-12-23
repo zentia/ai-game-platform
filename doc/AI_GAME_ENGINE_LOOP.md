@@ -117,3 +117,9 @@ node scripts/download_release.mjs --conn 8 --out /sdcard/Download/wb.apk
 - **云端 CI** 已升到 `4.7.2-stable`（`.github/workflows/build_godot_web.yml` 的 `GODOT_VERSION` / `GODOT_TEMPLATES_DIR`），四个工程都试导出成功，产物含 4.7 新增的 `index.audio.position.worklet.js`、`godotPoolSize` 等配置。
 - **设备侧主线仍是 4.3**：官方 `4.7.2-stable` 与 `4.8-stable` 的 `linux.arm64` 编辑器在本设备 proot 内 `--headless --quit` 正常，但 `--export-release Web` 必崩 `double free or corruption (out)`（模板文件与 CI 字节一致，非产物损坏）；4.3 导出正常。`scripts/godot-upgrade.mjs` 保留为自举工具（可通过服务的 `/__upgrade` 指定版本安装），`scripts/ensure-universe.mjs` 默认把 watch 指向 4.3，未来环境修复后设 `GODOT_DEVICE_BIN` 即可切换。
 - 因此要把 4.7 产物放到手机上，走 CI 出包 + `scripts/godot_web_deploy.mjs` 部署；设备侧 AI 改代码 -> 自动重导仍由 4.3 watch 承担。
+
+## CI 出包闭环（4.7 引擎）
+
+`godot/afpc` 默认走云端 CI 出包（`GODOT_CI_GAMES` 可加别的 id）：guard 从本地 watch 自动发现里排除它并启动 `scripts/godot-ci-loop.mjs`；该循环每 10s 用内容哈希比对工程目录，变化就 `workflow_dispatch`（project=godot/<id>）→ 轮询 run → `runDeploy({runId, engineInGameDir:true})` 把 4.7 产物放进 `godot-web/<id>/`，引擎文件放游戏目录内（不覆盖共享 `_engine/` 的 4.3 文件），写 `__build` 触发页面自动刷新。状态/日志在 `/root/workspace/.universe-ci-{state.json,log,pid}`，服务的 `/__sync` 会回传 `ciLog` / `ciState`。需要设备侧有 `/sdcard/Download/.github-token`（与 `godot_web_deploy.mjs` 一致）。
+
+其余工程仍由 `godot-watch.mjs` 用 4.3 本地导出，两者写不同游戏目录，互不覆盖。

@@ -278,6 +278,11 @@ http.createServer(async (req, res) => {
         } catch {}
         try { s.watchEngine = fs.readFileSync('/root/workspace/.godot-watch-engine', 'utf8').trim(); }
         catch {}
+        try {
+            s.ciLog = fs.readFileSync('/root/workspace/.universe-ci.log', 'utf8').trim().split('\n').slice(-8);
+        } catch {}
+        try { s.ciState = JSON.parse(fs.readFileSync('/root/workspace/.universe-ci-state.json', 'utf8')); }
+        catch {}
         res.end(JSON.stringify({ ...s, viewport, intervalMs: SYNC_MS, enabled: SYNC_ENABLED }));
         return;
     }

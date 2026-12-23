@@ -186,6 +186,42 @@ function launch(script, logPath, env = {}, extraArgs = []) {
             .filter((e) => e.isDirectory() && fs.existsSync(path.join(godotDir, e.name, 'project.godot')))
             .map((e) => e.name);
     } catch {}
+    // 走 CI 出包（4.7 引擎）的游戏不启本地 watch，避免 4.3 产物覆盖 CI 产物。
+    const ciGames = new Set((process.env.GODOT_CI_GAMES || 'afpc').split(',').filter(Boolean));
+    const ciIds = ids.filter((id) => ciGames.has(id));
+    if (ciIds.length) {
+        // 刚从本地 watch 切到 CI 时，旧 watch 仍在跑且会覆盖产物，先按环境停掉。
+        try {
+            for (const d of fs.readdirSync('/proc')) {
+                if (!/^\d+$/.test(d) || Number(d) === process.pid) continue;
+                let cmd = '', env = '';
+                try {
+                    cmd = fs.readFileSync('/proc/' + d + '/cmdline', 'utf8');
+                    env = fs.readFileSync('/proc/' + d + '/environ', 'utf8');
+                } catch { continue; }
+                if (!cmd.includes('godot-watch.mjs')) continue;
+                if (ciIds.some((id) => env.includes('GODOT_GAME_ID=' + id + '\0') ||
+                    env.includes('GODOT_PROJECT=godot/' + id + '\0'))) {
+                    try { process.kill(Number(d), 'SIGTERM'); } catch {}
+                    for (const id of ciIds) {
+                        try { fs.unlinkSync(path.join(PID_DIR, '.universe-watch-' + id + '.pid')); } catch {}
+                    }
+                    started.push('ci-takeover');
+                }
+            }
+        } catch {}
+        const ciPid = '/root/workspace/.universe-ci.pid';
+        let pid = 0;
+        try { pid = parseInt(fs.readFileSync(ciPid, 'utf8').trim(), 10); } catch {}
+        if (!(pid && alive(pid))) {
+            const npid = launch('godot-ci-loop.mjs', WATCH_LOG, {
+                GODOT_CI_GAMES: ciIds.join(','),
+                GODOT_WEB_ROOT: WEB_ROOT,
+            });
+            started.push('ci-loop:' + npid);
+        }
+    }
+    ids = ids.filter((id) => !ciGames.has(id));
     // 引擎升级：装好新版才把 GODOT_BIN 指过去，否则 watch 继续用 4.3；
     // 版本变化时杀掉旧 watch，让下面的存活检查重新拉起带新引擎的进程。
     const godot = await ensureGodot();

@@ -97,6 +97,8 @@ export async function runDeploy({
   game = process.env.GODOT_GAME_ID || 'universe',
   port = 18082,
   serve = false,
+  runId = 0,
+  engineInGameDir = false,
   token = readToken(),
 } = {}) {
   const result = { status: 'ok', repo: REPO, workflow: WORKFLOW, dir, game, port };
@@ -104,13 +106,23 @@ export async function runDeploy({
     return { ...result, status: 'failed', error: 'GITHUB_TOKEN 未配置（环境变量或 /sdcard/Download/.github-token）' };
   }
   try {
-    const runs = await api(token, `${API}/repos/${REPO}/actions/workflows/${WORKFLOW}/runs?per_page=10`);
-    const rj = await runs.json();
-    const run = (rj.workflow_runs || []).find((x) => x.status === 'completed' && x.conclusion === 'success');
-    if (!run) throw new Error('没有成功的导出 run');
-    result.run = run.id;
+    if (runId) {
+      // CI 循环知道确切 run，避免「最近成功 run」拿到别的工程的产物。
+      const rr = await api(token, `${API}/repos/${REPO}/actions/runs/${runId}`);
+      const rj = await rr.json();
+      if (rj.status !== 'completed' || rj.conclusion !== 'success') {
+        throw new Error(`run ${runId} ${rj.status} ${rj.conclusion || ''}`);
+      }
+      result.run = runId;
+    } else {
+      const runs = await api(token, `${API}/repos/${REPO}/actions/workflows/${WORKFLOW}/runs?per_page=10`);
+      const rj = await runs.json();
+      const run = (rj.workflow_runs || []).find((x) => x.status === 'completed' && x.conclusion === 'success');
+      if (!run) throw new Error('没有成功的导出 run');
+      result.run = run.id;
+    }
 
-    const arts = await api(token, `${API}/repos/${REPO}/actions/runs/${run.id}/artifacts`);
+    const arts = await api(token, `${API}/repos/${REPO}/actions/runs/${result.run}/artifacts`);
     const aj = await arts.json();
     const art = (aj.artifacts || []).find((a) => a.name.startsWith('universe-web-') && !a.expired);
     if (!art) throw new Error('没有可用的导出 artifact');
@@ -133,7 +145,11 @@ export async function runDeploy({
     for (const f of fs.readdirSync(stage)) {
       const src = path.join(stage, f);
       if (!fs.statSync(src).isFile()) continue;
-      fs.copyFileSync(src, ENGINE_FILES.has(f) ? path.join(engineDir, f) : path.join(gameDir, f));
+      // 走 CI 的 4.7 产物不能与设备侧 4.3 共享 _engine/（文件已存在会被 watch 跳过），
+      // 放在游戏目录内；服务会优先命中游戏目录，找不到才别名到 _engine/。
+      const isEngine = ENGINE_FILES.has(f);
+      fs.copyFileSync(src,
+        isEngine && !engineInGameDir ? path.join(engineDir, f) : path.join(gameDir, f));
     }
     fs.rmSync(stage, { recursive: true, force: true });
     const htmlPath = path.join(gameDir, 'index.html');
