@@ -52,7 +52,9 @@ func _finish() -> void:
 	var new_scene_node = new_scene_packed.instantiate()
 	_report("instantiated " + str(new_scene_node))
 	var current_scene = get_tree().current_scene # Stores currently active scene so it can be set later
+	_report("before add_child")
 	get_tree().get_root().add_child(new_scene_node) # Adds the instatiated new scene as a node.
+	_report("after add_child")
 	
 	CogitoGlobals.debug_log(true, "loading_screen.gd", "Load_mode is " + str(load_mode) )
 	
@@ -71,11 +73,14 @@ func _finish() -> void:
 			CogitoSceneManager.load_scene_state(next_scene_state_filename,"temp") # Loading temp scene state
 			CogitoSceneManager.load_player_state(CogitoSceneManager._current_player_node,"temp") # Loading temp player state.
 	
+	_report("before set current_scene")
 	get_tree().current_scene = new_scene_node # Assigns new scene as current scene
+	_report("after set current_scene")
 	
 	if connector_name != "": #If a connector name has been passed, move the player to it. This requires the target scene to have a cogito scene script attached to it's root scene node.
 		new_scene_node.move_player_to_connector(connector_name)
 		
+	_report("before queue_free")
 	current_scene.queue_free() # Removing previous scene.
 	_report("done")
 
