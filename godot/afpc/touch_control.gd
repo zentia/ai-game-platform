@@ -104,11 +104,18 @@ func _unhandled_input(event: InputEvent) -> void:
 		if d.index == _move_index:
 			_apply_move((d.position - _move_origin) / JOY_RADIUS)
 		elif d.index == _look_index:
-			var mm := InputEventMouseMotion.new()
-			mm.relative = (d.position - _last_look) * LOOK_SCALE
-			mm.position = d.position
-			Input.parse_input_event(mm)
+			# Web 导出下注入的 InputEventMouseMotion 不进 viewport 输入分发，
+			# 直接旋转资产的 CameraObject（水平）和它的 Camera3D（俯仰），口径与
+			# camera_script.gd 一致：sensibility 0.05 / 10，俯仰夹在 ±90 度。
+			var delta: Vector2 = (d.position - _last_look) * LOOK_SCALE
 			_last_look = d.position
+			var holder := _camera_object(get_tree().root)
+			if holder:
+				holder.rotate_y(-delta.x * 0.005)
+				var cam := holder.get_node_or_null("Camera") as Node3D
+				if cam:
+					cam.rotation.x = clampf(cam.rotation.x - delta.y * 0.005,
+						deg_to_rad(-90.0), deg_to_rad(90.0))
 
 
 func _apply_move(v: Vector2) -> void:
@@ -132,3 +139,13 @@ func _release_move() -> void:
 		Input.action_release(a)
 
 
+
+
+func _camera_object(n: Node) -> Node3D:
+	if n is CameraObject:
+		return n as Node3D
+	for c in n.get_children():
+		var r := _camera_object(c)
+		if r:
+			return r
+	return null
