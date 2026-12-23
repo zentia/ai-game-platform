@@ -23,7 +23,7 @@ const STAGE = path.join(REPO_ROOT, '..', 'godot-web-check-' + GAME_ID);
 const DEPLOY = path.join(ROOT, GAME_ID);
 const ENGINE = path.join(ROOT, '_engine');
 const ENGINE_FILES = new Set([
-    'index.js', 'index.wasm', 'index.audio.worklet.js',
+    'index.js', 'index.wasm', 'index.audio.worklet.js', 'index.audio.position.worklet.js',
     'index.png', 'index.icon.png', 'index.apple-touch-icon.png',
 ]);
 // .import 是 Godot 每次 headless 导出都会重写的派生产物，计入快照会导致

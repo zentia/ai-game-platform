@@ -84,7 +84,7 @@ async function probe(port) {
 }
 
 const ENGINE_FILES = new Set([
-  'index.js', 'index.wasm', 'index.audio.worklet.js',
+  'index.js', 'index.wasm', 'index.audio.worklet.js', 'index.audio.position.worklet.js',
   'index.png', 'index.icon.png', 'index.apple-touch-icon.png',
 ]);
 const SNIPPET = `<script>/* auto-reload */
