@@ -1,0 +1,32 @@
+; Engine configuration file.
+config_version=5
+
+[application]
+
+config/name="Advanced FPS Controller"
+run/main_scene="res://addons/JehenoAdvancedFirstPersonController/Map/template_map_scene.tscn"
+config/features=PackedStringArray("4.3", "GL Compatibility")
+run/max_fps=60
+config/icon="res://addons/JehenoAdvancedFirstPersonController/Arts/StoreImages/icon.png"
+
+[autoload]
+
+AfpcTouch="*res://touch_control.gd"
+
+[display]
+
+window/size/viewport_width=2712
+window/size/viewport_height=1218
+window/stretch/mode="disabled"
+window/stretch/aspect="ignore"
+
+[input_devices]
+
+pointing/emulate_mouse_from_touch=true
+pointing/emulate_touch_from_mouse=false
+
+[rendering]
+
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"
+anti_aliasing/quality/msaa_3d=0

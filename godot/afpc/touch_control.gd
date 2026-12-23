@@ -1,0 +1,119 @@
+extends Node
+
+# 手机 WebView 触屏适配层：Advanced FPS Controller 资产是键鼠/手柄第一人称，这里补最小操作。
+# 左半屏按住拖动 = 虚拟摇杆移动；右半屏拖动 = 转视角；点按由引擎的
+# emulate_mouse_from_touch 交给 UI（不要再手工命中 Button，会重复触发）。
+
+const JOY_RADIUS := 80.0
+const LOOK_SCALE := 1.0
+
+var _move_index := -1
+var _look_index := -1
+var _move_origin := Vector2.ZERO
+var _last_look := Vector2.ZERO
+var _last_sz := Vector2i.ZERO
+var _check_t := 0.0
+
+
+func _ready() -> void:
+	if not OS.has_feature("web"):
+		return
+	_setup_viewport.call_deferred()
+
+
+func _setup_viewport() -> void:
+	# Godot 4.3 Web 的 canvas_items stretch 会按 1280x720 基准缩放并 letterbox，
+	# 即使 canvas 已被 canvasResizePolicy=2 拉到 WebView 物理尺寸，渲染视口仍只占
+	# 一条 720px 高的区域，触摸坐标也随之错位。关掉 stretch，把 Window 尺寸写成
+	# DisplayServer 实测的 canvas 物理尺寸，逻辑视口与 canvas 1:1：铺满且点击直达 UI。
+	var root := get_tree().root
+	# policy=1 下 window_get_size() 就是基准值，写回去等于没变；
+	# 用浏览器实测的物理尺寸作为 Window / WebGL 视口的目标。
+	var cw := JavaScriptBridge.eval("window.innerWidth * (window.devicePixelRatio || 1)", true)
+	var ch := JavaScriptBridge.eval("window.innerHeight * (window.devicePixelRatio || 1)", true)
+	var sz := Vector2i(int(cw), int(ch)) if (cw is float or cw is int) and (ch is float or ch is int) \
+			else Vector2i(DisplayServer.window_get_size())
+	if sz.x <= 0 or sz.y <= 0 or sz == _last_sz:
+		return
+	_last_sz = sz
+	root.content_scale_mode = Window.CONTENT_SCALE_MODE_DISABLED
+	root.content_scale_aspect = Window.CONTENT_SCALE_ASPECT_IGNORE
+	root.content_scale_size = sz
+	root.size = sz
+	get_viewport().size = sz
+	# 2D/CanvasItem 铺满还不够：Web 的 WebGL 视口由 DisplayServer 的
+	# desired_size 决定，必须同步写入，3D 场景才会一起铺满。
+	DisplayServer.window_set_size(sz)
+	# 屏幕旋转（竖屏 <-> 横屏）时 canvas 尺寸会变，重新对齐一次。
+	get_viewport().size_changed.connect(_setup_viewport, CONNECT_DEFERRED)
+
+
+func _process(delta: float) -> void:
+	# 模板的启动/选项脚本与场景切换可能把窗口尺寸重置回 1280x720；
+	# 轻量看门狗每 0.5s 把 WebGL 视口拉回画布实测尺寸。
+	if _last_sz == Vector2i.ZERO:
+		return
+	_check_t += delta
+	if _check_t < 0.5:
+		return
+	_check_t = 0.0
+	if Vector2i(DisplayServer.window_get_size()) != _last_sz:
+		DisplayServer.window_set_size(_last_sz)
+	var root := get_tree().root
+	if root.content_scale_mode != Window.CONTENT_SCALE_MODE_DISABLED:
+		root.content_scale_mode = Window.CONTENT_SCALE_MODE_DISABLED
+	if Vector2i(get_viewport().size) != _last_sz:
+		get_viewport().size = _last_sz
+		root.size = _last_sz
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	var vp: Vector2 = get_viewport().get_visible_rect().size
+	if event is InputEventScreenTouch:
+		var t := event as InputEventScreenTouch
+		if t.pressed:
+			if t.position.x < vp.x * 0.5 and _move_index < 0:
+				_move_index = t.index
+				_move_origin = t.position
+			elif _look_index < 0:
+				_look_index = t.index
+				_last_look = t.position
+		else:
+			if t.index == _move_index:
+				_move_index = -1
+				_release_move()
+			elif t.index == _look_index:
+				_look_index = -1
+	elif event is InputEventScreenDrag:
+		var d := event as InputEventScreenDrag
+		if d.index == _move_index:
+			_apply_move((d.position - _move_origin) / JOY_RADIUS)
+		elif d.index == _look_index:
+			var mm := InputEventMouseMotion.new()
+			mm.relative = (d.position - _last_look) * LOOK_SCALE
+			mm.position = d.position
+			Input.parse_input_event(mm)
+			_last_look = d.position
+
+
+func _apply_move(v: Vector2) -> void:
+	v = v.limit_length(1.0)
+	_set_action("play_char_move_forward_action", clampf(-v.y, 0.0, 1.0))
+	_set_action("play_char_move_backward_action", clampf(v.y, 0.0, 1.0))
+	_set_action("play_char_move_left_action", clampf(-v.x, 0.0, 1.0))
+	_set_action("play_char_move_right_action", clampf(v.x, 0.0, 1.0))
+
+
+func _set_action(action: String, strength: float) -> void:
+	if strength > 0.05:
+		Input.action_press(action, strength)
+	else:
+		Input.action_release(action)
+
+
+func _release_move() -> void:
+	for a in ["play_char_move_forward_action", "play_char_move_backward_action",
+			"play_char_move_left_action", "play_char_move_right_action"]:
+		Input.action_release(a)
+
+
