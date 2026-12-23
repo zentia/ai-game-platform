@@ -176,7 +176,7 @@ If you like my assets, and want to support my work : https://ko-fi.com/jeheno
 上游只是 **addon**（无 `project.godot`），且场景里的 `ext_resource path` 硬编码了 `res://Godot-Advanced-State-Machine-First-Person-Controller/`。为接入本仓库的手机 WebView 平台：
 
 - 重写 20 个文件里的路径前缀为 `res://`，主场景设为 `Map/template_map_scene.tscn`（自带玩家、坡道、跳跃板、重力/传送/湿滑区域的测试地图）。
-- 新增 `project.godot`（GL Compatibility、横屏物理视口 2712×1218、`stretch disabled`、`emulate_mouse_from_touch`）、`export_presets.cfg`（Web、`canvas_resize_policy=1`）。
-- 新增 `touch_control.gd` autoload：复用 COGITO 已验证的「关掉 Web stretch + 把 Window/WebGL 视口对齐 canvas 实测尺寸 + 0.5s 看门狗」方案；左半屏拖动映射 `play_char_move_*_action` 的力度，右半屏拖动注入 `InputEventMouseMotion` 转视角。资产的 12 个输入动作由它自己的 `input_actions_check()` 在运行时按默认键位注册，无需在 Input Map 里重复定义。
+- 新增 `project.godot`（GL Compatibility、横屏物理视口 2712×1218、`stretch disabled`、**关闭** `emulate_mouse_from_touch`）、`export_presets.cfg`（Web、`canvas_resize_policy=1`）。
+- 新增 `touch_control.gd` autoload：复用 COGITO 已验证的「关掉 Web stretch + 把 Window/WebGL 视口对齐 canvas 实测尺寸 + 0.5s 看门狗」方案；左半屏拖动映射 `play_char_move_*_action` 的力度，右半屏拖动直接旋转 `CameraObject` 与其 `Camera3D`；两部分按触点所在半屏硬约束互斥。Web 端还在 `camera_script._unhandled_input` 禁用了原生 `InputEventMouseMotion` 视角控制（WebView/Godot Web 仍会产生该事件，否则左半屏会既移动又转视角），桌面端保留鼠标控制。资产的 12 个输入动作由它自己的 `input_actions_check()` 在运行时按默认键位注册，无需在 Input Map 里重复定义。
 
 局限：触屏只覆盖基本移动与转视角，跑/蹲/跳/冲刺/滑铲/飞行等仍是键鼠动作，没有虚拟按键；Web 导出下 3D 渲染走 GL Compatibility。
