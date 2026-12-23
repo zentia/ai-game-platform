@@ -356,7 +356,10 @@ func _on_pause_menu_resume():
 
 
 func _input(event):
-	if event is InputEventMouseMotion and !is_movement_paused:
+	# Web 触屏由 res://touch_control.gd 分区接管：左半屏移动、右半屏转视角。
+	# emulate_mouse_from_touch 仍开着（主菜单/UI 点按需要），但它产生的
+	# InputEventMouseMotion 必须忽略，否则左半屏拖动也会转视角。
+	if event is InputEventMouseMotion and !is_movement_paused and not OS.has_feature("web"):
 		var look_movement: Vector2 = Vector2(0.0,0.0)
 		
 		#If players sitting & look marker is present, use sittable look handling

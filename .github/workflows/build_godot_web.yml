@@ -39,6 +39,9 @@ jobs:
           mkdir -p "$HOME/.local/share/godot/export_templates/${GODOT_TEMPLATES_DIR}"
           cp -r /tmp/tpl/templates/. "$HOME/.local/share/godot/export_templates/${GODOT_TEMPLATES_DIR}/"
 
+      - name: Check shared GDScript in sync
+        run: node scripts/sync-shared-godot.mjs --check
+
       - name: Export Web
         run: |
           mkdir -p artifact

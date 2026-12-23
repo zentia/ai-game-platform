@@ -123,3 +123,16 @@ node scripts/download_release.mjs --conn 8 --out /sdcard/Download/wb.apk
 `godot/afpc` 默认走云端 CI 出包（`GODOT_CI_GAMES` 可加别的 id）：guard 从本地 watch 自动发现里排除它并启动 `scripts/godot-ci-loop.mjs`；该循环每 10s 用内容哈希比对工程目录，变化就 `workflow_dispatch`（project=godot/<id>）→ 轮询 run → `runDeploy({runId, engineInGameDir:true})` 把 4.7 产物放进 `godot-web/<id>/`，引擎文件放游戏目录内（不覆盖共享 `_engine/` 的 4.3 文件），写 `__build` 触发页面自动刷新。状态/日志在 `/root/workspace/.universe-ci-{state.json,log,pid}`，服务的 `/__sync` 会回传 `ciLog` / `ciState`。需要设备侧有 `/sdcard/Download/.github-token`（与 `godot_web_deploy.mjs` 一致）。
 
 其余工程仍由 `godot-watch.mjs` 用 4.3 本地导出，两者写不同游戏目录，互不覆盖。
+
+## 共享触屏适配框架（WebFpsTouchBase）
+
+`shared/godot/web_fps_touch_base.gd` 是单一真源（`class_name WebFpsTouchBase`），抽出了两个第一人称工程里重复的 80%：关 Web stretch + Window/WebGL 视口对齐 canvas 物理尺寸 + 0.5s 看门狗、左右半屏手势分流（按触点所在半屏硬约束互斥、索引全清、划出半屏立即松开）、摇杆向量到 4 个移动动作的力度映射。默认 `_apply_look()` 会找当前场景的 `Camera3D`（跳过 SubViewport 内的），绕其父 Node3D 的 Y 轴与相机自身 X 轴旋转。
+
+各工程是独立 `res://` 根，无法跨工程 import，所以用 `node scripts/sync-shared-godot.mjs` 把基类复制进 `godot/afpc/`、`godot/cogito/` 并提交；`--check` 校验是否漂移，CI 在导出前会跑一次。改基类后跑一次同步脚本再提交。
+
+工程侧只剩薄 `touch_control.gd`（autoload）：
+
+- `godot/afpc/touch_control.gd`：`extends WebFpsTouchBase`，只设置 4 个 `play_char_move_*_action` 动作名；`CameraHolder/Camera` 结构与基类默认旋转口径（0.005 rad/px）吻合，无需覆盖。
+- `godot/cogito/touch_control.gd`：动作名正好是基类默认值，只覆盖 `_apply_look()`，按 `cogito_player.gd` 的口径转 `Body`/`Head`（0.25 度/像素）。
+
+两套工程还各自在资产的相机/玩家脚本里让 Web 端忽略原生 `InputEventMouseMotion`（COGITO 保留 `emulate_mouse_from_touch` 供 UI 点按），否则 WebView 产生的全屏 mouse motion 会让左半屏既移动又转视角。Pong / Universe 是 2D 与其它交互，不套用这套第一人称框架。
