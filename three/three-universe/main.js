@@ -120,4 +120,3 @@ renderer.setAnimationLoop(() => {
     renderer.render(scene, camera);
 });
 
-// float-cli e2e probe
