@@ -202,6 +202,21 @@ http.createServer(async (req, res) => {
         res.end('ok');
         return;
     }
+    if (urlPath === '/__engine') {
+        // 诊断：跑一次引擎 headless 启动，确认设备侧二进制能否正常工作。
+        let bin = '';
+        try { bin = JSON.parse(fs.readFileSync('/root/workspace/.godot-upgrade.json', 'utf8')).bin; }
+        catch {}
+        bin = new URL(req.url, 'http://localhost').searchParams.get('bin') || bin;
+        if (!bin) { res.writeHead(400); res.end('no bin'); return; }
+        execFile(bin, ['--headless', '--quit'], { cwd: REPO_ROOT, timeout: 30000 },
+            (err, stdout, stderr) => {
+                res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+                res.end(JSON.stringify({ bin, ok: !err, code: err ? err.code : 0,
+                    out: (String(stdout) + String(stderr)).slice(-600) }));
+            });
+        return;
+    }
     if (urlPath === '/__sync') {
         // GET 只查状态；带 ?go=1 立即同步一次（App「同步最新」按钮 / CLI 用）。
         let s = syncState;
