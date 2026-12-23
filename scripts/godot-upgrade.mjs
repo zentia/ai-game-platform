@@ -66,9 +66,8 @@ async function main() {
         if (v.ok && (v.out.includes(VER_MARK) || v.out.includes(VERSION))) {
             result.steps.push('editor: already installed');
         } else {
-            const src = path.join(STAGE, BIN_NAME);
-            if (!fs.existsSync(src)) throw new Error('editor binary missing: ' + src);
-            await stageTo(src, BIN);
+            // 暂存目录不存在时 stageTo 会走 HTTP 下发，不必强求 sdcard 文件可见。
+            await stageTo(path.join(STAGE, BIN_NAME), BIN);
             fs.chmodSync(BIN, 0o755);
             v = await run(BIN, ['--version']);
             if (!v.ok || !(v.out.includes(VER_MARK) || v.out.includes(VERSION)))
