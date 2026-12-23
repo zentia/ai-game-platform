@@ -14,8 +14,6 @@ var load_mode
 
 func _ready():
 	if OS.has_feature("web"):
-		JavaScriptBridge.eval("fetch('/__diag?d=LOADSCREEN_BUS_SFX=" + str(AudioServer.get_bus_index("SFX")) + "_MUSIC=" + str(AudioServer.get_bus_index("Music")) + "_COUNT=" + str(AudioServer.bus_count) + "')")
-	if OS.has_feature("web"):
 		# Web 单线程导出没有真正的后台加载线程：load_threaded_request 可能一直停在
 		# IN_PROGRESS 或变成 FAILED，而原来的 _process 只处理 LOADED，于是永久 LOADING。
 		# 直接同步加载并在失败时退出加载画面。
@@ -37,10 +35,8 @@ func _process(_delta):
 
 
 func _finish() -> void:
-	_report("begin " + next_scene_path)
 	CogitoGlobals.debug_log(true, "loading_screen.gd", "Attempting to load " + next_scene_path)
 	await get_tree().create_timer(forced_delay).timeout
-	_report("timer")
 	var new_scene_packed: PackedScene
 	if OS.has_feature("web"):
 		new_scene_packed = load(next_scene_path) as PackedScene
@@ -50,12 +46,9 @@ func _finish() -> void:
 		CogitoGlobals.debug_log(true, "loading_screen.gd", "Failed to load " + next_scene_path)
 		queue_free()
 		return
-	_report("loaded")
 	var new_scene_node = new_scene_packed.instantiate()
-	_report("instantiated")
 	var current_scene = get_tree().current_scene # Stores currently active scene so it can be set later
 	get_tree().get_root().add_child(new_scene_node) # Adds the instatiated new scene as a node.
-	_report("add_child")
 	
 	CogitoGlobals.debug_log(true, "loading_screen.gd", "Load_mode is " + str(load_mode) )
 	
@@ -75,19 +68,9 @@ func _finish() -> void:
 			CogitoSceneManager.load_player_state(CogitoSceneManager._current_player_node,"temp") # Loading temp player state.
 	
 	get_tree().current_scene = new_scene_node # Assigns new scene as current scene
-	_report("current_scene")
 	
 	if connector_name != "": #If a connector name has been passed, move the player to it. This requires the target scene to have a cogito scene script attached to it's root scene node.
 		new_scene_node.move_player_to_connector(connector_name)
 		
 	current_scene.queue_free() # Removing previous scene.
-	_report("done")
 
-
-func _report(msg: String) -> void:
-	if OS.has_feature("web"):
-		JavaScriptBridge.eval("fetch('/__diag?d=LOADSCREEN_" + msg.replace("'", " ") + "')")
-
-
-	if OS.has_feature("web"):
-		JavaScriptBridge.eval("fetch('/__diag?d=' + encodeURIComponent('LOADSCREEN " + msg.replace("'", " ") + "'))")
