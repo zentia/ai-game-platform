@@ -149,3 +149,9 @@ node scripts/download_release.mjs --conn 8 --out /sdcard/Download/wb.apk
 基类的手势入口是 `_input()` 而不是 `_unhandled_input()`：COGITO 有全屏 HUD/UI，`emulate_mouse_from_touch` 产生的鼠标事件会被 Control 消费，`_unhandled_input` 收不到拖拽；实测改 `_input` 后左右半屏手势都正常（且基类不调 `set_input_as_handled`，不影响主菜单点按）。
 
 两套工程还各自在资产的相机/玩家脚本里让 Web 端忽略原生 `InputEventMouseMotion`（COGITO 保留 `emulate_mouse_from_touch` 供 UI 点按），否则 WebView 产生的全屏 mouse motion 会让左半屏既移动又转视角。Pong / Universe 是 2D 与其它交互，不套用这套第一人称框架。
+
+## WorkBuddy 悬浮框（边改边看）
+
+`app/src/io/dsh/workbuddy/MainActivity.java` 把 WorkBuddy 的 `web` WebView 常驻在一个 `FrameLayout wbFloat` 容器里：整页模式（tab=0）容器铺满、标题栏隐藏；游戏页（tab=1）点面板的「WorkBuddy 悬浮」把容器缩成浮窗叠在全屏 `godotWeb` 上，游戏 WebView 不隐藏、不暂停，页面照常轮询 `__build` 自动刷新，于是一边在 CLI 里改代码、一边能看到小游戏重新出包后的效果。
+
+浮窗标题栏可拖动、右下角把手可缩放、「—」收起成一条标题栏、「×」关闭；位置与尺寸持久化在 `wb_ui` prefs（`wb_float_*`），旋转后按当前屏幕尺寸钳制。`onBackPressed` 会先收起浮窗；`switchTab(0)` 与 `recreateWebView()` 都走 `applyFloatLayout()` 统一收口，避免重建 WebView 时把它挂回 root。游戏页不再因为打开 WorkBuddy 而旋转回竖屏。

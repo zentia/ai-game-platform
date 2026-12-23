@@ -62,6 +62,20 @@ public class MainActivity extends Activity {
     private float fabRawX, fabRawY;
     private int fabStartX, fabStartY;
     private boolean fabDragged;
+    // WorkBuddy 悬浮框：游戏页里叠一层可拖动/缩放的 CLI 窗口，游戏继续运行可见。
+    private static final String WB_FLOAT_X = "wb_float_x";
+    private static final String WB_FLOAT_Y = "wb_float_y";
+    private static final String WB_FLOAT_W = "wb_float_w";
+    private static final String WB_FLOAT_H = "wb_float_h";
+    private FrameLayout wbFloat;
+    private LinearLayout wbFloatBar;
+    private TextView wbFloatTitle;
+    private View wbFloatResize;
+    private boolean wbFloatVisible = false;
+    private boolean wbFloatMin = false;
+    private int wbFloatX, wbFloatY, wbFloatW, wbFloatH, wbFloatBarH;
+    private float floatRawX, floatRawY;
+    private int floatStartX, floatStartY, floatStartW, floatStartH;
     private LinearLayout gamePanel;
     private LinearLayout gameList;
     private TextView gamePanelInfo;
@@ -121,7 +135,9 @@ public class MainActivity extends Activity {
         cm.setAcceptCookie(true);
 
         web = createWebView();
-        root.addView(web, 0, new FrameLayout.LayoutParams(-1, -1));
+        // web 常驻在悬浮容器里：整页模式容器铺满且标题栏隐藏，游戏页模式缩成浮窗。
+        wbFloat = createWorkbuddyFloat();
+        root.addView(wbFloat, 0, new FrameLayout.LayoutParams(-1, -1));
 
         // 真全屏：不为已隐藏的系统栏 / 刘海留白，内容铺满整屏。
         // root 只按键盘高度收窄底部（键盘弹出时 WebView 整体上移）；
@@ -311,6 +327,159 @@ public class MainActivity extends Activity {
         return sb.toString();
     }
 
+    /** WorkBuddy 悬浮容器：标题栏拖动、右下角缩放、可收起/关闭；内容就是原来的 web。 */
+    private FrameLayout createWorkbuddyFloat() {
+        final float d = getResources().getDisplayMetrics().density;
+        wbFloatBarH = (int) (36 * d);
+        final int sw = getResources().getDisplayMetrics().widthPixels;
+        final int sh = getResources().getDisplayMetrics().heightPixels;
+        android.content.SharedPreferences p = getSharedPreferences(FAB_PREFS, MODE_PRIVATE);
+        wbFloatW = p.getInt(WB_FLOAT_W, (int) (sw * 0.44f));
+        wbFloatH = p.getInt(WB_FLOAT_H, (int) (sh * 0.82f));
+        wbFloatX = p.getInt(WB_FLOAT_X, (int) (sw * 0.53f));
+        wbFloatY = p.getInt(WB_FLOAT_Y, (int) (sh * 0.08f));
+
+        FrameLayout box = new FrameLayout(this);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(0xF2121C2E);
+        bg.setCornerRadius(14 * d);
+        bg.setStroke(Math.max(1, (int) d), 0xFF4C8DFF);
+        box.setBackground(bg);
+        box.addView(web, new FrameLayout.LayoutParams(-1, -1));
+
+        wbFloatBar = new LinearLayout(this);
+        wbFloatBar.setOrientation(LinearLayout.HORIZONTAL);
+        GradientDrawable barBg = new GradientDrawable();
+        barBg.setColor(0xFF243252);
+        barBg.setCornerRadii(new float[] {14*d,14*d,14*d,14*d,0,0,0,0});
+        wbFloatBar.setBackground(barBg);
+        wbFloatBar.setVisibility(View.GONE);
+        box.addView(wbFloatBar, new FrameLayout.LayoutParams(-1, wbFloatBarH, Gravity.TOP));
+
+        wbFloatTitle = new TextView(this);
+        wbFloatTitle.setText("WorkBuddy · 拖动移动");
+        wbFloatTitle.setTextColor(Color.WHITE);
+        wbFloatTitle.setTextSize(13);
+        wbFloatTitle.setGravity(Gravity.CENTER_VERTICAL);
+        wbFloatTitle.setPadding((int) (12 * d), 0, 0, 0);
+        wbFloatBar.addView(wbFloatTitle, new LinearLayout.LayoutParams(0, -1, 1));
+        wbFloatTitle.setOnTouchListener(new View.OnTouchListener() {
+            @Override public boolean onTouch(View v, android.view.MotionEvent e) {
+                int a = e.getActionMasked();
+                if (a == android.view.MotionEvent.ACTION_DOWN) {
+                    floatRawX = e.getRawX(); floatRawY = e.getRawY();
+                    floatStartX = wbFloatX; floatStartY = wbFloatY;
+                    return true;
+                }
+                if (a == android.view.MotionEvent.ACTION_MOVE) {
+                    int mw = getResources().getDisplayMetrics().widthPixels;
+                    int mh = getResources().getDisplayMetrics().heightPixels;
+                    wbFloatX = Math.max(0, Math.min(mw - Math.min(wbFloatW, mw / 3),
+                            (int) (floatStartX + e.getRawX() - floatRawX)));
+                    wbFloatY = Math.max(0, Math.min(mh - wbFloatBarH,
+                            (int) (floatStartY + e.getRawY() - floatRawY)));
+                    applyFloatLayout();
+                    return true;
+                }
+                if (a == android.view.MotionEvent.ACTION_UP) { saveFloatRect(); return true; }
+                return false;
+            }
+        });
+
+        TextView min = new TextView(this);
+        min.setText("—");
+        min.setTextColor(Color.WHITE);
+        min.setTextSize(16);
+        min.setGravity(Gravity.CENTER);
+        min.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { wbFloatMin = !wbFloatMin; applyFloatLayout(); }
+        });
+        wbFloatBar.addView(min, new LinearLayout.LayoutParams((int) (40 * d), -1));
+        TextView close = new TextView(this);
+        close.setText("×");
+        close.setTextColor(Color.WHITE);
+        close.setTextSize(18);
+        close.setGravity(Gravity.CENTER);
+        close.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { wbFloatVisible = false; applyFloatLayout(); }
+        });
+        wbFloatBar.addView(close, new LinearLayout.LayoutParams((int) (40 * d), -1));
+
+        wbFloatResize = new View(this);
+        GradientDrawable rh = new GradientDrawable();
+        rh.setColor(0xFF4C8DFF);
+        rh.setCornerRadius(6 * d);
+        wbFloatResize.setBackground(rh);
+        FrameLayout.LayoutParams rlp = new FrameLayout.LayoutParams(
+                (int) (22 * d), (int) (22 * d), Gravity.BOTTOM | Gravity.END);
+        rlp.setMargins(0, 0, (int) (4 * d), (int) (4 * d));
+        box.addView(wbFloatResize, rlp);
+        wbFloatResize.setOnTouchListener(new View.OnTouchListener() {
+            @Override public boolean onTouch(View v, android.view.MotionEvent e) {
+                int a = e.getActionMasked();
+                if (a == android.view.MotionEvent.ACTION_DOWN) {
+                    floatRawX = e.getRawX(); floatRawY = e.getRawY();
+                    floatStartW = wbFloatW; floatStartH = wbFloatH;
+                    return true;
+                }
+                if (a == android.view.MotionEvent.ACTION_MOVE) {
+                    int mw = getResources().getDisplayMetrics().widthPixels;
+                    int mh = getResources().getDisplayMetrics().heightPixels;
+                    wbFloatW = Math.max((int) (240 * d), Math.min(mw - wbFloatX,
+                            (int) (floatStartW + e.getRawX() - floatRawX)));
+                    wbFloatH = Math.max((int) (200 * d), Math.min(mh - wbFloatY,
+                            (int) (floatStartH + e.getRawY() - floatRawY)));
+                    applyFloatLayout();
+                    return true;
+                }
+                if (a == android.view.MotionEvent.ACTION_UP) { saveFloatRect(); return true; }
+                return false;
+            }
+        });
+        return box;
+    }
+
+    private void saveFloatRect() {
+        getSharedPreferences(FAB_PREFS, MODE_PRIVATE).edit()
+                .putInt(WB_FLOAT_X, wbFloatX).putInt(WB_FLOAT_Y, wbFloatY)
+                .putInt(WB_FLOAT_W, wbFloatW).putInt(WB_FLOAT_H, wbFloatH).apply();
+    }
+
+    /** 整页（tab=0）/ 悬浮（tab=1 且已弹出）/ 隐藏 三态统一在这里收口。 */
+    private void applyFloatLayout() {
+        if (wbFloat == null || web == null) return;
+        boolean floating = wbFloatVisible && currentTab == 1;
+        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) wbFloat.getLayoutParams();
+        lp.width = floating ? wbFloatW : -1;
+        lp.height = floating ? (wbFloatMin ? wbFloatBarH : wbFloatH) : -1;
+        lp.leftMargin = floating ? wbFloatX : 0;
+        lp.topMargin = floating ? wbFloatY : 0;
+        wbFloatBar.setVisibility(floating ? View.VISIBLE : View.GONE);
+        wbFloatResize.setVisibility(floating && !wbFloatMin ? View.VISIBLE : View.GONE);
+        wbFloatTitle.setText(wbFloatMin ? "WorkBuddy（已收起，点 — 展开）" : "WorkBuddy · 拖动移动");
+        FrameLayout.LayoutParams wlp = (FrameLayout.LayoutParams) web.getLayoutParams();
+        wlp.topMargin = floating && !wbFloatMin ? wbFloatBarH : 0;
+        web.setVisibility(floating && wbFloatMin ? View.GONE
+                : (currentTab == 0 || floating ? View.VISIBLE : View.GONE));
+        wbFloat.setVisibility(currentTab == 0 || floating ? View.VISIBLE : View.GONE);
+        wbFloat.requestLayout();
+        if (floating) {
+            wbFloat.bringToFront();
+            if (gamePanel != null) gamePanel.bringToFront();
+            if (fab != null) fab.bringToFront();
+        }
+    }
+
+    /** 面板按钮：游戏页里弹出/收起悬浮 WorkBuddy，不再整页切走。 */
+    private void toggleWorkbuddyFloat() {
+        if (currentTab != 1) { switchTab(0); return; }
+        wbFloatVisible = !wbFloatVisible;
+        if (wbFloatVisible) wbFloatMin = false;
+        gamePanel.setVisibility(View.GONE);
+        applyFloatLayout();
+        bumpFab();
+    }
+
     /** 沉浸式游戏页：悬浮按钮 + 半透明游戏面板（切游戏 / 回大厅 / 回 WorkBuddy / 刷新）。 */
     private void createGameControls() {
         float d = getResources().getDisplayMetrics().density;
@@ -418,8 +587,8 @@ public class MainActivity extends Activity {
                 switchGame("");
             }
         }), new LinearLayout.LayoutParams(0, -2, 1));
-        row.addView(panelButton("WorkBuddy", new View.OnClickListener() {
-            @Override public void onClick(View v) { switchTab(0); }
+        row.addView(panelButton("WorkBuddy 悬浮", new View.OnClickListener() {
+            @Override public void onClick(View v) { toggleWorkbuddyFloat(); }
         }), new LinearLayout.LayoutParams(0, -2, 1));
         row.addView(panelButton("同步最新", new View.OnClickListener() {
             @Override public void onClick(View v) { syncLatest(); }
@@ -610,20 +779,21 @@ public class MainActivity extends Activity {
     private synchronized void switchTab(int tab) {
         if (tab == currentTab) return;
         currentTab = tab;
-        // Godot 模板是 1280x720 横屏设计，竖屏 WebView 下场景/HUD 只占一小块；
-        // 进游戏页转横屏，回 WorkBuddy 页恢复跟随系统。
+        // 进游戏页转横屏；回 WorkBuddy 整页时恢复跟随系统。
+        // 悬浮模式始终在游戏页（tab=1），不触发旋转。
         setRequestedOrientation(tab == 1
                 ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
                 : ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
+        if (tab == 0) wbFloatVisible = false;
         gamePanel.setVisibility(View.GONE);
         applyChrome();
-        web.setVisibility(tab == 0 ? View.VISIBLE : View.GONE);
         godotHint.setVisibility(View.GONE);
         if (tab == 1 && godotWeb == null) {
             godotWeb = createWebView();
             root.addView(godotWeb, 0, new FrameLayout.LayoutParams(-1, -1));
         }
         if (godotWeb != null) godotWeb.setVisibility(tab == 1 ? View.VISIBLE : View.GONE);
+        applyFloatLayout();
         if (tab == 1 && !godotLoaded) {
             godotLoaded = true;
             godotWeb.loadUrl(godotUrl());
@@ -872,13 +1042,16 @@ public class MainActivity extends Activity {
         recreating = true;
         try {
             if (web != null) {
-                root.removeView(web);
+                if (web.getParent() instanceof android.view.ViewGroup) {
+                    ((android.view.ViewGroup) web.getParent()).removeView(web);
+                }
                 web.destroy();
             }
             loaded = false;
             web = createWebView();
-            root.addView(web, 0, new FrameLayout.LayoutParams(-1, -1));
-            web.setVisibility(currentTab == 0 ? View.VISIBLE : View.GONE);
+            // web 现在常驻悬浮容器，重建时也要放回容器而不是 root。
+            wbFloat.addView(web, 0, new FrameLayout.LayoutParams(-1, -1));
+            applyFloatLayout();
             status.setText("页面被系统回收，正在重新加载…");
             splash.setVisibility(View.VISIBLE);
             waitForServer();
@@ -968,7 +1141,7 @@ public class MainActivity extends Activity {
                                 loaded = true;
                                 status.setText("[10/10] 正在载入 WorkBuddy 界面…\n" + key);
                                 web.loadUrl(Boot.webUiUrl());
-                                web.setVisibility(currentTab == 0 ? View.VISIBLE : View.GONE);
+                                applyFloatLayout();
                                 h.postDelayed(new Runnable() {
                                     @Override public void run() { hideSplash(); }
                                 }, 2000);
@@ -1008,6 +1181,10 @@ public class MainActivity extends Activity {
     public void onBackPressed() {
         if (gamePanel != null && gamePanel.getVisibility() == View.VISIBLE) {
             gamePanel.setVisibility(View.GONE);
+        } else if (wbFloatVisible && currentTab == 1) {
+            // 有悬浮 WorkBuddy 时先收起它，游戏继续留在前台。
+            wbFloatVisible = false;
+            applyFloatLayout();
         } else if (currentTab == 1 && !currentGameId.isEmpty()) {
             switchGame(""); // 游戏中：先回大厅
         } else if (currentTab == 1) {
