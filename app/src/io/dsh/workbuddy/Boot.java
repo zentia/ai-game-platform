@@ -392,18 +392,20 @@ public final class Boot {
             new File(rootfs, "dev/pts").mkdirs();        // pty 绑定点
             new File(rootfs, "dev/shm").mkdirs();
 
-            // rootfs 是最小 Ubuntu base，不带 git；内置一份供 git pull / clone 用
-            phase(6, "安装内置 git");
-            log("安装内置 git…");
-            File gtar = new File(base, "git.tar.gz");
-            copyAsset(ctx, "git.tar.gz", gtar);
-            new TarX(LOG).extract(gtar, rootfs);
-            gtar.delete();
-            chmod(new File(rootfs, "usr/bin/git"), 0755);
-
             writeText(stamp, want);
             log("解压完成");
         }
+
+        // rootfs 是最小 Ubuntu base，不带 git；内置一份供 git pull / clone 用。
+        // 不能只放在上面的 stamp 分支里：stamp 只随 CLI 版本变，APK 更新若 CLI 版本没变
+        // 就不会重解压 rootfs，git-remote-https 的https依赖库修复也就永远落不了地。
+        // 这个包只有几 MB，每次启动覆盖一次是幂等且便宜的。
+        phase(6, "刷新内置 git 运行时");
+        File gtar = new File(base, "git.tar.gz");
+        copyAsset(ctx, "git.tar.gz", gtar);
+        new TarX(LOG).extract(gtar, rootfs);
+        gtar.delete();
+        chmod(new File(rootfs, "usr/bin/git"), 0755);
 
         // 新装/清数据后 /root/workspace 是空的；没有仓库就没有服务脚本，
         // SessionStart hook 也找不到 ensure-universe.mjs。离线内置恢复一份。
