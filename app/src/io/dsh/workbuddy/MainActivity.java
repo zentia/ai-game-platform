@@ -113,18 +113,10 @@ public class MainActivity extends Activity {
             + "strip();new MutationObserver(schedule).observe(document.documentElement,"
             + "{childList:true,subtree:true});})()";
 
-    /** 悬浮窗里 CLI 页面要「整体等比缩小」，不能改成可滚动/高度自适应：
-     *  CLI 是 flex 全屏布局，放开容器高度会把中间对话消息区挤没（看不到对话）。
-     *  用根元素 zoom 让整个界面按浮窗/屏幕比例缩小，布局比例与整页模式一致。 */
-    private static String floatZoomScript(float z) {
-        return "(function(){var s=document.getElementById('__wbFloatZoom');"
-                + "if(!s){s=document.createElement('style');s.id='__wbFloatZoom';"
-                + "document.head.appendChild(s);}"
-                + "s.textContent='html{zoom:" + z + "!important}';})()";
-    }
-    private static final String FLOAT_ZOOM_OFF =
-            "(function(){var e=document.getElementById('__wbFloatZoom');if(e)e.remove();})()";
-    private float wbFloatZoom = -1f;
+    /** 悬浮窗里 CLI 页面要「整体等比缩小」，不改 DOM/CSS：
+     *  放开容器高度会把 flex 对话区挤没；html{zoom} 会让页面只绘制上半部、下半部黑屏。
+     *  改为 Android View 层缩放：WebView 仍按整页尺寸的布局视口排版，再用 View.scale
+     *  缩到浮窗内容区大小，绘制铺满且布局比例与整页模式一致。 */
 
 
     @Override
@@ -471,23 +463,22 @@ public class MainActivity extends Activity {
         wbFloatResize.setVisibility(floating && !wbFloatMin ? View.VISIBLE : View.GONE);
         wbFloatTitle.setText(wbFloatMin ? "WorkBuddy（已收起，点 — 展开）" : "WorkBuddy · 拖动移动");
         FrameLayout.LayoutParams wlp = (FrameLayout.LayoutParams) web.getLayoutParams();
+        int sw = getResources().getDisplayMetrics().widthPixels;
+        int sh = getResources().getDisplayMetrics().heightPixels;
+        float z = floating ? Math.max(0.4f, Math.min(1f, Math.min(
+                (float) wbFloatW / sw, (float) (wbFloatH - wbFloatBarH) / sh))) : 1f;
+        // 布局视口放大到 1/z，再用 View 缩放回 z：页面按整页尺寸排版、绘制铺满浮窗。
+        wlp.width = floating ? (int) (wbFloatW / z) : -1;
+        wlp.height = floating ? (int) ((wbFloatH - wbFloatBarH) / z) : -1;
         wlp.topMargin = floating && !wbFloatMin ? wbFloatBarH : 0;
+        web.setPivotX(0);
+        web.setPivotY(0);
+        web.setScaleX(z);
+        web.setScaleY(z);
         web.setVisibility(floating && wbFloatMin ? View.GONE
                 : (currentTab == 0 || floating ? View.VISIBLE : View.GONE));
         wbFloat.setVisibility(currentTab == 0 || floating ? View.VISIBLE : View.GONE);
         wbFloat.requestLayout();
-        // 浮窗尺寸变化时按「浮窗/整屏」比例重算 zoom，整页模式撤销。
-        int sw = getResources().getDisplayMetrics().widthPixels;
-        int sh = getResources().getDisplayMetrics().heightPixels;
-        float zoom = -1f;
-        if (floating) {
-            zoom = Math.max(0.4f, Math.min(1f, Math.min(
-                    (float) wbFloatW / sw, (float) (wbFloatH - wbFloatBarH) / sh)));
-        }
-        if (zoom != wbFloatZoom) {
-            wbFloatZoom = zoom;
-            web.evaluateJavascript(zoom > 0 ? floatZoomScript(zoom) : FLOAT_ZOOM_OFF, null);
-        }
         if (floating) {
             wbFloat.bringToFront();
             if (gamePanel != null) gamePanel.bringToFront();
@@ -869,10 +860,6 @@ public class MainActivity extends Activity {
             @Override public void onPageFinished(WebView v, String url) {
                 if (url != null && url.startsWith("http://127.0.0.1:" + Boot.PORT + "/")) {
                     v.evaluateJavascript(HIDE_KEY_BUTTONS, null);
-                    // 页面在浮窗打开期间重载时，重新应用整体缩放。
-                    if (v == web && wbFloatZoom > 0) {
-                        v.evaluateJavascript(floatZoomScript(wbFloatZoom), null);
-                    }
                 }
                 if (v == godotWeb && url != null && url.startsWith(GODOT_URL)) {
                     String rest = url.substring(GODOT_URL.length());
