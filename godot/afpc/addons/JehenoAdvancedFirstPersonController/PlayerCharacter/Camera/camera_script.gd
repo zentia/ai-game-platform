@@ -14,7 +14,7 @@ class_name CameraObject
 @export_group("fov variables")
 @export_range(0.0, 180.0, 0.01) var min_fov_val : float = 10.0
 @export_range(0.0, 180.0, 0.01) var max_fov_val : float = 170.0
-@export var cam_fov_per_state : Dictionary[String, Vector2] = {
+@export var cam_fov_per_state : Dictionary = {
 	#fov value, duration
 	"Default" : Vector2(90.0, 0.2),
 	"Idle" : Vector2(90.0, 0.2),
@@ -43,7 +43,7 @@ var zoom_has_occured : bool = false
 @export_range(0.0, 12.0, 0.001) var side_move_max_tilt_val : float = 7.0
 var tilt_tween : Tween
 var last_input_y : float
-@export var tilt_props_per_state : Dictionary[String, Vector2] = {
+@export var tilt_props_per_state : Dictionary = {
 	#lean value (in radians), lerp speed
 	"Default" : Vector2(0.0, 7.5),
 	"Slide" : Vector2(10.0, 7.5),
