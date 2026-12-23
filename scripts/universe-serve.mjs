@@ -231,6 +231,30 @@ http.createServer(async (req, res) => {
             });
         return;
     }
+    if (urlPath === '/__token' && req.method === 'POST') {
+        // 只允许本机（adb forward / 设备内 CLI）写入；局域网来源一律拒绝。
+        const ra = req.socket.remoteAddress || '';
+        if (!ra.includes('127.0.0.1') && !ra.includes('::1')) {
+            res.writeHead(403); res.end('loopback only'); return;
+        }
+        let body = '';
+        req.on('data', (c) => body += c);
+        req.on('end', () => {
+            const token = body.trim();
+            if (!/^(gh[pousr]_[A-Za-z0-9_]+|github_pat_[A-Za-z0-9_]+)$/.test(token)) {
+                res.writeHead(400); res.end('bad token'); return;
+            }
+            try {
+                const dest = path.join(REPO_ROOT, '.github-token');
+                fs.writeFileSync(dest, token, { mode: 0o600 });
+                res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+                res.end(JSON.stringify({ ok: true, dest }));
+            } catch (e) {
+                res.writeHead(500); res.end(String(e));
+            }
+        });
+        return;
+    }
     if (urlPath === '/__upgrade') {
         const q = new URL(req.url, 'http://localhost').searchParams;
         const status = q.get('status') || '/root/workspace/.godot-upgrade.json';

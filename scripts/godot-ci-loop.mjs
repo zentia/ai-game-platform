@@ -55,7 +55,7 @@ async function api(url, opts = {}) {
     return r;
 }
 
-const TOKEN = readToken();
+let TOKEN = readToken();
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** 内容哈希快照：Godot 重写文件但内容不变时不算变更（与 godot-watch.mjs 口径一致）。 */
@@ -146,6 +146,8 @@ async function processGame(id, state) {
 async function loop() {
     if (busy) return;
     busy = true;
+    // token 可能由服务的 /__token 端点稍后写入，每轮重读一次。
+    TOKEN = readToken() || TOKEN;
     const state = readState();
     for (const id of GAMES) {
         try { await processGame(id, state); } catch (e) { log(`LOOP ERROR ${id} ${e}`); }
