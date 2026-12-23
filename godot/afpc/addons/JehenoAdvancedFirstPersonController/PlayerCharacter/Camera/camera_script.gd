@@ -126,7 +126,10 @@ func input_actions_check() -> void:
 				
 func _unhandled_input(event) -> void:
 	#manage camera rotation (360 on x axis, blocked at specified values on y axis, to not having the character do a complete head turn, which will be kinda weird)
-	if event is InputEventMouseMotion and !mouse_free:
+	# Web 触屏由 res://touch_control.gd 分区接管：左半屏虚拟摇杆、右半屏转视角。
+	# WebView / Godot Web 仍会产生 InputEventMouseMotion，若在这里全屏接收，
+	# 左半屏拖动就会既移动又转视角。桌面端保留原生鼠标控制。
+	if event is InputEventMouseMotion and !mouse_free and not OS.has_feature("web"):
 		rotate_y(-event.relative.x * (x_axis_sensibility / 10))
 		camera.rotate_x(-event.relative.y * (y_axis_sensibility / 10))
 		#use of deg_to_rad, because we change the x axis rotation with rotation,x, which use radians instead of degrees
