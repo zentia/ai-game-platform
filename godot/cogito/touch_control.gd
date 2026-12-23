@@ -26,7 +26,12 @@ func _setup_viewport() -> void:
 	# 一条 720px 高的区域，触摸坐标也随之错位。关掉 stretch，把 Window 尺寸写成
 	# DisplayServer 实测的 canvas 物理尺寸，逻辑视口与 canvas 1:1：铺满且点击直达 UI。
 	var root := get_tree().root
-	var sz := Vector2i(DisplayServer.window_get_size())
+	# policy=1 下 window_get_size() 就是基准值，写回去等于没变；
+	# 用浏览器实测的物理尺寸作为 Window / WebGL 视口的目标。
+	var cw := JavaScriptBridge.eval("window.innerWidth * (window.devicePixelRatio || 1)", true)
+	var ch := JavaScriptBridge.eval("window.innerHeight * (window.devicePixelRatio || 1)", true)
+	var sz := Vector2i(int(cw), int(ch)) if (cw is float or cw is int) and (ch is float or ch is int) \
+			else Vector2i(DisplayServer.window_get_size())
 	if sz.x <= 0 or sz.y <= 0 or sz == _last_sz:
 		return
 	_last_sz = sz
