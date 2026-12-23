@@ -14,9 +14,14 @@ mkdir -p "$T/usr/bin" "$T/usr/lib" "$T/usr/share" "$T/lib/aarch64-linux-gnu"
 cp /usr/bin/git "$T/usr/bin/"
 cp -a /usr/lib/git-core "$T/usr/lib/"
 [ -d /usr/share/git-core ] && cp -a /usr/share/git-core "$T/usr/share/"
-for lib in libpcre2-8.so.0 libz.so.1; do
-	f=$(ldd /usr/bin/git | awk -v l="$lib" '$1 == l { print $3 }')
-	if [ -n "$f" ] && [ -f "$f" ]; then cp -a "$f" "$T/lib/aarch64-linux-gnu/"; fi
+# rootfs 是最小 Ubuntu base，不带 libcurl-gnutls.so.4 等；git-remote-https
+# 缺库会让 git fetch/pull https 报 "cannot open shared object file"，
+# 进而 /__sync 与 Boot 的自动 pull 全挂。把 git 与 https helper 的全部动态依赖都带上。
+for bin in /usr/bin/git /usr/lib/git-core/git-remote-https; do
+	[ -f "$bin" ] || continue
+	ldd "$bin" | awk '$3 ~ /^\// { print $3 }' | while read -r f; do
+		[ -f "$f" ] && cp -a "$f" "$T/lib/aarch64-linux-gnu/"
+	done
 done
 tar --hard-dereference -czf "$A/git.tar.gz" -C "$T" .
 rm -rf "$T"
