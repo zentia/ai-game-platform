@@ -15,7 +15,7 @@ config/description="A simple Pong game. This demo shows best practices
 for game development in Godot, including signals."
 config/tags=PackedStringArray("2d", "demo", "official")
 run/main_scene="pong.tscn"
-config/features=PackedStringArray("4.7", "GL Compatibility")
+config/features=PackedStringArray("4.3", "GL Compatibility")
 config/icon="res://icon.webp"
 
 [debug]

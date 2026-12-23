@@ -5,7 +5,7 @@ config_version=5
 
 config/name="Advanced FPS Controller"
 run/main_scene="res://addons/JehenoAdvancedFirstPersonController/Map/template_map_scene.tscn"
-config/features=PackedStringArray("4.7", "GL Compatibility")
+config/features=PackedStringArray("4.3", "GL Compatibility")
 run/max_fps=60
 config/icon="res://addons/JehenoAdvancedFirstPersonController/Arts/StoreImages/icon.png"
 

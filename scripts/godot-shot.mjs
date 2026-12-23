@@ -12,7 +12,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const GODOT = process.env.GODOT_BIN || '/root/workspace/.godot-bin/Godot_v4.7.2-stable_linux.arm64';
+const GODOT = process.env.GODOT_BIN || '/root/workspace/.godot-bin/Godot_v4.3-stable_linux.arm64';
 const args = process.argv.slice(2);
 const get = (name, def) => {
     const i = args.indexOf(name);

@@ -105,22 +105,18 @@ function xvfbAlive() {
     } catch { return false; }
 }
 
-/** 装好对应版本的 arm64 编辑器 + Web 模板；失败则回退 4.3，不让 watch 起不来。 */
+/** 决定设备侧 watch 用哪个引擎（详见下方实测结论）。 */
 async function ensureGodot() {
-    const status = '/root/workspace/.godot-upgrade.json';
-    const newest = '/root/workspace/.godot-bin/Godot_v4.7.2-stable_linux.arm64';
     const fallback = '/root/workspace/.godot-bin/Godot_v4.3-stable_linux.arm64';
-    return new Promise((resolve) => {
-        execFile(process.execPath, [path.join(REPO_ROOT, 'scripts', 'godot-upgrade.mjs')],
-            { cwd: REPO_ROOT, timeout: 180000 }, () => {
-                try {
-                    const j = JSON.parse(fs.readFileSync(status, 'utf8'));
-                    resolve({ bin: j.ok ? j.bin || newest : fallback, ok: !!j.ok });
-                } catch {
-                    resolve({ bin: fs.existsSync(fallback) ? fallback : newest, ok: false });
-                }
-            });
-    });
+    // 实测（2026-12-23）：官方 4.7.2 / 4.8 的 linux.arm64 编辑器在本设备 proot 内
+    // --headless --quit 正常，但 --export-release Web 必崩 "double free or corruption (out)"；
+    // 4.3 正常。CI 的 x86_64 4.7.2 导出没问题。故设备侧主线仍用 4.3，
+    // 新版 4.7 产物走 CI + scripts/godot_web_deploy.mjs 下发包。
+    // 未来环境修复后设 GODOT_DEVICE_BIN 指向新引擎即可切换。
+    if (process.env.GODOT_DEVICE_BIN) {
+        return { bin: process.env.GODOT_DEVICE_BIN, ok: true };
+    }
+    return { bin: fallback, ok: true };
 }
 
 /** 引擎版本切换时换掉仍在跑的旧 watch（它们的 GODOT_BIN 是启动那一刻的）。 */

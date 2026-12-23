@@ -1,6 +1,6 @@
 # WorkBuddy + Godot：Universe 宇宙工程
 
-本仓库维护 **Universe**：一个 Godot 4.7.2（GL Compatibility）宇宙视图，太阳 + 八大行星 + 轨道 + 星空，拉远后显现银河系（4 条旋臂、核球、太阳系位置标记），再拉远显现本星系群与近邻星系（16 个具名星系 + 7 个成团星系群）、宇宙网（18 个星系团节点 + 纤维结构），终点是可观测宇宙视界（CMB 最后散射面 + 视界内均匀星系海，共动半径约 465 亿光年），左半屏拖动旋转、右半屏拖动平移、双指/滚轮缩放，无 HUD / UI / 其它模式。zengine 仓库（原 `games/wuxia` 武侠 demo）不再维护，宇宙工程已整体迁入 `godot/universe/`。
+本仓库维护 **Universe**：一个 Godot 4.3（GL Compatibility）宇宙视图，太阳 + 八大行星 + 轨道 + 星空，拉远后显现银河系（4 条旋臂、核球、太阳系位置标记），再拉远显现本星系群与近邻星系（16 个具名星系 + 7 个成团星系群）、宇宙网（18 个星系团节点 + 纤维结构），终点是可观测宇宙视界（CMB 最后散射面 + 视界内均匀星系海，共动半径约 465 亿光年），左半屏拖动旋转、右半屏拖动平移、双指/滚轮缩放，无 HUD / UI / 其它模式。zengine 仓库（原 `games/wuxia` 武侠 demo）不再维护，宇宙工程已整体迁入 `godot/universe/`。
 
 约束：**只有手机**。实测 arm64 本机可跑官方 Godot 4.3 Linux 编辑器 headless 导出，所以主线闭环完全在设备侧；云端 CI 只作为可选出包路径。
 
@@ -33,7 +33,7 @@ CLI 在 proot 里以 `/root/workspace` 为工作目录（宿主 `persist/workspa
 ## 准备
 
 - Node 22：proot 自带，无需安装
-- Godot 4.7.2 arm64 编辑器：`/root/workspace/.godot-bin/Godot_v4.7.2-stable_linux.arm64`；Web 导出模板在 `~/.local/share/godot/export_templates/4.7.2.stable/`（`scripts/godot-upgrade.mjs` 由 guard 幂等安装，失败回退 4.3）
+- Godot 4.3 arm64 编辑器：`/root/workspace/.godot-bin/Godot_v4.3-stable_linux.arm64`；Web 导出模板在 `~/.local/share/godot/export_templates/4.3.stable/`
 - 截图（可选）：`Xvfb :99 -screen 0 1280x720x24 -nolisten tcp`、`xdotool`、Mesa llvmpipe
 - 云端路径才需要 GitHub token：`/root/workspace/.github-token`（或 `GITHUB_TOKEN`），需 `actions: write`；**不要写进仓库**
 
@@ -55,7 +55,7 @@ node scripts/godot-watch.mjs        # 监听 godot/universe，启动时先构建
 
 > 导出必须先落到干净暂存目录再同步：Godot 不会覆盖 `/sdcard` 上已存在的 `index.pck`。
 
-移植进来的其它 Godot 工程（如 `godot/pong`）也能走同一条闭环：设备侧 `GODOT_PROJECT=godot/pong node scripts/godot-watch.mjs`，云端则 `workflow_dispatch` 时把 `project` 输入填成 `godot/pong`；前提是工程自带 `Web` 导出预设且为 4.7 / GL Compatibility。
+移植进来的其它 Godot 工程（如 `godot/pong`）也能走同一条闭环：设备侧 `GODOT_PROJECT=godot/pong node scripts/godot-watch.mjs`，云端则 `workflow_dispatch` 时把 `project` 输入填成 `godot/pong`；前提是工程自带 `Web` 导出预设且为 4.3 / GL Compatibility。
 
 ## 云端导出（可选）
 
@@ -109,5 +109,11 @@ node scripts/download_release.mjs --conn 8 --out /sdcard/Download/wb.apk
 
 - 这是"改文本 → 自动出包 → 自动刷新"的**离线迭代**，不是运行时 AI 推理
 - Web 导出产物的 wasm 内存受手机限制；COOP/COEP 头由静态服务提供
-- 官方 Godot 4.7.2 有 `linux.arm64` 编辑器构建，设备侧可直接 headless 导出；CI 用 `ubuntu-latest`（x86_64）只是可选路径，首次会下载约 1GB 导出模板（已加 `--retry 3`）
+- 官方 Godot 4.3 有 `linux.arm64` 编辑器构建，设备侧可直接 headless 导出；CI 用 `ubuntu-latest`（x86_64）只是可选路径，首次会下载约 1GB 导出模板（已加 `--retry 3`）
 - 产物形态：`index.html` / `index.js` / `index.wasm` / `index.pck` 及 worklet/worker 辅助文件；workflow 的 `Verify artifacts` 与静态服务都按这套命名处理
+
+## 引擎版本现状（2026-12-23 实测）
+
+- **云端 CI** 已升到 `4.7.2-stable`（`.github/workflows/build_godot_web.yml` 的 `GODOT_VERSION` / `GODOT_TEMPLATES_DIR`），四个工程都试导出成功，产物含 4.7 新增的 `index.audio.position.worklet.js`、`godotPoolSize` 等配置。
+- **设备侧主线仍是 4.3**：官方 `4.7.2-stable` 与 `4.8-stable` 的 `linux.arm64` 编辑器在本设备 proot 内 `--headless --quit` 正常，但 `--export-release Web` 必崩 `double free or corruption (out)`（模板文件与 CI 字节一致，非产物损坏）；4.3 导出正常。`scripts/godot-upgrade.mjs` 保留为自举工具（可通过服务的 `/__upgrade` 指定版本安装），`scripts/ensure-universe.mjs` 默认把 watch 指向 4.3，未来环境修复后设 `GODOT_DEVICE_BIN` 即可切换。
+- 因此要把 4.7 产物放到手机上，走 CI 出包 + `scripts/godot_web_deploy.mjs` 部署；设备侧 AI 改代码 -> 自动重导仍由 4.3 watch 承担。
