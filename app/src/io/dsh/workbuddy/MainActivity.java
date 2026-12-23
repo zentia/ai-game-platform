@@ -48,6 +48,7 @@ import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
+import android.widget.ScrollView;
 import android.widget.TextView;
 
 public class MainActivity extends Activity {
@@ -75,7 +76,7 @@ public class MainActivity extends Activity {
     private int wbFloatX, wbFloatY, wbFloatW, wbFloatH, wbFloatBarH;
     private float floatRawX, floatRawY;
     private int floatStartX, floatStartY, floatStartW, floatStartH;
-    private LinearLayout gamePanel;
+    private ScrollView gamePanel;
     private LinearLayout gameList;
     private TextView gamePanelInfo;
     private TextView godotHint;
@@ -564,8 +565,9 @@ public class MainActivity extends Activity {
             }
         });
 
-        gamePanel = new LinearLayout(this);
-        gamePanel.setOrientation(LinearLayout.VERTICAL);
+        // 面板用 ScrollView 兜底：横屏或游戏多时内容会超出屏幕，-2 在 FrameLayout 里
+        // 按 AT_MOST 收窄到可用高度，超出部分就能上下滑到游戏列表和底部快捷按钮。
+        gamePanel = new ScrollView(this);
         GradientDrawable card = new GradientDrawable();
         card.setColor(0xF0152038);
         card.setCornerRadius(20 * d);
@@ -576,34 +578,38 @@ public class MainActivity extends Activity {
             @Override public void onClick(View v) { /* 吃掉点击，别穿透到游戏 */ }
         });
         FrameLayout.LayoutParams gp = new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER);
-        gp.setMargins((int) (40 * d), 0, (int) (40 * d), 0);
+        gp.setMargins((int) (40 * d), (int) (24 * d), (int) (40 * d), (int) (24 * d));
         root.addView(gamePanel, gp);
+
+        LinearLayout body = new LinearLayout(this);
+        body.setOrientation(LinearLayout.VERTICAL);
+        gamePanel.addView(body, new ScrollView.LayoutParams(-1, -2));
 
         TextView title = new TextView(this);
         title.setText("AI 小游戏平台");
         title.setTextColor(Color.WHITE);
         title.setTextSize(19);
         title.setTypeface(Typeface.DEFAULT_BOLD);
-        gamePanel.addView(title, new LinearLayout.LayoutParams(-1, -2));
+        body.addView(title, new LinearLayout.LayoutParams(-1, -2));
 
         gamePanelInfo = new TextView(this);
         gamePanelInfo.setTextColor(0xFF9FB3D0);
         gamePanelInfo.setTextSize(12);
         LinearLayout.LayoutParams ip = new LinearLayout.LayoutParams(-1, -2);
         ip.topMargin = (int) (8 * d);
-        gamePanel.addView(gamePanelInfo, ip);
+        body.addView(gamePanelInfo, ip);
 
         gameList = new LinearLayout(this);
         gameList.setOrientation(LinearLayout.VERTICAL);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
         lp.topMargin = (int) (12 * d);
-        gamePanel.addView(gameList, lp);
+        body.addView(gameList, lp);
 
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(-1, -2);
         rp.topMargin = (int) (16 * d);
-        gamePanel.addView(row, rp);
+        body.addView(row, rp);
         row.addView(panelButton("游戏大厅", new View.OnClickListener() {
             @Override public void onClick(View v) {
                 switchTab(1);
