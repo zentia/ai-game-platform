@@ -115,12 +115,36 @@ async function ensureGodot() {
             { cwd: REPO_ROOT, timeout: 180000 }, () => {
                 try {
                     const j = JSON.parse(fs.readFileSync(status, 'utf8'));
-                    resolve(j.ok ? j.bin || newest : fallback);
+                    resolve({ bin: j.ok ? j.bin || newest : fallback, ok: !!j.ok });
                 } catch {
-                    resolve(fs.existsSync(fallback) ? fallback : newest);
+                    resolve({ bin: fs.existsSync(fallback) ? fallback : newest, ok: false });
                 }
             });
     });
+}
+
+/** 引擎版本切换时换掉仍在跑的旧 watch（它们的 GODOT_BIN 是启动那一刻的）。 */
+function switchWatchEngine(ids, bin) {
+    const state = '/root/workspace/.godot-watch-engine';
+    let prev = '';
+    try { prev = fs.readFileSync(state, 'utf8').trim(); } catch {}
+    if (prev === path.basename(bin)) return false;
+    try {
+        for (const d of fs.readdirSync('/proc')) {
+            if (!/^\d+$/.test(d) || Number(d) === process.pid) continue;
+            let cmd = '';
+            try { cmd = fs.readFileSync('/proc/' + d + '/cmdline', 'utf8'); }
+            catch { continue; }
+            if (cmd.includes('godot-watch.mjs')) {
+                try { process.kill(Number(d), 'SIGTERM'); } catch {}
+            }
+        }
+    } catch {}
+    for (const id of ids) {
+        try { fs.unlinkSync(path.join(PID_DIR, '.universe-watch-' + id + '.pid')); } catch {}
+    }
+    fs.writeFileSync(state, path.basename(bin));
+    return true;
 }
 
 function launch(script, logPath, env = {}, extraArgs = []) {
@@ -158,9 +182,6 @@ function launch(script, logPath, env = {}, extraArgs = []) {
             if (await portUp()) break;
         }
     }
-    // 引擎升级：装好新版才把 GODOT_BIN 指过去，否则 watch 继续用 4.3。
-    const godotBin = await ensureGodot();
-    started.push('godot:' + path.basename(godotBin));
     // 自动发现 godot/<id>/project.godot：每新增一个工程就多一个小游戏与一条自动出包 watch。
     const godotDir = path.join(REPO_ROOT, 'godot');
     let ids = [];
@@ -169,6 +190,15 @@ function launch(script, logPath, env = {}, extraArgs = []) {
             .filter((e) => e.isDirectory() && fs.existsSync(path.join(godotDir, e.name, 'project.godot')))
             .map((e) => e.name);
     } catch {}
+    // 引擎升级：装好新版才把 GODOT_BIN 指过去，否则 watch 继续用 4.3；
+    // 版本变化时杀掉旧 watch，让下面的存活检查重新拉起带新引擎的进程。
+    const godot = await ensureGodot();
+    const godotBin = godot.bin;
+    started.push('godot:' + path.basename(godotBin));
+    if (godot.ok && switchWatchEngine(ids, godotBin)) {
+        await sleep(600);
+        started.push('watch-engine-switch');
+    }
     for (const id of ids) {
         const pidFile = path.join(PID_DIR, '.universe-watch-' + id + '.pid');
         let pid = 0;
