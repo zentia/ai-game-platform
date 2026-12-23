@@ -13,9 +13,25 @@ var _move_origin := Vector2.ZERO
 var _last_look := Vector2.ZERO
 var _last_sz := Vector2i.ZERO
 var _check_t := 0.0
+var _dbg: Label
+var _look_hits := 0
+var _move_hits := 0
+
+
+func _dbg_ready() -> void:
+	var cl := CanvasLayer.new()
+	cl.layer = 100
+	_dbg = Label.new()
+	_dbg.text = "READY"
+	_dbg.position = Vector2(400, 20)
+	_dbg.add_theme_font_size_override("font_size", 22)
+	_dbg.modulate = Color(0.4, 1.0, 0.6)
+	cl.add_child(_dbg)
+	add_child(cl)
 
 
 func _ready() -> void:
+	_dbg_ready()
 	if not OS.has_feature("web"):
 		return
 	_setup_viewport.call_deferred()
@@ -87,14 +103,17 @@ func _unhandled_input(event: InputEvent) -> void:
 				_look_index = -1
 	elif event is InputEventScreenDrag:
 		var d := event as InputEventScreenDrag
+		_dbg.text = "D pos=%s vp=%s mi=%d li=%d mv=%d lk=%d" % [d.position, vp, _move_index, _look_index, _move_hits, _look_hits]
 		# 按当前触点所在半屏硬约束：左半屏只移动、右半屏只转视角，
 		# 即使两个 index 意外相同也不会串。
 		if d.index == _move_index:
+			_move_hits += 1
 			if d.position.x < vp.x * 0.5:
 				_apply_move((d.position - _move_origin) / JOY_RADIUS)
 			else:
 				_apply_move(Vector2.ZERO) # 划出左半屏时立刻松开，避免卡住移动
 		elif d.index == _look_index and d.position.x >= vp.x * 0.5:
+			_look_hits += 1
 			# Web 导出下注入的 InputEventMouseMotion 不进 viewport 输入分发，
 			# 直接旋转资产的 CameraObject（水平）和它的 Camera3D（俯仰），口径与
 			# camera_script.gd 一致：sensibility 0.05 / 10，俯仰夹在 ±90 度。
