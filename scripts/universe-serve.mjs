@@ -215,6 +215,9 @@ http.createServer(async (req, res) => {
             viewport = /viewport_width=(\d+)/.exec(proj)?.[1] + 'x' + /viewport_height=(\d+)/.exec(proj)?.[1];
         } catch {}
         s.dirty = (await git('status', '--porcelain', '--untracked-files=no')).out.split('\n').filter(Boolean).slice(0, 20);
+        try {
+            s.diag = fs.readFileSync('/root/workspace/.diag.log', 'utf8').trim().split('\n').slice(-6);
+        } catch {}
         res.end(JSON.stringify({ ...s, viewport, intervalMs: SYNC_MS, enabled: SYNC_ENABLED }));
         return;
     }
