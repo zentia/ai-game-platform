@@ -35,26 +35,20 @@ func _process(_delta):
 
 
 func _finish() -> void:
-	_report("begin path=" + next_scene_path + " mode=" + str(load_mode))
 	CogitoGlobals.debug_log(true, "loading_screen.gd", "Attempting to load " + next_scene_path)
 	await get_tree().create_timer(forced_delay).timeout
-	_report("timer done")
 	var new_scene_packed: PackedScene
 	if OS.has_feature("web"):
 		new_scene_packed = load(next_scene_path) as PackedScene
 	else:
 		new_scene_packed = ResourceLoader.load_threaded_get(next_scene_path) as PackedScene
-	_report("loaded packed=" + str(new_scene_packed))
 	if not new_scene_packed:
 		CogitoGlobals.debug_log(true, "loading_screen.gd", "Failed to load " + next_scene_path)
 		queue_free()
 		return
 	var new_scene_node = new_scene_packed.instantiate()
-	_report("instantiated " + str(new_scene_node))
 	var current_scene = get_tree().current_scene # Stores currently active scene so it can be set later
-	_report("before add_child")
 	get_tree().get_root().add_child(new_scene_node) # Adds the instatiated new scene as a node.
-	_report("after add_child")
 	
 	CogitoGlobals.debug_log(true, "loading_screen.gd", "Load_mode is " + str(load_mode) )
 	
@@ -73,18 +67,13 @@ func _finish() -> void:
 			CogitoSceneManager.load_scene_state(next_scene_state_filename,"temp") # Loading temp scene state
 			CogitoSceneManager.load_player_state(CogitoSceneManager._current_player_node,"temp") # Loading temp player state.
 	
-	_report("before set current_scene")
 	get_tree().current_scene = new_scene_node # Assigns new scene as current scene
-	_report("after set current_scene")
 	
 	if connector_name != "": #If a connector name has been passed, move the player to it. This requires the target scene to have a cogito scene script attached to it's root scene node.
 		new_scene_node.move_player_to_connector(connector_name)
 		
-	_report("before queue_free")
 	current_scene.queue_free() # Removing previous scene.
-	_report("done")
 
 
-func _report(msg: String) -> void:
 	if OS.has_feature("web"):
 		JavaScriptBridge.eval("fetch('/__diag?d=' + encodeURIComponent('LOADSCREEN " + msg.replace("'", " ") + "'))")
