@@ -876,7 +876,13 @@ public class MainActivity extends Activity {
                 if (v == godotWeb && url != null && url.startsWith(GODOT_URL)) {
                     String rest = url.substring(GODOT_URL.length());
                     if (rest.isEmpty() || rest.startsWith("?")) v.evaluateJavascript(HIDE_BACK_LINK, null);
-                    currentGameId = rest.isEmpty() || rest.startsWith("__") ? "" : rest.split("/")[0];
+                    String id = rest.isEmpty() || rest.startsWith("__") || rest.startsWith("?")
+                            ? "" : rest.split("/")[0];
+                    // 大厅卡片链接进/出游戏也要按声明方向旋转（switchGame 之外的一条路径）。
+                    if (!id.equals(currentGameId)) {
+                        currentGameId = id;
+                        applyGameOrientation(id);
+                    }
                     if (currentTab == 1) applyChrome();
                     if (gamePanel != null && gamePanel.getVisibility() == View.VISIBLE) loadGames();
                 }
