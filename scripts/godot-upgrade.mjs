@@ -33,10 +33,24 @@ function run(bin, args) {
         (err, stdout, stderr) => resolve({ ok: !err, out: String(stdout) + String(stderr) })));
 }
 
+const SERVE_URL = process.env.GODOT_UPGRADE_URL || 'http://127.0.0.1:18083';
+
 async function fetchTo(url, dest) {
     const r = await fetch(url, { signal: AbortSignal.timeout(600000) });
     if (!r.ok) throw new Error('HTTP ' + r.status);
     fs.writeFileSync(dest, Buffer.from(await r.arrayBuffer()));
+}
+
+/** sdcard 是 FUSE，adb push 的文件属另一个 uid，proot 的 App uid 读不到；
+ *  此时走 adb reverse 指向的 PC 本地服务一次性下发，装好后文件常驻 proot。 */
+async function stageTo(src, dest) {
+    try {
+        fs.copyFileSync(src, dest);
+        return;
+    } catch (e) {
+        if (e.code !== 'EACCES' && e.code !== 'EPERM') throw e;
+    }
+    await fetchTo(SERVE_URL + '/' + path.basename(src), dest);
 }
 
 async function main() {
@@ -47,13 +61,9 @@ async function main() {
         if (v.ok && v.out.includes(VERSION)) {
             result.steps.push('editor: already installed');
         } else {
-            let src = path.join(STAGE, BIN_NAME);
-            if (!fs.existsSync(src) && process.env.GODOT_UPGRADE_URL) {
-                await fetchTo(process.env.GODOT_UPGRADE_URL + '/' + BIN_NAME, BIN);
-                src = BIN;
-            }
+            const src = path.join(STAGE, BIN_NAME);
             if (!fs.existsSync(src)) throw new Error('editor binary missing: ' + src);
-            if (src !== BIN) fs.copyFileSync(src, BIN);
+            await stageTo(src, BIN);
             fs.chmodSync(BIN, 0o755);
             v = await run(BIN, ['--version']);
             if (!v.ok || !v.out.includes(VERSION)) throw new Error('editor --version failed: ' + v.out.slice(-200));
@@ -68,7 +78,7 @@ async function main() {
             if (!fs.existsSync(STAGE)) throw new Error('template stage missing: ' + STAGE);
             fs.mkdirSync(TPL, { recursive: true });
             const files = fs.readdirSync(STAGE).filter((f) => f === 'version.txt' || f.startsWith('web'));
-            for (const f of files) fs.copyFileSync(path.join(STAGE, f), path.join(TPL, f));
+            for (const f of files) await stageTo(path.join(STAGE, f), path.join(TPL, f));
             if (!fs.existsSync(verFile) || fs.readFileSync(verFile, 'utf8').trim() !== TPL_DIR) {
                 throw new Error('template version.txt mismatch');
             }
