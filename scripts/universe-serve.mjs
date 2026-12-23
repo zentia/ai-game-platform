@@ -209,11 +209,42 @@ http.createServer(async (req, res) => {
         catch {}
         bin = new URL(req.url, 'http://localhost').searchParams.get('bin') || bin;
         if (!bin) { res.writeHead(400); res.end('no bin'); return; }
+        const q = new URL(req.url, 'http://localhost').searchParams;
+        const project = q.get('export');
+        if (project) {
+            const outDir = '/root/workspace/.engine-probe';
+            try { fs.mkdirSync(outDir, { recursive: true }); } catch {}
+            execFile(bin, ['--headless', '--path', project, '--export-release', 'Web',
+                outDir + '/index.html'], { cwd: REPO_ROOT, timeout: 120000 },
+                (err, stdout, stderr) => {
+                    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+                    res.end(JSON.stringify({ bin, project, ok: !err, code: err ? err.code : 0,
+                        out: (String(stdout) + String(stderr)).slice(-1000) }));
+                });
+            return;
+        }
         execFile(bin, ['--headless', '--quit'], { cwd: REPO_ROOT, timeout: 30000 },
             (err, stdout, stderr) => {
                 res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
                 res.end(JSON.stringify({ bin, ok: !err, code: err ? err.code : 0,
                     out: (String(stdout) + String(stderr)).slice(-600) }));
+            });
+        return;
+    }
+    if (urlPath === '/__upgrade') {
+        const q = new URL(req.url, 'http://localhost').searchParams;
+        const status = q.get('status') || '/root/workspace/.godot-upgrade.json';
+        const env = { ...process.env, GODOT_UPGRADE_STATUS: status };
+        if (q.get('version')) env.GODOT_VERSION = q.get('version');
+        if (q.get('templatesDir')) env.GODOT_TEMPLATES_DIR = q.get('templatesDir');
+        if (q.get('url')) env.GODOT_UPGRADE_URL = q.get('url');
+        execFile(process.execPath, [path.join(REPO_ROOT, 'scripts', 'godot-upgrade.mjs')],
+            { cwd: REPO_ROOT, env, timeout: 300000 }, (err, stdout, stderr) => {
+                let result = null;
+                try { result = JSON.parse(fs.readFileSync(status, 'utf8')); } catch {}
+                res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+                res.end(JSON.stringify({ ok: !err, result,
+                    out: (String(stdout) + String(stderr)).slice(-400) }));
             });
         return;
     }
