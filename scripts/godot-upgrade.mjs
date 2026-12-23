@@ -20,6 +20,7 @@ const TPL = `/root/.local/share/godot/export_templates/${TPL_DIR}`;
 const STAGE = `/sdcard/Download/godot-${VERSION.replace(/-stable$/, '')}`;
 const STATUS = '/root/workspace/.godot-upgrade.json';
 const LOG = '/root/workspace/.godot-upgrade.log';
+const VER_MARK = VERSION.replace(/-stable$/, '.stable');
 const FALLBACK_BIN = '/root/workspace/.godot-bin/Godot_v4.3-stable_linux.arm64';
 
 function log(s) {
@@ -58,7 +59,7 @@ async function main() {
     try {
         fs.mkdirSync(path.dirname(BIN), { recursive: true });
         let v = fs.existsSync(BIN) ? await run(BIN, ['--version']) : { ok: false, out: '' };
-        if (v.ok && v.out.includes(VERSION)) {
+        if (v.ok && (v.out.includes(VER_MARK) || v.out.includes(VERSION))) {
             result.steps.push('editor: already installed');
         } else {
             const src = path.join(STAGE, BIN_NAME);
@@ -66,7 +67,8 @@ async function main() {
             await stageTo(src, BIN);
             fs.chmodSync(BIN, 0o755);
             v = await run(BIN, ['--version']);
-            if (!v.ok || !v.out.includes(VERSION)) throw new Error('editor --version failed: ' + v.out.slice(-200));
+            if (!v.ok || !(v.out.includes(VER_MARK) || v.out.includes(VERSION)))
+                throw new Error('editor --version failed: ' + v.out.slice(-200));
             result.steps.push('editor: installed ' + v.out.trim().split('\n')[0]);
         }
         result.engineVersion = v.out.trim().split('\n')[0];
