@@ -45,7 +45,10 @@ async function doSync() {
     syncState = { ...syncState, busy: true };
     let s = { status: 'idle', head: '', remote: '', reason: '', last: new Date().toISOString(), busy: false };
     try {
-        const f = await git('fetch', '--quiet', 'origin', 'main');
+        // 设备侧是浅 git 元数据（可能没有 refs/remotes/origin/main）；
+        // 显式写 refspec，否则 rev-parse origin/main 为空、merge-base 误报「本地有独立提交」。
+        const f = await git('fetch', '--quiet', 'origin',
+                '+refs/heads/main:refs/remotes/origin/main');
         if (!f.ok) throw new Error('git fetch 失败: ' + (f.err || f.out));
         s.head = (await git('rev-parse', '--short', 'HEAD')).out;
         s.remote = (await git('rev-parse', '--short', 'origin/main')).out;
