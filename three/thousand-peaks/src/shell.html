@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<title>Dragon of a Thousand Peaks</title>
+<style>
+  html,body{margin:0;height:100%;background:#000;overflow:hidden;color:#cfd6e4;
+    font-family:"Iowan Old Style","Palatino Linotype",Palatino,"Book Antiqua",Georgia,serif}
+  #canvas{position:fixed;inset:0;width:100vw;height:100vh;display:block;cursor:pointer;touch-action:none}
+  #hint{position:fixed;right:22px;bottom:20px;width:26px;height:26px;opacity:0;transition:opacity 1.2s;pointer-events:none}
+  #hint svg{width:100%;height:100%;fill:none;stroke:#dfe6f2;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;filter:drop-shadow(0 0 3px #000)}
+  #load{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#000;transition:opacity 1.2s}
+  #load i{width:34px;height:34px;border-radius:50%;border:2px solid #2a3140;border-top-color:#ffb070;animation:sp 1s linear infinite}
+  @keyframes sp{to{transform:rotate(360deg)}}
+  #err{position:fixed;left:8px;top:8px;font:11px/1.35 ui-monospace,Menlo,monospace;color:#ff8a7a;white-space:pre-wrap;max-width:70vw;pointer-events:none}
+  #bar{position:fixed;left:0;bottom:0;height:2px;width:0;background:linear-gradient(90deg,#6fb4ff,#ff8a3c);opacity:.0;transition:opacity .6s}
+  body.paused #bar, body.dbg #bar{opacity:.8}
+  /* WorkBuddy: 手机 WebView 无键盘，把 90_main.js 的 keydown 控制映射成可点按钮 */
+  #tb{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom) + 12px);transform:translateX(-50%);
+    display:flex;gap:8px;z-index:3}
+  #tb button{background:rgba(13,20,36,.62);color:#dfe6f2;border:1px solid rgba(120,150,200,.45);
+    border-radius:20px;padding:7px 13px;font:13px system-ui,sans-serif;white-space:nowrap}
+</style>
+<!-- WorkBuddy 适配：在 K.q 解析前给移动 WebView 设置降档参数。
+     shadow 默认 4096 的 PCFSoft 阴影贴图在手机 GPU 上极易 OOM；dbg 让 K.fail 的错误
+     显示到 #err，便于排查。?nomobile 可保留上游原始行为。 -->
+<script>
+(function(){
+  var u=new URL(location.href),q=u.searchParams,changed=false;
+  if(!q.has('nomobile') && /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)){
+    if(!q.has('shadow')){q.set('shadow','1024');changed=true}
+    if(!q.has('dbg')){q.set('dbg','');changed=true}
+    // 配乐由 9 个 worker 合成 90 秒立体声（约 570 MB 临时缓冲），移动端默认关闭
+    if(!q.has('audio') && !q.has('noaudio')){q.set('noaudio','');changed=true}
+  }
+  if(changed) history.replaceState(null,'',u.pathname+'?'+q.toString()+u.hash);
+  addEventListener('error',function(e){
+    fetch('/__diag?d='+encodeURIComponent(JSON.stringify({p:location.pathname,
+      js:e.message,src:e.filename,line:e.lineno})),{cache:'no-store'}).catch(function(){});
+  });
+})();
+</script>
+</head>
+<body>
+<canvas id="canvas"></canvas>
+<div id="hint"><svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9H4z"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/></svg></div>
+<div id="bar"></div>
+<div id="load"><i></i></div>
+<div id="err"></div>
+<div id="tb">
+  <button data-code="ArrowLeft" type="button">-5s</button>
+  <button data-code="Space" type="button">暂停 / 播放</button>
+  <button data-code="ArrowRight" type="button">+5s</button>
+  <button data-code="KeyM" type="button">静音</button>
+  <button data-code="KeyR" type="button">重播</button>
+  <button data-nav="audio" type="button">配乐</button>
+</div>
+<script>
+document.addEventListener('click',function(e){
+  var b=e.target && e.target.closest && e.target.closest('#tb button[data-code],#tb button[data-nav]');
+  if(!b) return;
+  if(b.dataset.nav==='audio'){
+    var u=new URL(location.href);
+    if(u.searchParams.has('noaudio')){u.searchParams.delete('noaudio');u.searchParams.set('audio','')}
+    else {u.searchParams.delete('audio');u.searchParams.set('noaudio','')}
+    location.href=u.toString(); return;
+  }
+  window.dispatchEvent(new KeyboardEvent('keydown',{code:b.dataset.code,bubbles:true}));
+});
+</script>
+<!--THREE-->
+<!--MODULES-->
+</body>
+</html>

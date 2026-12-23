@@ -244,14 +244,15 @@ function launch(script, logPath, env = {}, extraArgs = []) {
         });
         started.push('watch:' + id + ':' + npid);
     }
-    // three.js 旁路：three/<id>/index.html 即一个小游戏；没有导出步骤，
-    // 由 three-watch.mjs 直接同步源文件并 bump __build。不进 Godot 的 ids（引擎切换无关）。
+    // three.js 旁路：three/<id>/ 含 index.html 或 build.mjs 即一个小游戏；没有 Godot 导出步骤，
+    // 由 three-watch.mjs 同步源文件（可选跑 build.mjs 内联）并 bump __build。不进 Godot 的 ids。
     const threeDir = path.join(REPO_ROOT, 'three');
     let threeIds = [];
     try {
         threeIds = fs.readdirSync(threeDir, { withFileTypes: true })
             .filter((e) => e.isDirectory() && !e.name.startsWith('_') &&
-                fs.existsSync(path.join(threeDir, e.name, 'index.html')))
+                (fs.existsSync(path.join(threeDir, e.name, 'index.html')) ||
+                    fs.existsSync(path.join(threeDir, e.name, 'build.mjs'))))
             .map((e) => e.name);
     } catch {}
     for (const id of threeIds) {

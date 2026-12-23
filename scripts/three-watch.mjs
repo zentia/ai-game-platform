@@ -12,6 +12,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -25,6 +26,8 @@ const CDN = process.env.THREE_CDN || 'https://unpkg.com/three@0.187.0/build';
 // r187 的 three.module.js 相对 import './three.core.js'，两个文件都要部署。
 const VENDOR_FILES = ['three.module.js', 'three.core.js'];
 const SKIP_DIRS = new Set(['.git', 'node_modules']);
+// 项目自带的 build.mjs 会在 deploy 之后往部署目录写 index.html（例如把多个模块内联成单页）。
+const BUILD = path.join(PROJECT, 'build.mjs');
 
 // 与 godot-watch.mjs 完全一致的刷新/诊断片段，页面轮询本目录的 __build。
 const SNIPPET = `<script>/* auto-reload */
@@ -107,14 +110,25 @@ function deploy() {
     fs.mkdirSync(DEPLOY, { recursive: true });
     for (const f of fs.readdirSync(PROJECT)) {
         const src = path.join(PROJECT, f);
-        if (!fs.statSync(src).isFile() || f.startsWith('.')) continue;
+        if (!fs.statSync(src).isFile() || f.startsWith('.') || f === 'build.mjs') continue;
         fs.copyFileSync(src, path.join(DEPLOY, f));
     }
+}
+
+function build() {
+    if (!fs.existsSync(BUILD)) return;
+    execFileSync(process.execPath, [BUILD, DEPLOY], { cwd: PROJECT, stdio: 'pipe' });
+}
+
+function injectSnippet() {
     const htmlPath = path.join(DEPLOY, 'index.html');
     const html = fs.readFileSync(htmlPath, 'utf8');
     if (!html.includes('auto-reload')) {
         fs.writeFileSync(htmlPath, html.replace('</body>', SNIPPET + '</body>'));
     }
+}
+
+function finish() {
     fs.writeFileSync(path.join(DEPLOY, '__build'), String(Date.now()));
     console.log(new Date().toISOString(), 'DEPLOY OK ->', DEPLOY);
 }
@@ -131,6 +145,9 @@ async function loop() {
         await ensureVendor();
         copyVendor();
         deploy();
+        build();
+        injectSnippet();
+        finish();
     } catch (e) {
         console.error(new Date().toISOString(), 'DEPLOY FAILED', String(e).slice(0, 400));
     }

@@ -32,7 +32,7 @@ CLI 在 proot 里以 `/root/workspace` 为工作目录（宿主 `persist/workspa
 
 ## three.js 旁路（无引擎出包）
 
-`three/<id>/` 下每个带 `index.html` 的目录也是一个小游戏，`ensure-universe.mjs` 自动发现并各起一条 `scripts/three-watch.mjs`。它与 Godot 主线并列、共用 18082 与大厅：
+`three/<id>/` 下每个带 `index.html`（或 `build.mjs`）的目录也是一个小游戏，`ensure-universe.mjs` 自动发现并各起一条 `scripts/three-watch.mjs`。它与 Godot 主线并列、共用 18082 与大厅：
 
 - **没有导出步骤**：JS 源文件即产物，watch 用内容哈希快照监听变化，把文件同步到 `godot-web/<id>/`，注入与 `godot-watch.mjs` 相同的自动刷新片段，写 `__build` 触发页面重载
 - **vendor 本地化**：服务有 `COEP: require-corp`，CDN 脚本会被拦；首次运行把 `three.module.js` + `three.core.js`（r187，后者是前者的相对 import）下到 gitignored 的 `dl/three/`，再部署到共享的 `godot-web/_three/`，页面用 importmap 映射 `"three": "/_three/three.module.js"`。`THREE_CDN` 可换源，也可手动放文件到 `dl/three/`
@@ -40,6 +40,15 @@ CLI 在 proot 里以 `/root/workspace` 为工作目录（宿主 `persist/workspa
 - `renderer.domElement.id = 'canvas'` 可复用现有刷新片段里的 canvas 尺寸/触摸诊断
 
 这是渲染层的旁路验证：`selfcheck.mjs` / `godot-shot.mjs` 的 Xvfb 截图与 xdotool 注入仍只覆盖 Godot 工程，three.js 游戏没有等价的真实渲染自检。
+
+### 千峰之龙（内联构建旁路）
+
+`three/thousand-peaks/` 是 [0xCodez/thousand-peaks](https://github.com/0xCodez/thousand-peaks)（MIT，含 three.js r180 的 MIT 声明，见目录内 `LICENSE` 与 `vendor/THREE-LICENSE`；取上游 `09a8c7e`）的适配版：90 秒纯代码生成的 three.js 影片，14 个 `src/NN_*.js` 模块共享 `window.K`，无 import、无素材、无网络请求。
+
+- **`build.mjs` 钩子**：项目自带 `build.mjs` 时，`three-watch.mjs` 在同步文件后跑它、把 `src/` 14 个模块与 `vendor/three.iife.min.js` 内联成部署目录里的单个 `index.html`（约 1.6 MB，照上游 `tools/build.mjs` 的结构）。因此 AI 改 `src/02_film.js` 等纯文本 → watch 重建 → 页面自动刷新，仓库里不存生成物。自包含单页天然规避 `COEP: require-corp` 与 importmap/CDN 问题
+- **移动端降档**：`src/shell.html` 在 `K.q` 解析前用 `history.replaceState` 写入 `shadow=1024`（上游默认 4096 阴影贴图）与 `dbg`（让 `K.fail` 错误显示到 `#err`）；`noaudio` 默认跳过 9 个 worker、约 570 MB 的 90 秒配乐合成，`?audio` 或「配乐」按钮可开启。`?nomobile` 恢复上游原行为
+- **触摸控制**：手机无键盘，底部按钮派发合成 `KeyboardEvent` 到 `90_main.js` 的 keydown 处理（-5s / 暂停 / +5s / 静音 / 重播 / 配乐）；canvas id 改为 `canvas` 复用现有诊断片段，`window.onerror` 上报 `/__diag`，便于在 `.diag.log` 里排查 WebGL 失败
+- 上游桌面基准为 1080p / Apple M4 约 20–30 ms 一帧，手机 WebView 上靠 `90_main.js` 的自适应分辨率降档，实际帧率与 WebGL2 渲染仍需在 App 里确认
 
 ## 准备
 
