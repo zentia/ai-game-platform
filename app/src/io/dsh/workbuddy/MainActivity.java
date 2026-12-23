@@ -70,7 +70,6 @@ public class MainActivity extends Activity {
     private FrameLayout wbFloat;
     private LinearLayout wbFloatBar;
     private TextView wbFloatTitle;
-    private View wbFloatResize;
     private boolean wbFloatVisible = false;
     private boolean wbFloatMin = false;
     private int wbFloatX, wbFloatY, wbFloatW, wbFloatH, wbFloatBarH;
@@ -332,7 +331,7 @@ public class MainActivity extends Activity {
         return sb.toString();
     }
 
-    /** WorkBuddy 悬浮容器：标题栏拖动、右下角缩放、可收起/关闭；内容就是原来的 web。 */
+    /** WorkBuddy 悬浮容器：标题栏拖动、左上角缩放、可收起/关闭；内容就是原来的 web。 */
     private FrameLayout createWorkbuddyFloat() {
         final float d = getResources().getDisplayMetrics().density;
         wbFloatBarH = (int) (36 * d);
@@ -360,6 +359,37 @@ public class MainActivity extends Activity {
         wbFloatBar.setBackground(barBg);
         wbFloatBar.setVisibility(View.GONE);
         box.addView(wbFloatBar, new FrameLayout.LayoutParams(-1, wbFloatBarH, Gravity.TOP));
+
+        // 缩放放在标题栏左上角，避免右下角把手挡住输入框的发送按钮。
+        TextView scale = new TextView(this);
+        scale.setText("↘");
+        scale.setTextColor(0xFFBBD0FF);
+        scale.setTextSize(15);
+        scale.setGravity(Gravity.CENTER);
+        scale.setContentDescription("拖动缩放悬浮窗");
+        wbFloatBar.addView(scale, new LinearLayout.LayoutParams((int) (40 * d), -1));
+        scale.setOnTouchListener(new View.OnTouchListener() {
+            @Override public boolean onTouch(View v, android.view.MotionEvent e) {
+                int a = e.getActionMasked();
+                if (a == android.view.MotionEvent.ACTION_DOWN) {
+                    floatRawX = e.getRawX(); floatRawY = e.getRawY();
+                    floatStartW = wbFloatW; floatStartH = wbFloatH;
+                    return true;
+                }
+                if (a == android.view.MotionEvent.ACTION_MOVE) {
+                    int mw = getResources().getDisplayMetrics().widthPixels;
+                    int mh = getResources().getDisplayMetrics().heightPixels;
+                    wbFloatW = Math.max((int) (240 * d), Math.min(mw - wbFloatX,
+                            (int) (floatStartW + e.getRawX() - floatRawX)));
+                    wbFloatH = Math.max((int) (200 * d), Math.min(mh - wbFloatY,
+                            (int) (floatStartH + e.getRawY() - floatRawY)));
+                    applyFloatLayout();
+                    return true;
+                }
+                if (a == android.view.MotionEvent.ACTION_UP) { saveFloatRect(); return true; }
+                return false;
+            }
+        });
 
         wbFloatTitle = new TextView(this);
         wbFloatTitle.setText("WorkBuddy · 拖动移动");
@@ -410,37 +440,6 @@ public class MainActivity extends Activity {
         });
         wbFloatBar.addView(close, new LinearLayout.LayoutParams((int) (40 * d), -1));
 
-        wbFloatResize = new View(this);
-        GradientDrawable rh = new GradientDrawable();
-        rh.setColor(0xFF4C8DFF);
-        rh.setCornerRadius(6 * d);
-        wbFloatResize.setBackground(rh);
-        FrameLayout.LayoutParams rlp = new FrameLayout.LayoutParams(
-                (int) (22 * d), (int) (22 * d), Gravity.BOTTOM | Gravity.END);
-        rlp.setMargins(0, 0, (int) (4 * d), (int) (4 * d));
-        box.addView(wbFloatResize, rlp);
-        wbFloatResize.setOnTouchListener(new View.OnTouchListener() {
-            @Override public boolean onTouch(View v, android.view.MotionEvent e) {
-                int a = e.getActionMasked();
-                if (a == android.view.MotionEvent.ACTION_DOWN) {
-                    floatRawX = e.getRawX(); floatRawY = e.getRawY();
-                    floatStartW = wbFloatW; floatStartH = wbFloatH;
-                    return true;
-                }
-                if (a == android.view.MotionEvent.ACTION_MOVE) {
-                    int mw = getResources().getDisplayMetrics().widthPixels;
-                    int mh = getResources().getDisplayMetrics().heightPixels;
-                    wbFloatW = Math.max((int) (240 * d), Math.min(mw - wbFloatX,
-                            (int) (floatStartW + e.getRawX() - floatRawX)));
-                    wbFloatH = Math.max((int) (200 * d), Math.min(mh - wbFloatY,
-                            (int) (floatStartH + e.getRawY() - floatRawY)));
-                    applyFloatLayout();
-                    return true;
-                }
-                if (a == android.view.MotionEvent.ACTION_UP) { saveFloatRect(); return true; }
-                return false;
-            }
-        });
         return box;
     }
 
@@ -460,7 +459,6 @@ public class MainActivity extends Activity {
         lp.leftMargin = floating ? wbFloatX : 0;
         lp.topMargin = floating ? wbFloatY : 0;
         wbFloatBar.setVisibility(floating ? View.VISIBLE : View.GONE);
-        wbFloatResize.setVisibility(floating && !wbFloatMin ? View.VISIBLE : View.GONE);
         wbFloatTitle.setText(wbFloatMin ? "WorkBuddy（已收起，点 — 展开）" : "WorkBuddy · 拖动移动");
         FrameLayout.LayoutParams wlp = (FrameLayout.LayoutParams) web.getLayoutParams();
         int sw = getResources().getDisplayMetrics().widthPixels;

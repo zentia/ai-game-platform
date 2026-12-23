@@ -154,6 +154,6 @@ node scripts/download_release.mjs --conn 8 --out /sdcard/Download/wb.apk
 
 `app/src/io/dsh/workbuddy/MainActivity.java` 把 WorkBuddy 的 `web` WebView 常驻在一个 `FrameLayout wbFloat` 容器里：整页模式（tab=0）容器铺满、标题栏隐藏；游戏页（tab=1）点面板的「WorkBuddy 悬浮」把容器缩成浮窗叠在全屏 `godotWeb` 上，游戏 WebView 不隐藏、不暂停，页面照常轮询 `__build` 自动刷新，于是一边在 CLI 里改代码、一边能看到小游戏重新出包后的效果。
 
-浮窗标题栏可拖动、右下角把手可缩放、「—」收起成一条标题栏、「×」关闭；位置与尺寸持久化在 `wb_ui` prefs（`wb_float_*`），旋转后按当前屏幕尺寸钳制。`onBackPressed` 会先收起浮窗；`switchTab(0)` 与 `recreateWebView()` 都走 `applyFloatLayout()` 统一收口，避免重建 WebView 时把它挂回 root。游戏页不再因为打开 WorkBuddy 而旋转回竖屏。
+浮窗标题栏可拖动、**标题栏左上角的「↘」可拖动缩放**（原先右下角的蓝色把手会挡住输入框发送按钮，已移除）、「—」收起成一条标题栏、「×」关闭；位置与尺寸持久化在 `wb_ui` prefs（`wb_float_*`），旋转后按当前屏幕尺寸钳制。`onBackPressed` 会先收起浮窗；`switchTab(0)` 与 `recreateWebView()` 都走 `applyFloatLayout()` 统一收口，避免重建 WebView 时把它挂回 root。游戏页不再因为打开 WorkBuddy 而旋转回竖屏。
 
 浮窗里 CLI 页面用 **Android View 层整体等比缩放**，不改 DOM/CSS：CLI 是 flex 全屏布局，放开容器高度会把中间对话消息区挤没；`html{zoom}` 又会让页面只绘制上半部、下半部黑屏。`applyFloatLayout()` 按「浮窗尺寸 / 整屏尺寸」算出 `z`（下限 0.4），把 `web` 的 LayoutParams 放大到 `1/z`（布局视口与整页模式一致），再 `setScaleX/Y(z)` + pivot(0,0) 缩到浮窗内容区，绘制铺满；缩放把手改变尺寸时实时重算，退出浮窗恢复 1:1。触摸事件由 View 的缩放矩阵自动换算，登录页 iOA 与对话页消息列表都能完整看到、可点。
