@@ -135,4 +135,6 @@ node scripts/download_release.mjs --conn 8 --out /sdcard/Download/wb.apk
 - `godot/afpc/touch_control.gd`：`extends WebFpsTouchBase`，只设置 4 个 `play_char_move_*_action` 动作名；`CameraHolder/Camera` 结构与基类默认旋转口径（0.005 rad/px）吻合，无需覆盖。
 - `godot/cogito/touch_control.gd`：动作名正好是基类默认值，只覆盖 `_apply_look()`，按 `cogito_player.gd` 的口径转 `Body`/`Head`（0.25 度/像素）。
 
+基类的手势入口是 `_input()` 而不是 `_unhandled_input()`：COGITO 有全屏 HUD/UI，`emulate_mouse_from_touch` 产生的鼠标事件会被 Control 消费，`_unhandled_input` 收不到拖拽；实测改 `_input` 后左右半屏手势都正常（且基类不调 `set_input_as_handled`，不影响主菜单点按）。
+
 两套工程还各自在资产的相机/玩家脚本里让 Web 端忽略原生 `InputEventMouseMotion`（COGITO 保留 `emulate_mouse_from_touch` 供 UI 点按），否则 WebView 产生的全屏 mouse motion 会让左半屏既移动又转视角。Pong / Universe 是 2D 与其它交互，不套用这套第一人称框架。
