@@ -17,10 +17,17 @@ func _ready() -> void:
 	super._ready()
 
 
+func _input(event: InputEvent) -> void:
+	if event is InputEventScreenDrag:
+		var d := event as InputEventScreenDrag
+		_dbg.text = "D idx=%d pos=%s vp=%s mi=%d li=%d n=%d" % [d.index, d.position,
+			get_viewport().get_visible_rect().size, _move_index, _look_index, _look_n]
+	super._input(event)
+
+
 func _apply_look(delta: Vector2) -> void:
 	_look_n += 1
 	var player: Node = get_tree().get_first_node_in_group("Player")
-	_dbg.text = "LOOK n=%d d=%s player=%s" % [_look_n, delta, player]
 	var body: Node3D = player.get_node_or_null("Body") as Node3D if player else null
 	var head: Node3D = player.get_node_or_null("Body/Neck/Head") as Node3D if player else null
 	var sens: float = 0.25
