@@ -21,5 +21,6 @@ app/assets/cli-version.txt
 
 # 本机专用（含密钥，绝不提交）
 local/
+.github-token
 *.jks
 *.keystore

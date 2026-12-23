@@ -244,6 +244,28 @@ function launch(script, logPath, env = {}, extraArgs = []) {
         });
         started.push('watch:' + id + ':' + npid);
     }
+    // three.js 旁路：three/<id>/index.html 即一个小游戏；没有导出步骤，
+    // 由 three-watch.mjs 直接同步源文件并 bump __build。不进 Godot 的 ids（引擎切换无关）。
+    const threeDir = path.join(REPO_ROOT, 'three');
+    let threeIds = [];
+    try {
+        threeIds = fs.readdirSync(threeDir, { withFileTypes: true })
+            .filter((e) => e.isDirectory() && !e.name.startsWith('_') &&
+                fs.existsSync(path.join(threeDir, e.name, 'index.html')))
+            .map((e) => e.name);
+    } catch {}
+    for (const id of threeIds) {
+        const pidFile = path.join(PID_DIR, '.universe-watch-' + id + '.pid');
+        let pid = 0;
+        try { pid = parseInt(fs.readFileSync(pidFile, 'utf8').trim(), 10); } catch {}
+        if (pid && alive(pid)) continue;
+        const npid = launch('three-watch.mjs', WATCH_LOG, {
+            THREE_PROJECT: 'three/' + id,
+            THREE_GAME_ID: id,
+            GODOT_WEB_ROOT: WEB_ROOT,
+        });
+        started.push('three-watch:' + id + ':' + npid);
+    }
     // Screenshot tooling (scripts/godot-shot.mjs) needs a virtual display.
     if (!xvfbAlive() && fs.existsSync('/usr/bin/Xvfb')) {
         try { fs.unlinkSync('/tmp/.X99-lock'); } catch {}

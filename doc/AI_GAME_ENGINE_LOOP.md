@@ -30,6 +30,17 @@ App 没有顶部页签条：WorkBuddy 页和游戏页都是沉浸式，悬浮按
 
 CLI 在 proot 里以 `/root/workspace` 为工作目录（宿主 `persist/workspace`），`/sdcard` 已挂进容器（`app/src/io/dsh/workbuddy/Boot.java:273,277`）。把本仓库放到 `/root/workspace/workbuddy-godot` 并从那里启动 CLI，就会自动加载 `.mcp.json`。
 
+## three.js 旁路（无引擎出包）
+
+`three/<id>/` 下每个带 `index.html` 的目录也是一个小游戏，`ensure-universe.mjs` 自动发现并各起一条 `scripts/three-watch.mjs`。它与 Godot 主线并列、共用 18082 与大厅：
+
+- **没有导出步骤**：JS 源文件即产物，watch 用内容哈希快照监听变化，把文件同步到 `godot-web/<id>/`，注入与 `godot-watch.mjs` 相同的自动刷新片段，写 `__build` 触发页面重载
+- **vendor 本地化**：服务有 `COEP: require-corp`，CDN 脚本会被拦；首次运行把 `three.module.js` + `three.core.js`（r187，后者是前者的相对 import）下到 gitignored 的 `dl/three/`，再部署到共享的 `godot-web/_three/`，页面用 importmap 映射 `"three": "/_three/three.module.js"`。`THREE_CDN` 可换源，也可手动放文件到 `dl/three/`
+- **命名约束**：服务 MIME 表没有 `.mjs`，ESM 文件一律用 `.js`；游戏目录内不要放名为 `index.js` 的文件（`universe-serve.mjs` 会把它别名到 Godot 的共享 `_engine/`）
+- `renderer.domElement.id = 'canvas'` 可复用现有刷新片段里的 canvas 尺寸/触摸诊断
+
+这是渲染层的旁路验证：`selfcheck.mjs` / `godot-shot.mjs` 的 Xvfb 截图与 xdotool 注入仍只覆盖 Godot 工程，three.js 游戏没有等价的真实渲染自检。
+
 ## 准备
 
 - Node 22：proot 自带，无需安装
