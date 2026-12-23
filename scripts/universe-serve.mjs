@@ -116,6 +116,7 @@ function games() {
             id: e.name,
             name: meta.name || e.name,
             desc: meta.desc || '',
+            orientation: meta.orientation || '',
             entry: `/${encodeURIComponent(e.name)}/`,
             build,
         });

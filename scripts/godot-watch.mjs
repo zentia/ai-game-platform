@@ -162,7 +162,10 @@ async function build() {
         const m = /config\/name="([^"]*)"/.exec(fs.readFileSync(path.join(PROJECT, 'project.godot'), 'utf8'));
         if (m) name = m[1];
     } catch {}
-    fs.writeFileSync(path.join(DEPLOY, 'meta.json'), JSON.stringify({ name }));
+    // 工程可在 godot/<id>/meta.json 声明 {"orientation":"portrait"|"landscape"} 等元数据。
+    let meta = {};
+    try { meta = JSON.parse(fs.readFileSync(path.join(PROJECT, 'meta.json'), 'utf8')); } catch {}
+    fs.writeFileSync(path.join(DEPLOY, 'meta.json'), JSON.stringify({ ...meta, name: meta.name || name }));
     fs.writeFileSync(path.join(DEPLOY, '__build'), String(Date.now()));
     console.log(new Date().toISOString(), 'BUILD OK ->', DEPLOY);
 }

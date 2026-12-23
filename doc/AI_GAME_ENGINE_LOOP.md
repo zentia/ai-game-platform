@@ -157,3 +157,9 @@ node scripts/download_release.mjs --conn 8 --out /sdcard/Download/wb.apk
 浮窗标题栏可拖动、**标题栏左上角的「↘」可拖动缩放**（原先右下角的蓝色把手会挡住输入框发送按钮，已移除）、「—」收起成一条标题栏、「×」关闭；位置与尺寸持久化在 `wb_ui` prefs（`wb_float_*`），旋转后按当前屏幕尺寸钳制。`onBackPressed` 会先收起浮窗；`switchTab(0)` 与 `recreateWebView()` 都走 `applyFloatLayout()` 统一收口，避免重建 WebView 时把它挂回 root。游戏页不再因为打开 WorkBuddy 而旋转回竖屏。
 
 浮窗里 CLI 页面用 **Android View 层整体等比缩放**，不改 DOM/CSS：CLI 是 flex 全屏布局，放开容器高度会把中间对话消息区挤没；`html{zoom}` 又会让页面只绘制上半部、下半部黑屏。`applyFloatLayout()` 按「浮窗尺寸 / 整屏尺寸」算出 `z`（下限 0.4），把 `web` 的 LayoutParams 放大到 `1/z`（布局视口与整页模式一致），再 `setScaleX/Y(z)` + pivot(0,0) 缩到浮窗内容区，绘制铺满；缩放把手改变尺寸时实时重算，退出浮窗恢复 1:1。触摸事件由 View 的缩放矩阵自动换算，登录页 iOA 与对话页消息列表都能完整看到、可点。
+
+## 主界面与屏幕方向
+
+App 主界面就是 18082 的**游戏大厅（竖屏）**，WorkBuddy CLI 仍会加载但只作为悬浮框内容，不再有「返回 WorkBuddy 整页」这一步；返回键顺序是收面板 → 收悬浮框 → 回大厅 → 退到后台，`/__workbuddy` 链接也改成「收起悬浮框 + 回大厅」。
+
+每个游戏可在自己的 `meta.json` 里声明 `"orientation": "portrait" | "landscape"`（示例 `three/three-universe/meta.json`），`godot-watch.mjs` 会把工程目录下的 `meta.json` 合并进部署产物，`universe-serve.mjs` 的 `/__games` 把它透出，App 在 `switchGame()` 里按该字段 `setRequestedOrientation`；大厅固定竖屏，未声明方向的游戏默认横屏。

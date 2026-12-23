@@ -84,7 +84,9 @@ public class MainActivity extends Activity {
     private volatile boolean loaded = false;
     private boolean godotLoaded = false;
     private volatile String currentGameId = ""; // 空 = 游戏大厅
-    private int currentTab = 0; // 0=WorkBuddy, 1=Godot
+    private int currentTab = 1; // 主界面就是游戏大厅；WorkBuddy 只以悬浮框出现
+    /** 各游戏在 /__games 里声明的方向（portrait/landscape），未声明默认横屏。 */
+    private final java.util.Map<String, String> gameOrient = new java.util.HashMap<String, String>();
     private boolean wasPaused = false;
     private boolean recreating = false;
     private boolean actionModeActive = false;
@@ -142,6 +144,10 @@ public class MainActivity extends Activity {
         // web 常驻在悬浮容器里：整页模式容器铺满且标题栏隐藏，游戏页模式缩成浮窗。
         wbFloat = createWorkbuddyFloat();
         root.addView(wbFloat, 0, new FrameLayout.LayoutParams(-1, -1));
+        // 游戏大厅是主界面（竖屏）；WorkBuddy 仍会加载，但只作为悬浮框内容。
+        setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT);
+        godotWeb = createWebView();
+        root.addView(godotWeb, 0, new FrameLayout.LayoutParams(-1, -1));
 
         // 真全屏：不为已隐藏的系统栏 / 刘海留白，内容铺满整屏。
         // root 只按键盘高度收窄底部（键盘弹出时 WebView 整体上移）；
@@ -486,7 +492,6 @@ public class MainActivity extends Activity {
 
     /** 面板按钮：游戏页里弹出/收起悬浮 WorkBuddy，不再整页切走。 */
     private void toggleWorkbuddyFloat() {
-        if (currentTab != 1) { switchTab(0); return; }
         wbFloatVisible = !wbFloatVisible;
         if (wbFloatVisible) wbFloatMin = false;
         gamePanel.setVisibility(View.GONE);
@@ -708,9 +713,19 @@ public class MainActivity extends Activity {
         bumpFab();
     }
 
+    /** 大厅固定竖屏；进游戏时按 /__games 声明的方向切换，未声明默认横屏。 */
+    private void applyGameOrientation(String id) {
+        String o = id.isEmpty() ? "portrait" : gameOrient.get(id);
+        if (o == null || o.isEmpty()) o = "landscape";
+        setRequestedOrientation("portrait".equals(o)
+                ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+                : ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+    }
+
     private void switchGame(String id) {
         if (godotWeb == null) return;
         currentGameId = id;
+        applyGameOrientation(id);
         godotLoaded = true;
         godotHint.setVisibility(View.GONE);
         gamePanel.setVisibility(View.GONE);
@@ -757,10 +772,12 @@ public class MainActivity extends Activity {
         try {
             JSONArray a = new JSONObject(json).getJSONArray("games");
             items = new String[a.length()][2];
+            gameOrient.clear();
             for (int i = 0; i < a.length(); i++) {
                 JSONObject o = a.getJSONObject(i);
                 items[i][0] = o.getString("id");
                 items[i][1] = o.optString("name", items[i][0]);
+                gameOrient.put(items[i][0], o.optString("orientation", ""));
             }
         } catch (Throwable t) {
             gamePanelInfo.setText("游戏清单不可用：18082 服务没起来？");
@@ -770,8 +787,7 @@ public class MainActivity extends Activity {
             gamePanelInfo.setText("还没有小游戏，先在内置终端跑 ensure-universe.mjs 出包");
             return;
         }
-        String where = currentTab == 0 ? "WorkBuddy"
-                : (currentGameId.isEmpty() ? "游戏大厅" : currentGameId);
+        String where = currentGameId.isEmpty() ? "游戏大厅" : currentGameId;
         gamePanelInfo.setText("当前：" + where + " · 共 " + items.length + " 个游戏");
         float d = getResources().getDisplayMetrics().density;
         for (final String[] it : items) {
@@ -781,10 +797,7 @@ public class MainActivity extends Activity {
             t.setTextSize(16);
             t.setPadding((int) (12 * d), (int) (12 * d), (int) (12 * d), (int) (12 * d));
             t.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) {
-                    switchTab(1);
-                    switchGame(it[0]);
-                }
+                @Override public void onClick(View v) { switchGame(it[0]); }
             });
             gameList.addView(t, new LinearLayout.LayoutParams(-1, -2));
         }
@@ -793,11 +806,8 @@ public class MainActivity extends Activity {
     private synchronized void switchTab(int tab) {
         if (tab == currentTab) return;
         currentTab = tab;
-        // 进游戏页转横屏；回 WorkBuddy 整页时恢复跟随系统。
-        // 悬浮模式始终在游戏页（tab=1），不触发旋转。
-        setRequestedOrientation(tab == 1
-                ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-                : ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
+        // 方向由 applyGameOrientation 决定：大厅竖屏、游戏按自己声明的方向。
+        applyGameOrientation(currentGameId);
         if (tab == 0) wbFloatVisible = false;
         gamePanel.setVisibility(View.GONE);
         applyChrome();
@@ -1121,8 +1131,13 @@ public class MainActivity extends Activity {
     private boolean routeUrl(String url) {
         if (url == null) return false;
         if (url.startsWith(GODOT_BACK_URL)) {
+            // 没有 WorkBuddy 整页了：这个链接改成收起悬浮框并回游戏大厅（竖屏）。
             h.post(new Runnable() {
-                @Override public void run() { switchTab(0); }
+                @Override public void run() {
+                    wbFloatVisible = false;
+                    applyFloatLayout();
+                    switchGame("");
+                }
             });
             return true;
         }
@@ -1153,9 +1168,14 @@ public class MainActivity extends Activity {
                             @Override public void run() {
                                 if (loaded) return;
                                 loaded = true;
-                                status.setText("[10/10] 正在载入 WorkBuddy 界面…\n" + key);
+                                status.setText("[10/10] 正在载入游戏大厅…\n" + key);
+                                // CLI 页面仍要加载（悬浮框要用），但主界面是游戏大厅。
                                 web.loadUrl(Boot.webUiUrl());
                                 applyFloatLayout();
+                                if (!godotLoaded) {
+                                    godotLoaded = true;
+                                    godotWeb.loadUrl(godotUrl()); // 竖屏大厅
+                                }
                                 h.postDelayed(new Runnable() {
                                     @Override public void run() { hideSplash(); }
                                 }, 2000);
@@ -1199,10 +1219,8 @@ public class MainActivity extends Activity {
             // 有悬浮 WorkBuddy 时先收起它，游戏继续留在前台。
             wbFloatVisible = false;
             applyFloatLayout();
-        } else if (currentTab == 1 && !currentGameId.isEmpty()) {
-            switchGame(""); // 游戏中：先回大厅
-        } else if (currentTab == 1) {
-            switchTab(0);   // 大厅：回 WorkBuddy
+        } else if (!currentGameId.isEmpty()) {
+            switchGame(""); // 游戏中：回大厅（竖屏）
         } else {
             WebView cur = currentWebView();
             if (cur != null && cur.canGoBack()) cur.goBack();
