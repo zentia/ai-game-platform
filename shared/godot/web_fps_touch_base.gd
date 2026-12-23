@@ -90,7 +90,10 @@ func _process(delta: float) -> void:
 		root.size = _last_sz
 
 
-func _unhandled_input(event: InputEvent) -> void:
+# 用 _input 而不是 _unhandled_input：带全屏 HUD/UI 的工程（COGITO）里，
+# emulate_mouse_from_touch 产生的鼠标事件会被 Control 消费，_unhandled_input
+# 收不到；_input 在输入管线更早，且这里不调用 set_input_as_handled，不影响 UI 点按。
+func _input(event: InputEvent) -> void:
 	var vp: Vector2 = get_viewport().get_visible_rect().size
 	if event is InputEventScreenTouch:
 		var t := event as InputEventScreenTouch
