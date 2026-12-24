@@ -256,12 +256,18 @@ function launch(script, logPath, env = {}, extraArgs = []) {
             .map((e) => e.name);
     } catch {}
     // 从仓库移除的旁路游戏不会自己消失：停掉它的 watch、删掉部署目录，
-    // 否则 /__games 仍会列出旧产物。用 state 记录上次的 id，避免误删 Godot/其它目录。
-    const threeState = path.join(PID_DIR, '.universe-three-games');
-    let prevThree = [];
-    try { prevThree = fs.readFileSync(threeState, 'utf8').trim().split('\n').filter(Boolean); } catch {}
-    for (const id of prevThree) {
-        if (threeIds.includes(id)) continue;
+    // 否则 /__games 仍会列出旧产物。three-watch 的产物特征是「有 __build、没有 index.pck」；
+    // Godot / CI 产物都有 index.pck，_engine / _three 等共享目录以 _ 开头，均不动。
+    let stale = [];
+    try {
+        stale = fs.readdirSync(WEB_ROOT, { withFileTypes: true })
+            .filter((e) => e.isDirectory() && !e.name.startsWith('_') &&
+                !threeIds.includes(e.name) &&
+                fs.existsSync(path.join(WEB_ROOT, e.name, '__build')) &&
+                !fs.existsSync(path.join(WEB_ROOT, e.name, 'index.pck')))
+            .map((e) => e.name);
+    } catch {}
+    for (const id of stale) {
         const pidFile = path.join(PID_DIR, '.universe-watch-' + id + '.pid');
         try {
             const pid = parseInt(fs.readFileSync(pidFile, 'utf8').trim(), 10);
@@ -271,7 +277,6 @@ function launch(script, logPath, env = {}, extraArgs = []) {
         try { fs.rmSync(path.join(WEB_ROOT, id), { recursive: true, force: true }); } catch {}
         started.push('three-remove:' + id);
     }
-    try { fs.writeFileSync(threeState, threeIds.join('\n') + '\n'); } catch {}
     for (const id of threeIds) {
         const pidFile = path.join(PID_DIR, '.universe-watch-' + id + '.pid');
         let pid = 0;

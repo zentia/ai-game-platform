@@ -37,7 +37,7 @@ CLI 在 proot 里以 `/root/workspace` 为工作目录（宿主 `persist/workspa
 - **没有导出步骤**：JS 源文件即产物，watch 用内容哈希快照监听变化，把文件同步到 `godot-web/<id>/`，注入与 `godot-watch.mjs` 相同的自动刷新片段，写 `__build` 触发页面重载
 - **vendor 本地化**：服务有 `COEP: require-corp`，CDN 脚本会被拦；首次运行把 `three.module.js` + `three.core.js`（r187，后者是前者的相对 import）下到 gitignored 的 `dl/three/`，再部署到共享的 `godot-web/_three/`，页面用 importmap 映射 `"three": "/_three/three.module.js"`。`THREE_CDN` 可换源，也可手动放文件到 `dl/three/`
 - **命名约束**：服务 MIME 表没有 `.mjs`，ESM 文件一律用 `.js`；游戏目录内不要放名为 `index.js` 的文件（`universe-serve.mjs` 会把它别名到 Godot 的共享 `_engine/`）
-- **移除游戏**：删掉 `three/<id>/` 即可；`ensure-universe.mjs` 用 `.universe-three-games` 记录上次的 id，发现消失时停掉对应 watch 并删除 `godot-web/<id>/`，`/__games` 随之不再列出
+- **移除游戏**：删掉 `three/<id>/` 即可；`ensure-universe.mjs` 会扫描部署目录里「有 `__build`、没有 `index.pck`」且已不在 `three/` 的残留（Godot/CI 产物都有 `index.pck`，`_engine`/`_three` 以 `_` 开头，均不动），停掉对应 watch 并删掉 `godot-web/<id>/`，`/__games` 随之不再列出
 - `renderer.domElement.id = 'canvas'` 可复用现有刷新片段里的 canvas 尺寸/触摸诊断
 
 这是渲染层的旁路验证：`selfcheck.mjs` / `godot-shot.mjs` 的 Xvfb 截图与 xdotool 注入仍只覆盖 Godot 工程，three.js 游戏没有等价的真实渲染自检。
