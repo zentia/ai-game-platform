@@ -1,5 +1,5 @@
 extends Node2D
-## 俯视角 roguelite 垂直切片：左摇杆移动 / 自动瞄准攻击 / 闪避，波次敌人 + 经验升级 + 死亡重开。
+## 俯视角 roguelite 垂直切片：左摇杆移动 / 自动瞄准ATK / DASH，波次敌人 + 经验升级 + 死亡重开。
 ## 全部逻辑在 GDScript，素材取上游 vorlac/godot-roguelite 里的 Kenney CC0 精灵（见 CREDITS.md）。
 ## 坐标系固定 1280x720 虚拟画面（原点居中），_draw() 里按实际视口等比缩放，适配手机横竖屏。
 
@@ -41,6 +41,7 @@ var spawn_left := 0
 var spawn_timer := 0.0
 var intermission := 1.2
 var hurt_flash := 0.0
+var invuln := 0.0
 var up_flash := 0.0
 var time := 0.0
 
@@ -82,6 +83,8 @@ func restart() -> void:
 	atk_cd = 0.0
 	dash_cd = 0.0
 	dash_time = 0.0
+	hurt_flash = 0.0
+	invuln = 0.0
 	spawn_left = 0
 	intermission = 1.2
 	joy_index = -1
@@ -89,7 +92,7 @@ func restart() -> void:
 	dash_index = -1
 	joy_vec = Vector2.ZERO
 	touches.clear()
-	notice("摇杆移动 · 攻击键自动瞄准 · 闪避短暂无敌", 3.0)
+	notice("JOYSTICK MOVE / HOLD ATTACK / DASH", 3.0)
 
 
 func notice(text: String, life: float) -> void:
@@ -209,9 +212,9 @@ func attack_held() -> bool:
 
 func start_wave() -> void:
 	wave += 1
-	spawn_left = 4 + wave * 2
+	spawn_left = 3 + wave * 2
 	spawn_timer = 0.0
-	notice("第 %d 波%s" % [wave, " · 精英来袭" if wave % 5 == 0 else ""], 2.0)
+	notice("WAVE %d%s" % [wave, "  * ELITE *" if wave % 5 == 0 else ""], 2.0)
 
 
 func spawn_enemy() -> void:
@@ -231,6 +234,7 @@ func _process(delta: float) -> void:
 	dash_cd = max(0.0, dash_cd - delta)
 	dash_time = max(0.0, dash_time - delta)
 	hurt_flash = max(0.0, hurt_flash - delta)
+	invuln = max(0.0, invuln - delta)
 	up_flash = max(0.0, up_flash - delta)
 	for n in notices:
 		n.life -= delta
@@ -264,7 +268,7 @@ func _process(delta: float) -> void:
 		if spawn_timer <= 0.0:
 			spawn_enemy()
 			spawn_left -= 1
-			spawn_timer = 0.42
+			spawn_timer = 0.6
 	elif enemies.is_empty():
 		intermission -= delta
 		if intermission <= 0.0:
@@ -279,9 +283,10 @@ func _process(delta: float) -> void:
 		e.cd = max(0.0, e.cd - delta)
 		e.flash = max(0.0, e.flash - delta)
 		if to.length() < e.r + 18.0 and e.cd <= 0.0:
-			e.cd = 0.8
-			if dash_time <= 0.0:
-				hp -= 9.0 + wave * 0.7
+			e.cd = 0.9
+			if dash_time <= 0.0 and invuln <= 0.0:
+				invuln = 0.6
+				hp -= 5.0 + wave * 0.4
 				hurt_flash = 0.25
 				player -= to.normalized() * 22.0
 				for i in 5:
@@ -290,7 +295,7 @@ func _process(delta: float) -> void:
 				if hp <= 0.0:
 					hp = 0.0
 					dead = true
-					notice("阵亡 · 点击任意处重开", 99.0)
+					notice("DEAD - TAP TO RESTART", 99.0)
 
 	# 子弹
 	var alive_bullets: Array = []
@@ -341,7 +346,7 @@ func _process(delta: float) -> void:
 				max_hp += 8.0
 				hp = min(max_hp, hp + 22.0)
 				up_flash = 1.2
-				notice("升级！LV %d · 攻速/伤害/多重射击提升" % level, 1.8)
+				notice("LEVEL UP %d  (ATK SPD / DMG / MULTISHOT)" % level, 1.8)
 		else:
 			alive_orbs.append(o)
 	orbs = alive_orbs
@@ -424,7 +429,7 @@ func _draw() -> void:
 	draw_rect(Rect2(-600, -340, 300, 20), Color(0.18, 0.18, 0.22))
 	draw_rect(Rect2(-600, -340, 300 * clampf(hp / max_hp, 0, 1), 20), Color(0.9, 0.28, 0.3))
 	draw_string(font, Vector2(-596, -322), "HP %d / %d" % [roundi(hp), roundi(max_hp)], 0, -1, 15, Color.WHITE)
-	draw_string(font, Vector2(300, -322), "波次 %d   击杀 %d   LV %d" % [wave, kills, level], 0, -1, 18, Color(0.85, 0.9, 1.0))
+	draw_string(font, Vector2(300, -322), "WAVE %d   KILLS %d   LV %d" % [wave, kills, level], 0, -1, 18, Color(0.85, 0.9, 1.0))
 	draw_rect(Rect2(300, -308, 290, 8), Color(0.2, 0.2, 0.25))
 	draw_rect(Rect2(300, -308, 290 * clampf(xp / xp_next, 0, 1), 8), Color(0.4, 0.9, 0.65))
 
@@ -434,9 +439,9 @@ func _draw() -> void:
 	draw_arc(JOY_POS, JOY_R, 0, TAU, 32, Color(0.6, 0.7, 0.95, 0.35), 3.0)
 	circle(joy_draw, 38.0, Color(0.65, 0.8, 1.0, 0.45))
 	circle(ATK_POS, BTN_R, Color(1.0, 0.5, 0.25, 0.28 if atk_index == -1 else 0.6))
-	draw_string(font, ATK_POS + Vector2(-30, 8), "攻击", 0, -1, 22, Color.WHITE)
+	draw_string(font, ATK_POS + Vector2(-30, 8), "ATK", 0, -1, 22, Color.WHITE)
 	circle(DASH_POS, BTN_R - 12, Color(0.35, 0.8, 1.0, 0.2 if dash_cd > 0.0 else 0.42))
-	draw_string(font, DASH_POS + Vector2(-30, 8), "闪避", 0, -1, 20, Color.WHITE)
+	draw_string(font, DASH_POS + Vector2(-30, 8), "DASH", 0, -1, 20, Color.WHITE)
 	if dash_cd > 0.0:
 		draw_string(font, DASH_POS + Vector2(-10, 38), "%.1f" % dash_cd, 0, -1, 14, Color(0.8, 0.9, 1.0))
 
@@ -448,5 +453,5 @@ func _draw() -> void:
 		draw_string(font, Vector2(-90, 40), "LEVEL UP", 0, -1, 46, Color(0.5, 1.0, 0.7, up_flash))
 	if dead:
 		draw_rect(Rect2(-VIEW.x / 2.0, -VIEW.y / 2.0, VIEW.x, VIEW.y), Color(0, 0, 0, 0.6))
-		draw_string(font, Vector2(-170, -30), "阵亡 · 第 %d 波 / %d 击杀" % [wave, kills], 0, -1, 34, Color.WHITE)
-		draw_string(font, Vector2(-150, 30), "点击任意处或按 R 重开", 0, -1, 24, Color(0.8, 0.85, 1.0))
+		draw_string(font, Vector2(-170, -30), "DEAD  /  WAVE %d  /  %d KILLS" % [wave, kills], 0, -1, 34, Color.WHITE)
+		draw_string(font, Vector2(-150, 30), "TAP OR PRESS R TO RESTART", 0, -1, 24, Color(0.8, 0.85, 1.0))
