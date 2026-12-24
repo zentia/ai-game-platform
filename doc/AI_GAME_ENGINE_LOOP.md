@@ -86,6 +86,15 @@ CLI 在 proot 里以 `/root/workspace` 为工作目录（宿主 `persist/workspa
 - **移动端降档**：默认 `quality=high`（dpr 2 / 4096 阴影 / msaa 4 / bloom / 36 taps DOF），手机 WebView 扛不住；首次进入且 UA 为移动端时写 `?quality=low`，URL 显式参数仍可覆盖。canvas id 由 `atlas` 统一为 `canvas` 复用诊断片段，`error` 与 `unhandledrejection` 上报 `/__diag`；`universe-serve.mjs` MIME 表补 `.webp`
 - `meta.json` 声明 `orientation: landscape`，实际帧率与内存占用需实机确认
 
+
+### 长风 / Long Wind（Vite 产物 + 上游素材按许可旁路）
+
+`three/long-wind/` 是 [jbang2004/long-wind](https://github.com/jbang2004/long-wind)（源码 MIT，取 `2f0755c`）的适配版：three.js 实时武侠动作游戏，草原 / 竹林夜雨 / 长街灯火三章，自带水墨风触屏虚拟按键。许可与逐项改动见目录内 `CREDITS.md`、`LICENSE`、`UPSTREAM-CREDITS.md`。
+
+- **构建与素材分离**：`node scripts/stage-long-wind.mjs` 在 PC 侧 `npm ci` + `npm run build`（上游 `base: './'`），只把 `index.html` 与顶层 193 个 `assets/*.js`（2.6 MB）提交到 `bundle/`；Vite 会把 `public/` 原样复制进 `dist/assets/` 的子目录，脚本显式排除，避免 132 MB 二进制入库。
+- **许可约束**：上游 `public/assets/models/*.glb`（Tripo AI）与 `anims/mixamo.glb`（Adobe Mixamo）不受 MIT 覆盖、请勿单独再分发。`build.mjs` 首次部署时按 GitHub tree API 逐文件从上游拉取到 gitignored 的 `dl/long-wind/public/`（可用 `.github-token` 提额、按大小断点续传），再增量复制；PC 侧也可预置。
+- **离线与移动端**：去掉 Google Fonts 外链（COEP / 离线），canvas id 统一为 `canvas` 复用诊断片段；移动端首次进入写 `?touch=1&q=low` 强制触屏按键与 low 画质，`error` / `unhandledrejection` 上报 `/__diag`。`universe-serve.mjs` MIME 表补 `.gltf`；`meta.json` 声明横屏。上游建议桌面独显，手机帧率需实机确认。
+
 ## 准备
 
 - Node 22：proot 自带，无需安装

@@ -100,6 +100,7 @@ const MIME = {
     '.ogg': 'audio/ogg',
     '.woff2': 'font/woff2',
     '.glb': 'model/gltf-binary',
+    '.gltf': 'model/gltf+json',
 };
 
 function esc(s) {
