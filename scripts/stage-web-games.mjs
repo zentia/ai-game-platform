@@ -74,8 +74,15 @@ addEventListener('unhandledrejection',function(e){r({rejection:String((e.reason&
     if (!s.includes('WorkBuddy 适配')) s = s.replace('</head>', '<!-- WorkBuddy 适配 -->\n' + DIAG + '\n</head>');
     return s;
 }
-function patchJs(s) {
-    return s.replace(/fonts\.googleapis\.com/g, '');
+function patchJs(s, canvasId) {
+    s = s.replace(/fonts\.googleapis\.com/g, '');
+    if (canvasId) {
+        s = s.replaceAll(`getElementById("${canvasId}")`, 'getElementById("canvas")')
+             .replaceAll(`getElementById('${canvasId}')`, "getElementById('canvas')")
+             .replaceAll(`querySelector("#${canvasId}")`, 'querySelector("#canvas")')
+             .replaceAll(`#${canvasId}{`, '#canvas{').replaceAll(`#${canvasId} `, '#canvas ');
+    }
+    return s;
 }
 
 function buildGame(g) {
@@ -117,6 +124,12 @@ function buildGame(g) {
     fs.mkdirSync(BUNDLE, { recursive: true });
     fs.mkdirSync(ASSETS, { recursive: true });
     const binaries = [];
+    // HTML 里 canvas id 被统一成 canvas 后，打包后的 JS/CSS 里的同名引用也要一起改。
+    const idxHtml = path.join(dist, 'index.html');
+    const cm = /<canvas[^>]*\sid=["']([^"']+)["']/.exec(
+        fs.existsSync(idxHtml) ? fs.readFileSync(idxHtml, 'utf8') : '');
+    const canvasId = cm && cm[1] !== 'canvas' ? cm[1] : null;
+    if (canvasId) console.log('  canvas id', canvasId, '-> canvas (JS/CSS 一并替换)');
     // 上游 tree 按 basename+size 反查真实路径（Vite 复制 public/，cold-smoke 复制 data/）。
     const tree = JSON.parse(fs.readFileSync(
         path.join(REPO_ROOT, 'dl', 'tree-' + g.repo.replace('/', '-') + '.json'), 'utf8')).tree;
@@ -130,7 +143,7 @@ function buildGame(g) {
         if (isText) {
             let s = fs.readFileSync(src, 'utf8');
             if (ext === '.html') s = patchHtml(s);
-            else if (ext === '.js' || ext === '.mjs' || ext === '.css') s = patchJs(s);
+            else if (ext === '.js' || ext === '.mjs' || ext === '.css') s = patchJs(s, canvasId);
             const dest = path.join(BUNDLE, rel);
             fs.mkdirSync(path.dirname(dest), { recursive: true });
             fs.writeFileSync(dest, s);
