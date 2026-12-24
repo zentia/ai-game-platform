@@ -8,10 +8,12 @@
   if (!canvas) return;
 
   function key(code, k, down) {
+    canvas.focus();
     canvas.dispatchEvent(new KeyboardEvent(down ? 'keydown' : 'keyup',
       { code: code, key: k, bubbles: true, cancelable: true }));
   }
   function mouse(type, x, y, button) {
+    if (type === 'mousedown') canvas.focus();
     canvas.dispatchEvent(new MouseEvent(type, {
       clientX: x, clientY: y, button: button || 0,
       buttons: type === 'mouseup' ? 0 : 1, bubbles: true, cancelable: true
