@@ -28333,7 +28333,7 @@ const UI = (() => {
     // the one part of the page that scrolls: the page's own guard against it (on #app) is kept out of the pane
     el.pane.addEventListener('touchmove', e => e.stopPropagation(), { passive: true });
     el.nav.addEventListener('touchmove', e => e.stopPropagation(), { passive: true });
-    $('view').addEventListener('pointerdown', e => { gy.id = e.pointerId; gy.y = View.y(e); });
+    $('canvas').addEventListener('pointerdown', e => { gy.id = e.pointerId; gy.y = View.y(e); });
     holdBtn(el.jump, 'jump'); holdBtn(el.tuck, 'tuck');
     // the next view, under the thumb (a press here never reaches the picture, where it would steer)
     el.vw.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); });

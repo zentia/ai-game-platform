@@ -82,7 +82,8 @@ function patchHtml(s) {
         const id = m[1];
         s = s.replaceAll(`id="${id}"`, 'id="canvas"').replaceAll(`id='${id}'`, "id='canvas'");
         s = s.replaceAll(`getElementById("${id}")`, 'getElementById("canvas")')
-             .replaceAll(`getElementById('${id}')`, "getElementById('canvas')");
+             .replaceAll(`getElementById('${id}')`, "getElementById('canvas')")
+             .replaceAll(`$('${id}')`, "$('canvas')").replaceAll(`$("${id}")`, '$("canvas")');
         s = s.replaceAll(`#${id}{`, '#canvas{').replaceAll(`#${id} `, '#canvas ');
     }
     // COEP/离线：去掉 Google Fonts 外链，字体走系统回退。
@@ -106,6 +107,7 @@ function patchJs(s, canvasId) {
     if (canvasId) {
         s = s.replaceAll(`getElementById("${canvasId}")`, 'getElementById("canvas")')
              .replaceAll(`getElementById('${canvasId}')`, "getElementById('canvas')")
+             .replaceAll(`$('${canvasId}')`, "$('canvas')").replaceAll(`$("${canvasId}")`, '$("canvas")')
              .replaceAll(`querySelector("#${canvasId}")`, 'querySelector("#canvas")')
              .replaceAll(`#${canvasId}{`, '#canvas{').replaceAll(`#${canvasId} `, '#canvas ');
     }
