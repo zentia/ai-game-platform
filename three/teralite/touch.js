@@ -36,18 +36,16 @@
     'left:37px;top:37px;pointer-events:none}' +
     '#wbAtk{right:6%;bottom:9%;width:96px;height:96px;background:#e0525266;border:2px solid #e05252}' +
     '#wbDash{right:16%;bottom:26%;width:74px;height:74px;background:#3f8fdc55;border:2px solid #3f8fdc}' +
-    '#wbUse{right:23%;bottom:8%;width:68px;height:68px;background:#54b88155;border:2px solid #54b881}' +
+    '#wbUse{right:13%;top:8%;width:60px;height:60px;background:#54b88155;border:2px solid #54b881}' +
     '#wbPause{right:3%;top:7%;width:56px;height:56px;background:#ffffff22;border:2px solid #ffffff55}' +
-    '#wbPrev{left:22%;bottom:4%;width:60px;height:60px;background:#ffffff18;border:2px solid #ffffff44}' +
-    '#wbNext{left:31%;bottom:4%;width:60px;height:60px;background:#ffffff18;border:2px solid #ffffff44}';
+
   document.head.appendChild(css);
 
   var ui = document.createElement('div');
   ui.id = 'wbTouch';
   ui.innerHTML = '<div class="wb" id="wbJoy"><div id="wbKnob"></div></div>' +
     '<div class="wb" id="wbAtk">ATK</div><div class="wb" id="wbDash">DASH</div>' +
-    '<div class="wb" id="wbUse">USE</div><div class="wb" id="wbPause">II</div>' +
-    '<div class="wb" id="wbPrev">&lt;</div><div class="wb" id="wbNext">&gt;</div>';
+    '<div class="wb" id="wbUse">USE</div><div class="wb" id="wbPause">II</div>';
   document.body.appendChild(ui);
   var joy = document.getElementById('wbJoy'), knob = document.getElementById('wbKnob');
   var R = 55, aim = { x: innerWidth * 0.7, y: innerHeight * 0.5 };
@@ -77,8 +75,6 @@
   tapKey('wbDash', 'Space', ' ');
   tapKey('wbUse', 'KeyE', 'e');
   tapKey('wbPause', 'Escape', 'Escape');
-  tapKey('wbPrev', 'KeyA', 'a');
-  tapKey('wbNext', 'KeyD', 'd');
 
   joy.addEventListener('pointerdown', function (e) {
     e.preventDefault(); joyId = e.pointerId; joy.setPointerCapture(e.pointerId);
