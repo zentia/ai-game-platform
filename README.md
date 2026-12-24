@@ -1,32 +1,42 @@
-# WorkBuddy for Android
+# AI 小游戏平台（Android）
 
 [English](README.en.md) | 中文
 
-> 目标：改造成 **WorkBuddy + Godot** 的手机版 AI 游戏引擎，编排闭环见 [doc/AI_GAME_ENGINE_LOOP.md](doc/AI_GAME_ENGINE_LOOP.md)。
+> 手机上的 **AI 小游戏平台**：竖屏游戏大厅里跑 12 个小游戏，同时保留 WorkBuddy Code CLI 的 AI 会话、内置终端与自动化闭环。平台编排见 [doc/AI_GAME_ENGINE_LOOP.md](doc/AI_GAME_ENGINE_LOOP.md)。
 
-把 **WorkBuddy Code CLI** 与 Node.js、一套迷你 Linux 一起打进 APK。装上就能在安卓平板/手机上使用 WorkBuddy 的 Web UI，不需要电脑。
+把 **WorkBuddy Code CLI**、Node.js、一套迷你 Linux、内置 git 运行时与本仓库工作树一起打进 APK。装上就能在安卓平板/手机上玩 three.js / Godot Web 小游戏，也能用 WorkBuddy 的 Web UI，不需要电脑。产品层已与 WorkBuddy 品牌脱钩（App 名、图标、通知统一为「AI 小游戏平台」），但**底层仍依赖 CLI**：`127.0.0.1:18081` 是其 Web UI，CLI 的 `SessionStart` hook 拉起平台服务。
 
 > 非官方项目：CLI 由构建脚本从 npm 官方包下载，仓库只提供构建脚本，不分发二进制。
+
+## 平台形态
+
+- **游戏大厅**：`http://127.0.0.1:18082/`，服务端按部署目录生成卡片，`/__games` 出清单；App 的悬浮 ☰ 面板可切游戏、回大厅、开 WorkBuddy 悬浮框、同步最新与刷新。悬浮框可拖动/缩放/收起，并有明显的红色关闭按钮。
+- **12 个作品**：4 个 Godot 工程（`godot/afpc`、`cogito`、`pong`、`roguelite`）+ 8 个静态旁路（`three/<id>/`，含 three.js 游戏与 Godot 3.6 的 HTML5 产物 `teralite`）。`meta.json` 可声明横竖屏，产物都放在工作区的 `godot-web/<id>/`。
+- **自动闭环**：服务每 5 分钟自动 `git fetch` + ff-only 合并 main（也可面板「同步最新」）；guard 自动发现新游戏并各起一条 watch，Godot 工程 headless 导出、静态旁路直接同步并注入刷新片段，页面轮询 `__build` 自动重载。删掉 `three/<id>/` 或 `godot/<id>/` 会自动回收部署目录。
+- **路线收敛**：新作品一律走 `three/<id>/` 静态旁路；Godot 主线冻结为现有 4 个工程，4.3 引擎与 Web 导出模板按需维护（`/__upgrade`），缺模板时 guard 跳过本地导出 watch 而不是反复报错。CI 出包（`afpc`）与云端编排保留但不扩张。
+- **通知**：前台服务常驻通知降为 `IMPORTANCE_MIN`，文案「后台服务运行中 · 点击打开游戏大厅」；CLI 任务完成时由 `Stop` hook 经 18082 的 `/__notify` 队列发一条「AI 任务完成」通知。
 
 ## 免责声明
 
 - 本项目**非官方**，与 Microsoft Corporation 无任何关联，未获其授权、赞助或背书。
 - 仓库中**不包含**任何微软的二进制或源码；`scripts/fetch-assets.sh` 只是让**使用者自己**从官方地址下载组件。
 - Release 中提供的 APK 是作者的**个人自用构建**，用于在自有设备上运行，不为再分发目的提供；如需使用，建议自行 `bash build.sh` 构建。
-- 启动图标取自 WorkBuddy 图标，仅用于个人构建，不代表官方。
 - 随 APK 分发的 **proot** 来自 Termux，采用 **GPLv2** 许可，源码见 <https://github.com/termux/proot>。
+- 各小游戏的许可与署名见对应目录的 `CREDITS.md`；上游素材按其原许可使用。
 - 使用本项目产生的任何合规责任由使用者自行承担。
 
 ## 它能做什么
 
-- **WorkBuddy Web UI**：`codebuddy --serve` 界面，原生全屏 WebView 呈现
-- **集成终端**：APK 内自带 Ubuntu 24.04 + bash 与 Node.js 22
-- **会话、记忆与登录态持久化**：放在 `persist/` 目录，升级 App 不清空
+- **AI 小游戏平台**：竖屏大厅、12 个作品、自动同步与自动出包、页面自动刷新、横竖屏按 `meta.json` 切换
+- **WorkBuddy 悬浮框**：游戏页里叠一层可拖动/缩放的 CLI 窗口，边玩边看 AI 会话；红色 ✕ 关闭、灰色 — 收起
+- **WorkBuddy Web UI**：`codebuddy --serve` 界面，原生全屏 WebView 呈现（`127.0.0.1:18081`）
+- **集成终端**：APK 内自带 Ubuntu 24.04 + bash、Node.js 22 与内置 git 运行时
+- **会话、记忆与登录态持久化**：放在 `persist/`，升级 App 不清空
 - **直接改手机上的文件**：`/sdcard` 挂进 Linux
-- **离线可用**：服务端跑在设备本地（`127.0.0.1:18081`）
+- **离线可用**：CLI 与平台服务都跑在设备本地
 - **后台保活**：前台服务常驻，切到别的 App 不会掉线
 - **本机鉴权**：CLI 用 `--auth password` 生成随机密码，App 首次自动带密码登录并保存 30 天会话；日志里的密码已脱敏
-- **文件上传/下载**：Web UI 里可选本机文件，下载交给系统 DownloadManager（落到 `Download` 目录）
+- **文件上传/下载**：Web UI 里可选本机文件，下载交给系统 DownloadManager
 
 ## 结构
 
@@ -35,22 +45,25 @@ APK (assets)
 ├── rootfs.tar.gz        Ubuntu 24.04 base (aarch64)
 ├── cli.tar.gz           WorkBuddy Code CLI（npm @tencent-ai/codebuddy-code）
 ├── node.tar.gz          Node.js 22 LTS (arm64)
+├── git.tar.gz / git-meta.tar.gz   内置 git 运行时与仓库元数据
+├── repo.tar.gz          本仓库工作树（受版本控制的文件）
 ├── proot + loader       Termux 的 proot 与加载器
 └── ca-certificates.crt  根证书（CLI 的 HTTPS 需要）
         │ 首次启动解压到应用私有目录
         ▼
 proot -0 -r rootfs …  /opt/node/bin/node /opt/workbuddy-cli/bin/codebuddy --serve --port 18081
+        └─ CLI SessionStart hook → scripts/ensure-universe.mjs → 18082 静态服务 + 各游戏 watch
         ▼
-全屏 WebView → http://127.0.0.1:18081/
+全屏 WebView → 游戏大厅 18082 / WorkBuddy 页 18081
 ```
 
 `persist/` 里的目录会挂进 Linux：
 
 | 宿主机 | 容器内 | 内容 |
 | --- | --- | --- |
-| `persist/.codebuddy` | `/root/.codebuddy` | 会话、记忆、登录态与配置 |
+| `persist/.codebuddy` | `/root/.codebuddy` | 会话、记忆、登录态与配置（含 `Stop` hook） |
 | `persist/.copilot` | `/root/.copilot` | Copilot 相关配置 |
-| `persist/workspace` | `/root/workspace` | 工作区（CLI 默认工作目录） |
+| `persist/workspace` | `/root/workspace` | 工作区（含 `workbuddy-godot/` 仓库与 `godot-web/` 产物） |
 
 此外 `/sdcard` 直接挂到容器内同名路径。首次启动时若 `/sdcard/Download/codebuddy-backup.tar.gz` 存在，会自动导入其中的 `.codebuddy` 与 `.copilot` 数据。
 
@@ -61,47 +74,46 @@ proot -0 -r rootfs …  /opt/node/bin/node /opt/workbuddy-cli/bin/codebuddy --se
 | 系统 | **Android 8.0（API 26）及以上**，`targetSdkVersion=28` |
 | 架构 | **仅 arm64-v8a（aarch64）** |
 | 内存 | 建议 **4GB 以上**，8GB 更稳 |
-| 存储 | APK 约 166MB；首次解压后约 **500MB** |
+| 存储 | APK 约 **290MB**；首次解压后约 **500MB+** |
 | Root | **不需要**（proot 用户态容器） |
-| WebView | 系统 Android System WebView（Chromium 内核） |
-| 网络 | 首次启动不需要；登录与模型调用需要 |
+| WebView | 系统 Android System WebView（Chromium 内核，需 WebGL2） |
+| 网络 | 首次启动不需要；登录、模型调用与同步仓库需要 |
 
 **不适用**：x86/x86_64 模拟器、Windows Subsystem for Android、32 位 ARM 设备、Android 7 及以下。
 
 ## 构建
 
-需要一台 **aarch64 Linux**（树莓派、ARM 服务器、或者安卓上的 proot 都行）、**JDK 17**、**Node.js 18+**。
+需要一台 **aarch64 Linux**（aapt2 用的是 ARM 构建）、**JDK 17**、**Node.js 18+**。
 
 ```bash
-bash scripts/fetch-assets.sh      # 下载 WorkBuddy Code CLI、Node.js、Ubuntu rootfs、proot、aarch64 版 aapt2
+bash scripts/fetch-assets.sh      # 下载 CLI、Node.js、Ubuntu rootfs、proot、aarch64 aapt2；末尾跑 pack-bootstrap.sh 打内置仓库
 bash build.sh                     # 产出 build/workbuddy.apk
 adb install -r build/workbuddy.apk
 ```
 
-`fetch-assets.sh` 会自己查 npm 上的最新 CLI 版本，所以换版本不用改代码。
-
-想换图标：替换 `icon-src.webp`（正方形图），然后 `node make-icon.js`。
+`fetch-assets.sh` 会自己查 npm 上的最新 CLI 版本，所以换版本不用改代码。图标资源在 `app/res/mipmap-*/ic_launcher.png`（5 个密度），直接替换即可；也可改 `icon-src.webp` 后跑 `npm run icon` 重新生成。
 
 ## 安装与首次启动
 
 - 直接安装 APK（需要允许「未知来源」）
 - 首次启动会把约 500MB 解压到应用私有目录，约 1–2 分钟；之后秒开
 - 系统提示「为旧版 Android 构建」属正常
-- 登录与模型调用需要网络
+- 登录与模型调用需要网络；平台内容（游戏、脚本）会自动同步 main
 
 ## 已知限制
 
 - 只支持 **arm64** 设备
 - 首次启动较慢（解压），界面会显示进度
 - `targetSdkVersion=28`：这是为了允许在应用私有目录里执行 Linux 程序
-- 没有实现自动更新，升级 CLI 版本需要重新构建并安装 APK；新版本会自动重新解压
+- 平台内容自动同步，但 App / CLI 本体升级仍需重新安装 APK
+- 外部 Godot 仓库适配成本较高（版本碎片、导出模板、GDExtension、原生输入），新作品走静态旁路
 
 ## CI
 
-打 `v*` tag 会在 `ubuntu-24.04-arm` 上自动构建并把 APK 附到 Release（见 `.github/workflows/release.yml`）。
+打 `v*` tag 会在 `ubuntu-24.04-arm` 上自动构建并把 APK 附到 Release（见 `.github/workflows/release.yml`）；`build_godot_web.yml` 是可选的 Godot Web 云端导出。
 
 ## 许可
 
 代码以 MIT 许可发布，见 [LICENSE](LICENSE)。
 
-非官方项目，与 Microsoft 无关联；仓库只包含构建脚本，组件由使用者自行从官方地址下载。启动图标取自 WorkBuddy 图标，仅用于个人构建。
+非官方项目，与 Microsoft 无关联；仓库只包含构建脚本，组件由使用者自行从官方地址下载。各小游戏与其素材遵循各自上游许可，见目录内 `CREDITS.md`。

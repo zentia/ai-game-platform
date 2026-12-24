@@ -1,4 +1,4 @@
-// 用 WorkBuddy 图标生成各密度启动图标（圆角白底）
+// 从 icon-src.webp（AI 小游戏平台母图）生成各密度启动图标（圆角遮罩）
 const sharp = require("sharp");
 const fs = require("fs");
 const path = require("path");

@@ -1,6 +1,6 @@
-把 **WorkBuddy Code CLI** 与 Node.js、一套迷你 Linux 一起打进 APK；仓库同时提供 **Godot 4.3 引擎启动壳**与云端出包链，目标是手机上的 WorkBuddy + Godot AI 游戏引擎。装上就能在安卓平板/手机上使用 WorkBuddy 的 Web UI，不需要电脑。
+**AI 小游戏平台（Android）**：把 WorkBuddy Code CLI、Node.js、迷你 Linux、内置 git 运行时与平台工作树一起打进 APK。装上就能在手机/平板的竖屏大厅里玩 12 个小游戏，同时保留 WorkBuddy Web UI、内置终端与 AI 会话，不需要电脑。
 
-> 非官方项目：CLI 由构建脚本从 npm 官方包下载，仓库只提供构建脚本，不分发二进制。
+> 非官方项目：CLI 由构建脚本从 npm 官方包下载，仓库只提供构建脚本，不分发二进制。产品层已与 WorkBuddy 品牌脱钩（`zentia/ai-game-platform`），但底层仍依赖 CLI 与其 `SessionStart` hook。
 
 ## 适用环境
 
@@ -9,10 +9,10 @@
 | 系统 | **Android 8.0（API 26）及以上**，`targetSdkVersion=28` |
 | 架构 | **仅 arm64-v8a（aarch64）** |
 | 内存 | 建议 **4GB 以上**，8GB 更稳 |
-| 存储 | APK 约 166MB；首次解压后约 **500MB** |
+| 存储 | APK 约 **290MB**；首次解压后约 **500MB+** |
 | Root | **不需要**（proot 用户态容器） |
-| WebView | 系统 Android System WebView（Chromium 内核） |
-| 网络 | 首次启动不需要；登录与模型调用需要 |
+| WebView | 系统 Android System WebView（Chromium 内核，需 WebGL2） |
+| 网络 | 首次启动不需要；登录、模型调用与同步仓库需要 |
 
 **不适用**：x86/x86_64 模拟器、Windows Subsystem for Android、32 位 ARM 设备、Android 7 及以下。
 
@@ -20,25 +20,22 @@
 
 1. 下载本页的 `workbuddy.apk`
 2. 允许「未知来源」后安装（系统提示「为旧版 Android 构建」属正常）
-3. 首次启动解压 CLI 与 Node.js，约 1–2 分钟；之后秒开
+3. 首次启动解压 CLI、Node.js 与内置仓库，约 1–2 分钟；之后秒开
 
 ## 功能
 
-WorkBuddy Code CLI 自带 Web UI · 内置终端（Ubuntu 24.04 + bash）· 会话、记忆与登录态持久化 · 直接编辑 `/sdcard` · 后台保活 · 升级不丢数据 · 本地 Web UI 启用密码鉴权并自动登录 · 切后台回前台黑屏时重建 WebView · 服务端进程退出后自愈重拉 · WebView 文件上传/下载 · 日志缓冲写与 1MB 轮转
+- **游戏大厅**：`http://127.0.0.1:18082/`，12 个作品（4 个 Godot 工程 + 8 个静态旁路），`meta.json` 声明横竖屏；悬浮 ☰ 面板切游戏/回大厅/同步最新/刷新
+- **WorkBuddy 悬浮框**：游戏页叠可拖动缩放的 CLI 窗口，红色 ✕ 关闭、灰色 — 收起
+- **自动闭环**：服务每 5 分钟同步 main，guard 自动发现游戏并起 watch，Godot headless 导出 / 静态旁路同步 + 刷新片段，页面轮询 `__build` 重载；删除工程自动回收产物
+- **自动出包链**：本地 4.3 watch、CI 云端导出（`build_godot_web.yml`）与 `/__upgrade` 按需安装引擎模板
+- **通知**：常驻前台服务通知降到最低打扰；CLI 任务完成经 `Stop` hook 发一条「AI 任务完成」通知
+- **CLI 底座**：WorkBuddy Web UI（`127.0.0.1:18081`）、内置终端（Ubuntu 24.04 + bash + Node.js 22 + git）、会话/记忆/登录态持久化、直接编辑 `/sdcard`、后台保活、升级不丢数据、密码鉴权并自动登录、切后台回前台黑屏时重建 WebView、服务端退出自愈重拉、文件上传/下载、日志缓冲写与 1MB 轮转
 
-首次启动时若 `/sdcard/Download/codebuddy-backup.tar.gz` 存在，会自动导入其中的 `.codebuddy` 与 `.copilot` 数据。
-
-## AI 游戏引擎闭环（本版新增）
-
-- `.github/workflows/build_godot_web.yml`：云端 Godot headless 导出 Web 产物并上传 artifact
-- 设备侧编排（`scripts/ai_loop.mjs`、`scripts/device_mcp.mjs`）：校验工程文本、触发 CI、一键部署产物并起静态服务
-- WebView 打开 `http://127.0.0.1:18082/` 即可运行导出的 Godot 内容；完整闭环见 `doc/AI_GAME_ENGINE_LOOP.md`
-
-> Godot 运行时尚未并入本 APK；当前通过 Web 导出产物在 WebView 中运行，单 APK 合并是下一步。
+首次启动时若 `/sdcard/Download/codebuddy-backup.tar.gz` 存在，会自动导入其中的 `.codebuddy` 与 `.copilot` 数据。完整编排见 `doc/AI_GAME_ENGINE_LOOP.md`。
 
 ## 源码
 
-见仓库内 `scripts/fetch-assets.sh` 与 `build.sh`，本地产物为 `build/workbuddy.apk`。
+见仓库内 `scripts/fetch-assets.sh`、`scripts/pack-bootstrap.sh` 与 `build.sh`，本地产物为 `build/workbuddy.apk`。各小游戏的许可与署名见对应目录的 `CREDITS.md`。
 
 ---
 
