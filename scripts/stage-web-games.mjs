@@ -76,10 +76,9 @@ const GAMES = [
 (function(){
   window.__gtMark = function(m){ fetch('/__diag?d='+encodeURIComponent(JSON.stringify({gt:m,p:location.pathname,t:Math.round(performance.now())})),{cache:'no-store'}).catch(function(){}) };
   var q = new URLSearchParams(location.search);
-  var want = { wbv: '3', w: '640', h: '360', smap: '512',
-    noshadow: 'terrain,vegetation,props,buildings,interior',
-    mode: 'still', shot: '0', spp: '1' };
-  ['vol','godrays','bloom','clarity','sharpen','flare','ao'].forEach(function(k){ want[k] = '0'; });
+  // 不降画质：静态模式只渲染一帧，把预算全给这一帧（1080p + spp4 + 全后期）。
+  var want = { wbv: '4', w: '1920', h: '1080', smap: '2048',
+    mode: 'still', shot: '0', spp: '4' };
   var changed = false;
   for (var k in want) if (q.get(k) !== want[k]) { q.set(k, want[k]); changed = true; }
   if (changed) { location.replace(location.pathname + '?' + q + location.hash); return; }
@@ -95,14 +94,6 @@ const GAMES = [
   }, 300);
 })();
 </script><script type="module"`),
-      bundlePatch: (rel, s) => {
-        if (!/^assets\/index-[^/]+\.js$/.test(rel)) return s;
-        // 上游把 msaa/aoSamples 写死在入口 chunk 里，没有 URL 参数；手机 GPU 上
-        // 2300 万三角形 + 4x MSAA + 10 次 AO 采样几乎跑不动，这里降到 1x / 4 次。
-        return s.replace('msaa:4', 'msaa:1')
-                .replace('aoSamples:G===`preview`?10:16', 'aoSamples:G===`preview`?4:16')
-                .replace('dofQuality:G===`preview`?0:1', 'dofQuality:0');
-      },
       desc: '金色时刻的日式寺院建筑群，three.js 纯代码生成（无模型/贴图/HDRI）' },
     { id: 'starfall', repo: 'e01-ai/starfall', branch: 'master', type: 'vite', name: 'Starfall',
       desc: 'Homeworld 风格宇宙尺度太空 RTS：程序化舰体、星球与特效，TypeScript + Vite' },
