@@ -265,7 +265,7 @@ node scripts/download_release.mjs --conn 8 --out /sdcard/Download/wb.apk
 
 ## AI 助手悬浮框（边改边看）
 
-`app/src/io/dsh/workbuddy/MainActivity.java` 把 WorkBuddy 的 `web` WebView 常驻在一个 `FrameLayout wbFloat` 容器里：整页模式（tab=0）容器铺满、标题栏隐藏；游戏页（tab=1）点面板的「WorkBuddy 悬浮」把容器缩成浮窗叠在全屏 `godotWeb` 上，游戏 WebView 不隐藏、不暂停，页面照常轮询 `__build` 自动刷新，于是一边在 CLI 里改代码、一边能看到小游戏重新出包后的效果。
+`app/src/io/dsh/workbuddy/MainActivity.java` 把 WorkBuddy 的 `web` WebView 常驻在一个 `FrameLayout wbFloat` 容器里：整页模式（tab=0）容器铺满、标题栏隐藏；游戏页（tab=1）点面板顶部橙色高亮的「AI助手」把容器缩成浮窗叠在全屏 `godotWeb` 上，游戏 WebView 不隐藏、不暂停，页面照常轮询 `__build` 自动刷新，于是一边在 CLI 里改代码、一边能看到小游戏重新出包后的效果。
 
 浮窗标题栏可拖动、**标题栏左上角的「↘」可拖动缩放**（原先右下角的蓝色把手会挡住输入框发送按钮，已移除）、「—」收起成一条标题栏、明显的红色「✕」按钮关闭（带 contentDescription，44dp 点击区）；位置与尺寸持久化在 `wb_ui` prefs（`wb_float_*`），旋转后按当前屏幕尺寸钳制。`onBackPressed` 会先收起浮窗；`switchTab(0)` 与 `recreateWebView()` 都走 `applyFloatLayout()` 统一收口，避免重建 WebView 时把它挂回 root。游戏页不再因为打开 WorkBuddy 而旋转回竖屏。
 

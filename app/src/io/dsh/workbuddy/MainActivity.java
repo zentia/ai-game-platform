@@ -63,7 +63,7 @@ public class MainActivity extends Activity {
     private float fabRawX, fabRawY;
     private int fabStartX, fabStartY;
     private boolean fabDragged;
-    // WorkBuddy 悬浮框：游戏页里叠一层可拖动/缩放的 CLI 窗口，游戏继续运行可见。
+    // AI 助手悬浮框：面板顶部「AI助手」按钮唤出，游戏页里叠一层可拖动/缩放的 CLI 窗口。
     private static final String WB_FLOAT_X = "wb_float_x";
     private static final String WB_FLOAT_Y = "wb_float_y";
     private static final String WB_FLOAT_W = "wb_float_w";
@@ -342,7 +342,7 @@ public class MainActivity extends Activity {
         return sb.toString();
     }
 
-    /** WorkBuddy 悬浮容器：标题栏拖动、左上角缩放、可收起/关闭；内容就是原来的 web。 */
+    /** AI 助手悬浮容器：标题栏拖动、左上角缩放、可收起/关闭；内容就是原来的 web。 */
     private FrameLayout createWorkbuddyFloat() {
         final float d = getResources().getDisplayMetrics().density;
         wbFloatBarH = (int) (36 * d);
