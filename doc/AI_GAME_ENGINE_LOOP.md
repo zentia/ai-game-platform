@@ -96,6 +96,13 @@ CLI 在 proot 里以 `/root/workspace` 为工作目录（宿主 `persist/workspa
 - **许可约束**：上游 `public/assets/models/*.glb`（Tripo AI）与 `anims/mixamo.glb`（Adobe Mixamo）不受 MIT 覆盖、请勿单独再分发。`build.mjs` 首次部署时按 GitHub tree API 逐文件从上游拉取到 gitignored 的 `dl/long-wind/public/`（可用 `.github-token` 提额、按大小断点续传），再增量复制；PC 侧也可预置。
 - **离线与移动端**：去掉 Google Fonts 外链（COEP / 离线），canvas id 统一为 `canvas` 复用诊断片段；移动端首次进入写 `?touch=1&q=low` 强制触屏按键与 low 画质，`error` / `unhandledrejection` 上报 `/__diag`。`universe-serve.mjs` MIME 表补 `.gltf`；`meta.json` 声明横屏。上游建议桌面独显，手机帧率需实机确认。
 
+### Cinderwatch（单 HTML 内联产物）
+
+`three/cinderwatch/` 是 [kevintngo/cinderwatch](https://github.com/kevintngo/cinderwatch)（MIT，取 `6640b81`）的适配版：等距 3D 自走塔防，AI 指挥官自动开打、随时可接管，五片大地 / 四种塔 / 20 种怪物。许可与逐项改动见目录内 `CREDITS.md`、`LICENSE`。
+
+- **零构建**：上游把 22 个 `src/*.js` 与 three.js r170 内联成 1.1 MB 的 `index.html`，无素材、无网络请求。直接把该文件放在项目根，`three-watch.mjs` 同步 + 注入刷新片段即可，连 `build.mjs` 都不需要；`node scripts/stage-cinderwatch.mjs --update` 可刷新上游。33 MB 的 `media/gameplay-20s.mp4` 只被 README 引用，不入库。
+- **适配补丁**：canvas id 由 `gl` 统一为 `canvas` 复用诊断片段；移动端 UA 在 `location.hash` 追加 `nodof=1` 关 tilt-shift 景深模糊（保留用户 flags），上游原生触屏/横竖屏自适应与自动分辨率缩放照旧；错误上报 `/__diag`，`meta.json` 声明横屏。
+
 ## 准备
 
 - Node 22：proot 自带，无需安装
