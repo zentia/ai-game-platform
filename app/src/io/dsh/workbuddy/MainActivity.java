@@ -434,22 +434,44 @@ public class MainActivity extends Activity {
 
         TextView min = new TextView(this);
         min.setText("—");
-        min.setTextColor(Color.WHITE);
+        min.setTextColor(0xFFC9D7F0);
         min.setTextSize(16);
         min.setGravity(Gravity.CENTER);
+        GradientDrawable minBg = new GradientDrawable();
+        minBg.setColor(0x33FFFFFF);
+        minBg.setCornerRadius(8 * d);
+        min.setBackground(minBg);
+        min.setContentDescription("收起悬浮框");
         min.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { wbFloatMin = !wbFloatMin; applyFloatLayout(); }
         });
-        wbFloatBar.addView(min, new LinearLayout.LayoutParams((int) (40 * d), -1));
+        LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams((int) (44 * d), (int) (30 * d));
+        mp.gravity = Gravity.CENTER_VERTICAL;
+        mp.rightMargin = (int) (6 * d);
+        wbFloatBar.addView(min, mp);
+
+        // 明确的关闭按钮：红色圆底 + 白色 ✕，比原来挤在标题栏里的细 × 好找好点。
         TextView close = new TextView(this);
-        close.setText("×");
+        close.setText("✕");
         close.setTextColor(Color.WHITE);
-        close.setTextSize(18);
+        close.setTextSize(15);
         close.setGravity(Gravity.CENTER);
+        GradientDrawable closeBg = new GradientDrawable();
+        closeBg.setColor(0xFFE05252);
+        closeBg.setCornerRadius(8 * d);
+        close.setBackground(closeBg);
+        close.setContentDescription("关闭 WorkBuddy 悬浮框");
         close.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { wbFloatVisible = false; applyFloatLayout(); }
+            @Override public void onClick(View v) {
+                wbFloatVisible = false;
+                wbFloatMin = false;
+                applyFloatLayout();
+            }
         });
-        wbFloatBar.addView(close, new LinearLayout.LayoutParams((int) (40 * d), -1));
+        LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams((int) (44 * d), (int) (30 * d));
+        cp.gravity = Gravity.CENTER_VERTICAL;
+        cp.rightMargin = (int) (8 * d);
+        wbFloatBar.addView(close, cp);
 
         return box;
     }
