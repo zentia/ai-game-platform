@@ -70,6 +70,26 @@ const GAMES = [
     { id: 'room-at-dawn', repo: 'Leonxlnx/room-at-dawn', type: 'vite', name: '6:51 — 破晓的房间',
       desc: 'three.js 纯代码程序化生成的写实卧室：几何、贴图与烘焙光照全部由代码算出' },
     { id: 'golden-temple', repo: 'Leonxlnx/golden-temple', type: 'vite', name: 'Golden Temple · 金色寺院',
+      // 上游默认 1280x720 + 2048 阴影贴图，手机上 9 个模块顺序程序化构建很慢；
+      // 用自带的 w/h/smap 参数降档（只重定向一次），并上报阶段耗时便于核对。
+      htmlPatch: (s) => s.replace('<script type="module"', `<script>
+(function(){
+  window.__gtMark = function(m){ fetch('/__diag?d='+encodeURIComponent(JSON.stringify({gt:m,p:location.pathname,t:Math.round(performance.now())})),{cache:'no-store'}).catch(function(){}) };
+  var q = new URLSearchParams(location.search);
+  if (!q.has('wbq')) {
+    q.set('wbq','1'); q.set('w', q.get('w') || '960'); q.set('h', q.get('h') || '540');
+    q.set('smap', q.get('smap') || '1024');
+    location.replace(location.pathname + '?' + q + location.hash);
+    return;
+  }
+  var last = '', done = false;
+  setInterval(function(){
+    var el = document.getElementById('status'), txt = el ? el.textContent : '';
+    if (txt !== last) { last = txt; window.__gtMark('status: ' + txt); }
+    if (window.__READY && !done) { done = true; window.__gtMark('READY ' + JSON.stringify(window.__info || {})); }
+  }, 300);
+})();
+</script><script type="module"`),
       desc: '金色时刻的日式寺院建筑群，three.js 纯代码生成（无模型/贴图/HDRI）' },
     { id: 'starfall', repo: 'e01-ai/starfall', branch: 'master', type: 'vite', name: 'Starfall',
       desc: 'Homeworld 风格宇宙尺度太空 RTS：程序化舰体、星球与特效，TypeScript + Vite' },

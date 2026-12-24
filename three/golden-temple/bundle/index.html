@@ -5,7 +5,24 @@
   <meta name="viewport" content="width=device-width, initial-scale=1,user-scalable=no,viewport-fit=cover" />
   <title>Golden Temple</title>
   <style>html,body{background:#000;margin:0;padding:0;overflow:hidden}canvas{display:block}#status,#hud{color:#f3e2c0;text-shadow:0 1px 2px #000;pointer-events:none;font:12px/1.4 ui-monospace,monospace;position:fixed;left:10px}#status{top:8px}#hud{bottom:8px}</style>
-  <script type="module" crossorigin src="./assets/index-BHqnK6M2.js"></script>
+  <script>
+(function(){
+  window.__gtMark = function(m){ fetch('/__diag?d='+encodeURIComponent(JSON.stringify({gt:m,p:location.pathname,t:Math.round(performance.now())})),{cache:'no-store'}).catch(function(){}) };
+  var q = new URLSearchParams(location.search);
+  if (!q.has('wbq')) {
+    q.set('wbq','1'); q.set('w', q.get('w') || '960'); q.set('h', q.get('h') || '540');
+    q.set('smap', q.get('smap') || '1024');
+    location.replace(location.pathname + '?' + q + location.hash);
+    return;
+  }
+  var last = '', done = false;
+  setInterval(function(){
+    var el = document.getElementById('status'), txt = el ? el.textContent : '';
+    if (txt !== last) { last = txt; window.__gtMark('status: ' + txt); }
+    if (window.__READY && !done) { done = true; window.__gtMark('READY ' + JSON.stringify(window.__info || {})); }
+  }, 300);
+})();
+</script><script type="module" crossorigin src="./assets/index-BHqnK6M2.js"></script>
   <link rel="modulepreload" crossorigin href="./assets/three.core-Dp-eO7LC.js">
   <link rel="modulepreload" crossorigin href="./assets/three.module-BV3CphtV.js">
   <link rel="modulepreload" crossorigin href="./assets/glsl-g9hpiSYu.js">
