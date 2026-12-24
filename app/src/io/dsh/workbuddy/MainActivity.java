@@ -403,7 +403,7 @@ public class MainActivity extends Activity {
         });
 
         wbFloatTitle = new TextView(this);
-        wbFloatTitle.setText("AI 助手 · 拖动移动");
+        wbFloatTitle.setText("AI 助手");
         wbFloatTitle.setTextColor(Color.WHITE);
         wbFloatTitle.setTextSize(13);
         wbFloatTitle.setGravity(Gravity.CENTER_VERTICAL);
@@ -506,7 +506,7 @@ public class MainActivity extends Activity {
         lp.leftMargin = floating ? wbFloatX : 0;
         lp.topMargin = floating ? wbFloatY : 0;
         wbFloatBar.setVisibility(floating ? View.VISIBLE : View.GONE);
-        wbFloatTitle.setText(wbFloatMin ? "AI 助手（已收起，点 — 展开）" : "AI 助手 · 拖动移动");
+        wbFloatTitle.setText(wbFloatMin ? "AI 助手（已收起）" : "AI 助手");
         FrameLayout.LayoutParams wlp = (FrameLayout.LayoutParams) web.getLayoutParams();
         int sw = getResources().getDisplayMetrics().widthPixels;
         int sh = getResources().getDisplayMetrics().heightPixels;
