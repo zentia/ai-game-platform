@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url';
 
 export const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DEFAULT_WORKFLOW = process.env.ZENGINE_WORKFLOW || 'build_godot_web.yml';
-const DEFAULT_REPO = process.env.ZENGINE_REPO || 'zentia/workbuddy-godot';
+const DEFAULT_REPO = process.env.ZENGINE_REPO || 'zentia/ai-game-platform';
 
 /** 只做文本校验：Godot 工程文件齐全、GDScript 与场景可读 */
 export function validateProject(root = REPO_ROOT) {

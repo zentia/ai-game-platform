@@ -37,7 +37,7 @@ git ls-files -z | tar --null -T - --hard-dereference -czf "$A/repo.tar.gz" \
 # --- 浅 git 元数据：让新 App 里 git pull / 服务的 /__sync 能自动同步 ---
 M=$(mktemp -d)
 git clone --depth=1 --no-local "file://$PWD" "$M/clone" >/dev/null 2>&1
-sed -i 's|url = .*|url = https://github.com/zentia/workbuddy-godot.git|' "$M/clone/.git/config"
+sed -i 's|url = .*|url = https://github.com/zentia/ai-game-platform.git|' "$M/clone/.git/config"
 tar --hard-dereference -czf "$A/git-meta.tar.gz" -C "$M/clone/.git" \
 	--transform='s,^\./,workbuddy-godot/.git/,' .
 rm -rf "$M"

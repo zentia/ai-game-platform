@@ -12,7 +12,7 @@ import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 
 export const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const REPO = process.env.ZENGINE_REPO || 'zentia/workbuddy-godot';
+const REPO = process.env.ZENGINE_REPO || 'zentia/ai-game-platform';
 const WORKFLOW = process.env.ZENGINE_WORKFLOW || 'build_godot_web.yml';
 const API = 'https://api.github.com';
 

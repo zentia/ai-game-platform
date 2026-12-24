@@ -169,8 +169,28 @@ function launch(script, logPath, env = {}, extraArgs = []) {
     return child.pid;
 }
 
+/** 幂等地给 CLI 的 settings.json 挂 Stop hook（任务完成通知），照现有 SessionStart 结构复制。
+ *  文件是宿主 persist/.codebuddy 绑进来的，跨升级保留；只在缺失时追加，不覆盖用户配置。 */
+function ensureStopHook() {
+    const f = '/root/.codebuddy/settings.json';
+    const cmd = 'node ' + path.join(REPO_ROOT, 'scripts', 'notify-task-done.mjs');
+    let j = {};
+    try { j = JSON.parse(fs.readFileSync(f, 'utf8')); } catch {}
+    const hooks = j.hooks || (j.hooks = {});
+    const stop = hooks.Stop || (hooks.Stop = []);
+    if (JSON.stringify(stop).includes('notify-task-done.mjs')) return false;
+    const template = (hooks.SessionStart && hooks.SessionStart[0]) || null;
+    const entry = template ? JSON.parse(JSON.stringify(template)) : { hooks: [] };
+    if (entry.matcher !== undefined) entry.matcher = '';
+    entry.hooks = [{ type: 'command', command: cmd }];
+    stop.push(entry);
+    fs.writeFileSync(f, JSON.stringify(j, null, 2));
+    return true;
+}
+
 (async () => {
     const started = [];
+    try { if (ensureStopHook()) started.push('stop-hook:installed'); } catch {}
     fs.mkdirSync(WEB_ROOT, { recursive: true });
     started.push('pull:' + await autoPull());
     // 旧服务没有 /__sync 能力：先换掉，再让下面的 portUp 拉起新版（带自动同步）。

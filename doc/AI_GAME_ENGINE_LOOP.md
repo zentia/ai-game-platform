@@ -29,6 +29,24 @@
 `ensure-universe.mjs` 的游戏发现与残留回收、App 主界面 / 悬浮框 / 方向元数据都不区分引擎。
 
 
+## 品牌与通知（2026-12-24）
+
+产品层已与 WorkBuddy 品牌脱钩，但**底层仍依赖 WorkBuddy Code CLI**：`Boot.PORT=18081` 是 CLI 的
+headless Web UI，Boot 靠它探活、CLI 的 `SessionStart` hook 靠它拉起 guard 与 18082 服务；
+AI 会话、内置终端、悬浮框与 `.mcp.json` 都还在。因此保留 18081，只淡化品牌与通知：
+
+- App 显示名、启动图标、前台服务通知渠道与标题统一为「AI 小游戏平台」；常驻通知降到
+  `IMPORTANCE_MIN`，文案为「后台服务运行中 · 点击打开游戏大厅」，**不再显示 `localhost:18081`**
+  （前台服务通知是 Android 强制要求，不能取消）。
+- **任务完成通知**：`ensure-universe.mjs` 幂等地在 `persist/.codebuddy/settings.json` 挂一个
+  `Stop` hook（照现有 `SessionStart` 结构复制），CLI 任务结束就跑 `scripts/notify-task-done.mjs`
+  把摘要 POST 到 18082 的 `/__notify` 队列；`app/src/io/dsh/workbuddy/ServerService.java` 每 10s
+  轮询取走，用 `ai-task-done` 渠道发一条可点开 App 的通知。服务未就绪时队列请求会被忽略，
+  下一轮再试，不阻塞 CLI。
+- GitHub 仓库已改名为 `zentia/ai-game-platform`，旧 URL 由 GitHub 301 重定向；打包脚本里的
+  git remote 与 4 个脚本的 `DEFAULT_REPO` 已更新。代码内 `workbuddy-godot` 仍作为
+  `persist/workspace/` 下的设备目录与包名标识保留，避免迁移工作树。
+
 ## 当前形态（Web 导出 + 设备侧自动刷新）
 
 | 部件 | 作用 |

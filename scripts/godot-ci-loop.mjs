@@ -16,7 +16,7 @@ import { runDeploy, REPO_ROOT } from './godot_web_deploy.mjs';
 const GAMES = (process.env.GODOT_CI_GAMES || 'afpc').split(',').filter(Boolean);
 const WEB_ROOT = process.env.GODOT_WEB_ROOT || '/root/workspace/godot-web';
 const INTERVAL = parseInt(process.env.GODOT_CI_INTERVAL || '10000', 10);
-const REPO = process.env.ZENGINE_REPO || 'zentia/workbuddy-godot';
+const REPO = process.env.ZENGINE_REPO || 'zentia/ai-game-platform';
 const WORKFLOW = process.env.ZENGINE_WORKFLOW || 'build_godot_web.yml';
 const API = 'https://api.github.com';
 const LOG = '/root/workspace/.universe-ci.log';

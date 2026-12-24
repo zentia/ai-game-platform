@@ -31,6 +31,8 @@ const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..
 const SYNC_ENABLED = process.env.GODOT_SYNC !== '0';
 const SYNC_MS = parseInt(process.env.GODOT_SYNC_MS || '300000', 10); // 默认 5 分钟
 let syncState = { status: 'idle', head: '', remote: '', reason: '', last: '', busy: false };
+// CLI Stop hook 投递「任务完成」，App 的前台服务每 10s 取走并转成 Android 通知。
+const notifyQueue = [];
 
 function git(...a) {
     return new Promise((resolve) => {
@@ -293,6 +295,29 @@ http.createServer(async (req, res) => {
                 res.end(JSON.stringify({ ok: !err, result,
                     out: (String(stdout) + String(stderr)).slice(-400) }));
             });
+        return;
+    }
+    if (urlPath === '/__notify') {
+        if (req.method === 'POST') {
+            let body = '';
+            req.on('data', (c) => body += c);
+            req.on('end', () => {
+                let j = {};
+                try { j = JSON.parse(body); } catch {}
+                notifyQueue.push({
+                    title: String(j.title || 'AI 任务完成').slice(0, 80),
+                    text: String(j.text || '').slice(0, 200),
+                    at: Date.now(),
+                });
+                if (notifyQueue.length > 20) notifyQueue.splice(0, notifyQueue.length - 20);
+                res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+                res.end('{"ok":true}');
+            });
+            return;
+        }
+        // App 的 ServerService 轮询并消费队列；只回本机可达的地址。
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ items: notifyQueue.splice(0) }));
         return;
     }
     if (urlPath === '/__sync') {
