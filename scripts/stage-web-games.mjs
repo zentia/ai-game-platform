@@ -79,6 +79,8 @@ const GAMES = [
   if (!q.has('wbq')) {
     q.set('wbq','1'); q.set('w', q.get('w') || '960'); q.set('h', q.get('h') || '540');
     q.set('smap', q.get('smap') || '1024');
+    q.set('nocheck', '1');   // 关 three.js 的同步 shader 链接检查
+    q.set('noav', '1');      // 跳过 ambient volumes 计算
     location.replace(location.pathname + '?' + q + location.hash);
     return;
   }
