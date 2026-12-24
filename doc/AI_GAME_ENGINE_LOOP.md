@@ -103,6 +103,14 @@ CLI 在 proot 里以 `/root/workspace` 为工作目录（宿主 `persist/workspa
 - **零构建**：上游把 22 个 `src/*.js` 与 three.js r170 内联成 1.1 MB 的 `index.html`，无素材、无网络请求。直接把该文件放在项目根，`three-watch.mjs` 同步 + 注入刷新片段即可，连 `build.mjs` 都不需要；`node scripts/stage-cinderwatch.mjs --update` 可刷新上游。33 MB 的 `media/gameplay-20s.mp4` 只被 README 引用，不入库。
 - **适配补丁**：canvas id 由 `gl` 统一为 `canvas` 复用诊断片段；移动端 UA 在 `location.hash` 追加 `nodof=1` 关 tilt-shift 景深模糊（保留用户 flags），上游原生触屏/横竖屏自适应与自动分辨率缩放照旧；错误上报 `/__diag`，`meta.json` 声明横屏。
 
+### Roguelite · 余烬地牢（Godot 4.3 GDScript 切片）
+
+`godot/roguelite/` 受 [vorlac/godot-roguelite](https://github.com/vorlac/godot-roguelite)（代码 MIT-0、素材 CC0 Kenney，取 `c4d191a`）启发，但上游是 Godot 4.5 + Forward Plus 的 **GDExtension C++ 原型**：主场景根节点 `Main` 由 C++ 注册，`project/bin/` 无编译库、`.gdextension` 只有 Win/Linux/macOS 条目、无 `export_presets.cfg` 与 `.wasm`/`.pck` 产物，无法走设备侧 4.3 GL Compatibility 出包链。因此只用其 CC0 俯视精灵（`art/` 5 张 / 7 KB，`node scripts/stage-roguelite.mjs` 可取），玩法用 GDScript 重写。
+
+- **单文件逻辑**：`main.gd` + `main.tscn`（一个 Node2D），实体用数组保存、`_draw()` 统一绘制；固定 1280×720 虚拟坐标按实际视口等比缩放，自适应横竖屏。
+- **触屏与玩法**：左手摇杆、右下「攻击」（按住自动瞄准最近敌人）与「闪避」（无敌 + 冷却），桌面 WASD / J / 空格 / 鼠标同样可用；波次生成、接触伤害、经验球拾取升级、每 5 波精英、死亡点击重开。
+- `export_presets.cfg` 复用 pong 的 Web 预设，`project.godot` 为 4.3 GL Compatibility + `stretch=disabled`；guard 自动发现 `project.godot` 后由 `godot-watch.mjs` headless 导出、注入刷新片段、写 `__build`，`meta.json` 声明横屏。
+
 ## 准备
 
 - Node 22：proot 自带，无需安装
