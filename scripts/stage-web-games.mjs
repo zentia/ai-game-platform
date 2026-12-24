@@ -34,7 +34,26 @@ const GAMES = [
         const marks = [
           ["await step(0.03, '醒来');", "await step(0.03, '醒来'); window.__csMark('wake');"],
           ['const xrOK = await XR.probe();', "window.__csMark('xr-before'); const xrOK = await XR.probe(); window.__csMark('xr-after');"],
-          ["if (!gfx) throw new Error('这台设备的浏览器不支持 WebGL2，画面无法启动。');", "window.__csMark('gfx:' + (gfx && gfx.caps && gfx.caps.backend)); if (!gfx) throw new Error('这台设备的浏览器不支持 WebGL2，画面无法启动。');"],
+          ["if (!gfx) throw new Error('这台设备的浏览器不支持 WebGL2，画面无法启动。');",
+           `window.__csMark('gfx:' + (gfx && gfx.caps && gfx.caps.backend));
+  // WebView 切走上一个 WebGL2 游戏后 GPU 上下文可能尚未释放：先重试，再自重载一次，
+  // 别把间歇性的 getContext 失败误报成「设备不支持 WebGL2」。
+  if (!gfx) {
+    for (let i = 0; i < 3 && !gfx; i++) {
+      await new Promise(r => setTimeout(r, 700));
+      gfx = createGL(canvas, { xr: xrOK });
+      window.__csMark('gl-retry-' + i + ':' + !!gfx);
+    }
+    if (!gfx) {
+      const q = new URLSearchParams(location.search);
+      if (!q.has('glretry')) {
+        q.set('glretry', '1'); window.__csMark('gl-reload');
+        location.replace(location.pathname + '?' + q + location.hash);
+        return;
+      }
+    }
+  }
+  if (!gfx) throw new Error('这台设备的浏览器不支持 WebGL2，画面无法启动。');`],
           ['const pipes = [].concat(', "window.__csMark('pipes'); const pipes = [].concat("],
           ["await step(0.87, '铺雪');", "await step(0.87, '铺雪'); window.__csMark('snow');"],
           ['App.ready = true;', "App.ready = true; window.__csMark('ready');"],
