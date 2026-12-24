@@ -45,15 +45,26 @@ function sync(src, dst, always = new Set()) {
     }
     return n;
 }
-for (let i = 0; i < FILES.length; i += 8) {
-    await Promise.all(FILES.slice(i, i + 8).map(async (f) => {
-        const dest = path.join(ASSETS, f.rel);
-        try { if (fs.existsSync(dest) && fs.statSync(dest).size === f.size) return; } catch {}
-        const r = await fetch(RAW + f.upstream, { headers, signal: AbortSignal.timeout(120000) });
-        if (!r.ok) throw new Error('素材下载失败 ' + f.upstream + ' HTTP ' + r.status);
-        fs.mkdirSync(path.dirname(dest), { recursive: true });
-        fs.writeFileSync(dest, Buffer.from(await r.arrayBuffer()));
-    }));
+async function get(f) {
+    const dest = path.join(ASSETS, f.rel);
+    try { if (fs.existsSync(dest) && fs.statSync(dest).size === f.size) return; } catch {}
+    for (let a = 0; a < 4; a++) {
+        try {
+            const r = await fetch(RAW + f.upstream, { headers, signal: AbortSignal.timeout(300000) });
+            if (!r.ok) throw new Error('HTTP ' + r.status);
+            const buf = Buffer.from(await r.arrayBuffer());
+            if (buf.length !== f.size) throw new Error('size ' + buf.length + ' != ' + f.size);
+            fs.mkdirSync(path.dirname(dest), { recursive: true });
+            fs.writeFileSync(dest, buf);
+            return;
+        } catch (e) {
+            if (a === 3) throw new Error('素材下载失败 ' + f.upstream + ': ' + e);
+            await new Promise((r) => setTimeout(r, 1500 * (a + 1)));
+        }
+    }
+}
+for (let i = 0; i < FILES.length; i += 4) {
+    await Promise.all(FILES.slice(i, i + 4).map(get));
 }
 console.log('deployed ' + (sync(path.join(ROOT, 'bundle'), OUT, new Set(['index.html']))
     + sync(ASSETS, OUT)) + ' file(s) -> ' + OUT);
