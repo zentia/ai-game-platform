@@ -4,6 +4,31 @@
 
 约束：**只有手机**。实测 arm64 本机可跑官方 Godot 4.3 Linux 编辑器 headless 导出，所以主线闭环完全在设备侧；云端 CI 只作为可选出包路径。
 
+## 路线收敛（2026-12-24）
+
+当前 12 个作品里，Godot 工程只有 4 个（`godot/afpc`、`godot/cogito`、`godot/pong`、`godot/roguelite`），
+静态旁路 8 个（`three/<id>/` 下的 three.js 游戏与 Godot 3.6 的 HTML5 产物 `teralite`）。
+外部 Godot 仓库的适配成本明显更高：引擎版本碎片化（3.6 / 4.3 / 4.5 / 4.7）、导出预设与模板、
+4.5 GDExtension 无 Web 库、Godot 3 键鼠输入与 `user://` 存档，都需要逐个重做；而 three.js 旁路
+已经形成稳定套路（Vite 产物入库 / 单 HTML 内联 / 上游素材按许可旁路 / 合成事件触摸层 / 移动端降档 / CDN 离线化）。
+注意出包链本身是健康的：**自建**的 4.3 GDScript 工程一次 headless 导出即成功，痛点是「搬别人工程」。
+
+**决策**：
+
+1. **新作品一律走 `three/<id>/` 静态旁路**，不再主动适配外部 Godot 仓库；现有 4 个 Godot 工程保留不动，
+   「AI 改 GDScript → 自动导出 → 页面自动刷新」这条创作闭环继续可用，但不再扩张。
+2. **4.3 引擎与 Web 导出模板按需维护**：模板位于 rootfs 内（`~/.local/share/godot/export_templates/4.3.stable/`），
+   新 APK 重解压 rootfs 会清掉它。缺模板时 `ensure-universe.mjs` 跳过本地 `godot-watch` 并在 guard 日志记
+   `godot:... [needs-upgrade]`，不再每轮重启 watch 刷 "No export template found"；需要时由 PC 侧
+   `GODOT_VERSION=4.3-stable GODOT_TEMPLATES_DIR=4.3.stable node scripts/stage-godot-upgrade.mjs --serve`
+   下发，再 `GET /__upgrade?version=4.3-stable&templatesDir=4.3.stable&url=http://127.0.0.1:18083` 安装，
+   成功后服务端自动跑一次 guard 恢复 watch。已有产物不依赖模板，大厅照常可玩。
+   CI 出包（`godot/afpc` 走 `godot-ci-loop.mjs`）与云端编排保留但不扩张。
+
+共用基础设施不受影响：`universe-serve.mjs` 的大厅 / `/__games` / MIME / 自动刷新、
+`ensure-universe.mjs` 的游戏发现与残留回收、App 主界面 / 悬浮框 / 方向元数据都不区分引擎。
+
+
 ## 当前形态（Web 导出 + 设备侧自动刷新）
 
 | 部件 | 作用 |
@@ -125,7 +150,7 @@ CLI 在 proot 里以 `/root/workspace` 为工作目录（宿主 `persist/workspa
 - 截图（可选）：`Xvfb :99 -screen 0 1280x720x24 -nolisten tcp`、`xdotool`、Mesa llvmpipe
 - 云端路径才需要 GitHub token：`/root/workspace/.github-token`（或 `GITHUB_TOKEN`），需 `actions: write`；**不要写进仓库**
 
-## 设备侧自动闭环（主线）
+## 设备侧自动闭环（现有 Godot 工程）
 
 ```sh
 node scripts/ensure-universe.mjs    # 幂等自愈：拉起服务 + watch（推荐）
@@ -143,7 +168,7 @@ node scripts/godot-watch.mjs        # 监听 godot/<id>（guard 指定），启�
 
 > 导出必须先落到干净暂存目录再同步：Godot 不会覆盖 `/sdcard` 上已存在的 `index.pck`。
 
-移植进来的其它 Godot 工程（如 `godot/pong`）也能走同一条闭环：设备侧 `GODOT_PROJECT=godot/pong node scripts/godot-watch.mjs`，云端则 `workflow_dispatch` 时把 `project` 输入填成 `godot/pong`；前提是工程自带 `Web` 导出预设且为 4.3 / GL Compatibility。
+现有 Godot 工程（如 `godot/pong`）都能走同一条闭环，但不再新增或适配外部 Godot 工程（见「路线收敛」）：设备侧 `GODOT_PROJECT=godot/pong node scripts/godot-watch.mjs`，云端则 `workflow_dispatch` 时把 `project` 输入填成 `godot/pong`；前提是工程自带 `Web` 导出预设且为 4.3 / GL Compatibility。
 
 ## 云端导出（可选）
 
@@ -203,7 +228,7 @@ node scripts/download_release.mjs --conn 8 --out /sdcard/Download/wb.apk
 ## 引擎版本现状（2026-12-23 实测）
 
 - **云端 CI** 已升到 `4.7.2-stable`（`.github/workflows/build_godot_web.yml` 的 `GODOT_VERSION` / `GODOT_TEMPLATES_DIR`），四个工程都试导出成功，产物含 4.7 新增的 `index.audio.position.worklet.js`、`godotPoolSize` 等配置。
-- **设备侧主线仍是 4.3**：官方 `4.7.2-stable` 与 `4.8-stable` 的 `linux.arm64` 编辑器在本设备 proot 内 `--headless --quit` 正常，但 `--export-release Web` 必崩 `double free or corruption (out)`（模板文件与 CI 字节一致，非产物损坏）；4.3 导出正常。`scripts/godot-upgrade.mjs` 保留为自举工具（可通过服务的 `/__upgrade` 指定版本安装），`scripts/ensure-universe.mjs` 默认把 watch 指向 4.3，未来环境修复后设 `GODOT_DEVICE_BIN` 即可切换。
+- **设备侧主线仍是 4.3**：官方 `4.7.2-stable` 与 `4.8-stable` 的 `linux.arm64` 编辑器在本设备 proot 内 `--headless --quit` 正常，但 `--export-release Web` 必崩 `double free or corruption (out)`（模板文件与 CI 字节一致，非产物损坏）；4.3 导出正常。`scripts/godot-upgrade.mjs` 保留为自举工具（可通过服务的 `/__upgrade` 指定版本安装），`scripts/ensure-universe.mjs` 默认把 watch 指向 4.3，未来环境修复后设 `GODOT_DEVICE_BIN` 即可切换；引擎与模板按「路线收敛」按需装回，缺模板时 guard 跳过本地 watch。
 - 因此要把 4.7 产物放到手机上，走 CI 出包 + `scripts/godot_web_deploy.mjs` 部署；设备侧 AI 改代码 -> 自动重导仍由 4.3 watch 承担。
 
 ## CI 出包闭环（4.7 引擎）

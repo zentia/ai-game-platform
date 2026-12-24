@@ -119,6 +119,18 @@ async function ensureGodot() {
     return { bin: fallback, ok: true };
 }
 
+/** 本地 Godot 出包链按需：引擎二进制 + Web 导出模板齐备才允许起 watch。
+ *  模板在 rootfs 内（~/.local/share/godot/export_templates/4.3.stable），新 APK 重解压
+ *  rootfs 会清掉它。缺模板时不再每轮拉起 watch 刷 "No export template found"，
+ *  由 /__upgrade + scripts/stage-godot-upgrade.mjs --serve 按需装回，装完自动跑 guard。 */
+function godotReady(bin) {
+    if (!fs.existsSync(bin)) return false;
+    const tpl = path.join(process.env.HOME || '/root', '.local', 'share', 'godot',
+        'export_templates', process.env.GODOT_TEMPLATES_DIR || '4.3.stable');
+    return ['version.txt', 'web_nothreads_debug.zip', 'web_nothreads_release.zip']
+        .every((f) => fs.existsSync(path.join(tpl, f)));
+}
+
 /** 引擎版本切换时换掉仍在跑的旧 watch（它们的 GODOT_BIN 是启动那一刻的）。 */
 function switchWatchEngine(ids, bin) {
     const state = '/root/workspace/.godot-watch-engine';
@@ -226,23 +238,28 @@ function launch(script, logPath, env = {}, extraArgs = []) {
     // 版本变化时杀掉旧 watch，让下面的存活检查重新拉起带新引擎的进程。
     const godot = await ensureGodot();
     const godotBin = godot.bin;
-    started.push('godot:' + path.basename(godotBin));
-    if (godot.ok && switchWatchEngine(ids, godotBin)) {
+    const ready = godotReady(godotBin);
+    started.push('godot:' + path.basename(godotBin) + (ready ? '' : ' [needs-upgrade]'));
+    if (godot.ok && ready && switchWatchEngine(ids, godotBin)) {
         await sleep(600);
         started.push('watch-engine-switch');
     }
-    for (const id of ids) {
-        const pidFile = path.join(PID_DIR, '.universe-watch-' + id + '.pid');
-        let pid = 0;
-        try { pid = parseInt(fs.readFileSync(pidFile, 'utf8').trim(), 10); } catch {}
-        if (pid && alive(pid)) continue;
-        const npid = launch('godot-watch.mjs', WATCH_LOG, {
-            GODOT_PROJECT: 'godot/' + id,
-            GODOT_GAME_ID: id,
-            GODOT_WEB_ROOT: WEB_ROOT,
-            GODOT_BIN: godotBin,
-        });
-        started.push('watch:' + id + ':' + npid);
+    // 模板缺失时跳过本地导出 watch（现有产物仍在，大厅照常可玩）；装回模板后由
+    // /__upgrade 触发 guard 自动恢复，不在这里做常驻自愈。
+    if (ready) {
+        for (const id of ids) {
+            const pidFile = path.join(PID_DIR, '.universe-watch-' + id + '.pid');
+            let pid = 0;
+            try { pid = parseInt(fs.readFileSync(pidFile, 'utf8').trim(), 10); } catch {}
+            if (pid && alive(pid)) continue;
+            const npid = launch('godot-watch.mjs', WATCH_LOG, {
+                GODOT_PROJECT: 'godot/' + id,
+                GODOT_GAME_ID: id,
+                GODOT_WEB_ROOT: WEB_ROOT,
+                GODOT_BIN: godotBin,
+            });
+            started.push('watch:' + id + ':' + npid);
+        }
     }
     // three.js 旁路：three/<id>/ 含 index.html 或 build.mjs 即一个小游戏；没有 Godot 导出步骤，
     // 由 three-watch.mjs 同步源文件（可选跑 build.mjs 内联）并 bump __build。不进 Godot 的 ids。

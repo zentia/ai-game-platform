@@ -274,6 +274,21 @@ http.createServer(async (req, res) => {
             { cwd: REPO_ROOT, env, timeout: 300000 }, (err, stdout, stderr) => {
                 let result = null;
                 try { result = JSON.parse(fs.readFileSync(status, 'utf8')); } catch {}
+                // 装好引擎/模板后立刻跑一次 guard：缺模板时被跳过的 godot-watch 会自动恢复，
+                // 这就是本地 Godot 出包链「按需」维护的闭环，不需要常驻自愈。
+                if (result && result.ok && fs.existsSync('/root/workspace')) {
+                    try {
+                        const out = fs.openSync('/root/workspace/.universe-watch.log', 'a');
+                        const c = spawn(process.execPath,
+                            [path.join(REPO_ROOT, 'scripts', 'ensure-universe.mjs')],
+                            { cwd: REPO_ROOT, detached: true, stdio: ['ignore', out, out] });
+                        c.unref();
+                        fs.closeSync(out);
+                        console.log('guard spawned after upgrade:', c.pid);
+                    } catch (e) {
+                        console.log('guard spawn after upgrade failed:', e);
+                    }
+                }
                 res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
                 res.end(JSON.stringify({ ok: !err, result,
                     out: (String(stdout) + String(stderr)).slice(-400) }));
