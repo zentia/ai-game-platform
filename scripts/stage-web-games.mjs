@@ -82,7 +82,11 @@ const GAMES = [
     location.replace(location.pathname + '?' + q + location.hash);
     return;
   }
-  var last = '', done = false;
+  var last = '', done = false, f = 0, f0 = performance.now();
+  function fps(){ f++; var n = performance.now();
+    if (n - f0 >= 5000) { window.__gtMark('FPS ' + (f * 1000 / (n - f0)).toFixed(1)); f = 0; f0 = n; }
+    requestAnimationFrame(fps); }
+  requestAnimationFrame(fps);
   setInterval(function(){
     var el = document.getElementById('status'), txt = el ? el.textContent : '';
     if (txt !== last) { last = txt; window.__gtMark('status: ' + txt); }
