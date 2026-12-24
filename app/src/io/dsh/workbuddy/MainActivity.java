@@ -486,6 +486,20 @@ public class MainActivity extends Activity {
     private void applyFloatLayout() {
         if (wbFloat == null || web == null) return;
         boolean floating = wbFloatVisible && currentTab == 1;
+        // 浮窗位置/尺寸会持久化：横屏会话存下来的值在竖屏大厅可能完全落在屏幕外，
+        // 于是点「AI助手」只关掉面板、看不到浮窗。每次布局都钳到当前屏幕并回写。
+        if (floating) {
+            android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
+            int mw = dm.widthPixels, mh = dm.heightPixels;
+            float dd = dm.density;
+            wbFloatW = Math.max((int) (240 * dd), Math.min(wbFloatW, mw - (int) (12 * dd)));
+            wbFloatH = Math.max((int) (200 * dd), Math.min(wbFloatH, mh - (int) (12 * dd)));
+            wbFloatX = Math.max(0, Math.min(wbFloatX, mw - wbFloatW));
+            wbFloatY = Math.max(0, Math.min(wbFloatY, mh - (wbFloatMin ? wbFloatBarH : wbFloatH)));
+            getSharedPreferences(FAB_PREFS, MODE_PRIVATE).edit()
+                    .putInt(WB_FLOAT_X, wbFloatX).putInt(WB_FLOAT_Y, wbFloatY)
+                    .putInt(WB_FLOAT_W, wbFloatW).putInt(WB_FLOAT_H, wbFloatH).apply();
+        }
         FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) wbFloat.getLayoutParams();
         lp.width = floating ? wbFloatW : -1;
         lp.height = floating ? (wbFloatMin ? wbFloatBarH : wbFloatH) : -1;
