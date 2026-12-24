@@ -76,7 +76,7 @@ public class MainActivity extends Activity {
     private int wbFloatX, wbFloatY, wbFloatW, wbFloatH, wbFloatBarH;
     private float floatRawX, floatRawY;
     private int floatStartX, floatStartY, floatStartW, floatStartH;
-    private ScrollView gamePanel;
+    private LinearLayout gamePanel;
     private LinearLayout gameList;
     private TextView gamePanelInfo;
     private TextView godotHint;
@@ -403,7 +403,7 @@ public class MainActivity extends Activity {
         });
 
         wbFloatTitle = new TextView(this);
-        wbFloatTitle.setText("WorkBuddy · 拖动移动");
+        wbFloatTitle.setText("AI 助手 · 拖动移动");
         wbFloatTitle.setTextColor(Color.WHITE);
         wbFloatTitle.setTextSize(13);
         wbFloatTitle.setGravity(Gravity.CENTER_VERTICAL);
@@ -460,7 +460,7 @@ public class MainActivity extends Activity {
         closeBg.setColor(0xFFE05252);
         closeBg.setCornerRadius(8 * d);
         close.setBackground(closeBg);
-        close.setContentDescription("关闭 WorkBuddy 悬浮框");
+        close.setContentDescription("关闭 AI 助手悬浮框");
         close.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 wbFloatVisible = false;
@@ -492,7 +492,7 @@ public class MainActivity extends Activity {
         lp.leftMargin = floating ? wbFloatX : 0;
         lp.topMargin = floating ? wbFloatY : 0;
         wbFloatBar.setVisibility(floating ? View.VISIBLE : View.GONE);
-        wbFloatTitle.setText(wbFloatMin ? "WorkBuddy（已收起，点 — 展开）" : "WorkBuddy · 拖动移动");
+        wbFloatTitle.setText(wbFloatMin ? "AI 助手（已收起，点 — 展开）" : "AI 助手 · 拖动移动");
         FrameLayout.LayoutParams wlp = (FrameLayout.LayoutParams) web.getLayoutParams();
         int sw = getResources().getDisplayMetrics().widthPixels;
         int sh = getResources().getDisplayMetrics().heightPixels;
@@ -587,9 +587,10 @@ public class MainActivity extends Activity {
             }
         });
 
-        // 面板用 ScrollView 兜底：横屏或游戏多时内容会超出屏幕，-2 在 FrameLayout 里
-        // 按 AT_MOST 收窄到可用高度，超出部分就能上下滑到游戏列表和底部快捷按钮。
-        gamePanel = new ScrollView(this);
+        // 面板 = 固定头部（标题/状态/快捷按钮）+ 单独滚动的游戏列表：
+        // 这样「AI助手」等按钮永远在面板顶部可见，不会被 11 个游戏卡片推到最底下。
+        gamePanel = new LinearLayout(this);
+        gamePanel.setOrientation(LinearLayout.VERTICAL);
         GradientDrawable card = new GradientDrawable();
         card.setColor(0xF0152038);
         card.setCornerRadius(20 * d);
@@ -599,13 +600,13 @@ public class MainActivity extends Activity {
         gamePanel.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { /* 吃掉点击，别穿透到游戏 */ }
         });
-        FrameLayout.LayoutParams gp = new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER);
+        FrameLayout.LayoutParams gp = new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER);
         gp.setMargins((int) (40 * d), (int) (24 * d), (int) (40 * d), (int) (24 * d));
         root.addView(gamePanel, gp);
 
         LinearLayout body = new LinearLayout(this);
         body.setOrientation(LinearLayout.VERTICAL);
-        gamePanel.addView(body, new ScrollView.LayoutParams(-1, -2));
+        gamePanel.addView(body, new LinearLayout.LayoutParams(-1, -2));
 
         TextView title = new TextView(this);
         title.setText("AI 小游戏平台");
@@ -621,16 +622,11 @@ public class MainActivity extends Activity {
         ip.topMargin = (int) (8 * d);
         body.addView(gamePanelInfo, ip);
 
-        gameList = new LinearLayout(this);
-        gameList.setOrientation(LinearLayout.VERTICAL);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-        lp.topMargin = (int) (12 * d);
-        body.addView(gameList, lp);
-
+        // 常驻快捷按钮行：改短名字并高亮「AI助手」，打开面板第一眼就能看到。
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(-1, -2);
-        rp.topMargin = (int) (16 * d);
+        rp.topMargin = (int) (12 * d);
         body.addView(row, rp);
         row.addView(panelButton("游戏大厅", new View.OnClickListener() {
             @Override public void onClick(View v) {
@@ -638,9 +634,9 @@ public class MainActivity extends Activity {
                 switchGame("");
             }
         }), new LinearLayout.LayoutParams(0, -2, 1));
-        row.addView(panelButton("WorkBuddy 悬浮", new View.OnClickListener() {
+        row.addView(panelButton("AI助手", new View.OnClickListener() {
             @Override public void onClick(View v) { toggleWorkbuddyFloat(); }
-        }), new LinearLayout.LayoutParams(0, -2, 1));
+        }, true), new LinearLayout.LayoutParams(0, -2, 1));
         row.addView(panelButton("同步最新", new View.OnClickListener() {
             @Override public void onClick(View v) { syncLatest(); }
         }), new LinearLayout.LayoutParams(0, -2, 1));
@@ -651,6 +647,15 @@ public class MainActivity extends Activity {
                 gamePanel.setVisibility(View.GONE);
             }
         }), new LinearLayout.LayoutParams(0, -2, 1));
+
+        // 游戏列表单独滚动，头部不跟着滚走。
+        ScrollView listScroll = new ScrollView(this);
+        gamePanel.addView(listScroll, new LinearLayout.LayoutParams(-1, 0, 1f));
+        gameList = new LinearLayout(this);
+        gameList.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.topMargin = (int) (12 * d);
+        listScroll.addView(gameList, new ScrollView.LayoutParams(-1, -2));
     }
 
     /** 一键同步：让 18082 服务拉最新 main；服务本身也会定时自动做，这里只是即时触发。 */
@@ -701,15 +706,20 @@ public class MainActivity extends Activity {
     }
 
     private TextView panelButton(String label, View.OnClickListener l) {
+        return panelButton(label, l, false);
+    }
+
+    private TextView panelButton(String label, View.OnClickListener l, boolean accent) {
         float d = getResources().getDisplayMetrics().density;
         TextView t = new TextView(this);
         t.setText(label);
-        t.setTextColor(0xFFA9CCFF);
-        t.setTextSize(12);
+        t.setTextColor(accent ? Color.WHITE : 0xFFA9CCFF);
+        t.setTextSize(accent ? 13 : 12);
+        if (accent) t.setTypeface(Typeface.DEFAULT_BOLD);
         t.setGravity(Gravity.CENTER);
         t.setPadding((int) (6 * d), (int) (12 * d), (int) (6 * d), (int) (12 * d));
         GradientDrawable bg = new GradientDrawable();
-        bg.setColor(0x333080FF);
+        bg.setColor(accent ? 0xFFD2763C : 0x333080FF);
         bg.setCornerRadius(10 * d);
         t.setBackground(bg);
         t.setOnClickListener(l);

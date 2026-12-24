@@ -263,7 +263,7 @@ node scripts/download_release.mjs --conn 8 --out /sdcard/Download/wb.apk
 
 第一人称工程在资产的相机/玩家脚本里让 Web 端忽略原生 `InputEventMouseMotion`（COGITO 保留 `emulate_mouse_from_touch` 供 UI 点按），否则 WebView 产生的全屏 mouse motion 会让左半屏既移动又转视角。Pong 是 2D 与其它交互，不套用这套第一人称框架。
 
-## WorkBuddy 悬浮框（边改边看）
+## AI 助手悬浮框（边改边看）
 
 `app/src/io/dsh/workbuddy/MainActivity.java` 把 WorkBuddy 的 `web` WebView 常驻在一个 `FrameLayout wbFloat` 容器里：整页模式（tab=0）容器铺满、标题栏隐藏；游戏页（tab=1）点面板的「WorkBuddy 悬浮」把容器缩成浮窗叠在全屏 `godotWeb` 上，游戏 WebView 不隐藏、不暂停，页面照常轮询 `__build` 自动刷新，于是一边在 CLI 里改代码、一边能看到小游戏重新出包后的效果。
 
