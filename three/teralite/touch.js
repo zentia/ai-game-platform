@@ -113,4 +113,16 @@
     aim = { x: e.clientX, y: e.clientY };
     mouse('mousemove', aim.x, aim.y);
   }, { passive: true });
+  // 菜单是 Godot Control 按钮（focus + mouse click），触摸穿透到 canvas 时补一次
+  // 合成点击；Godot 3 自己只会把触摸转成 InputEventScreenTouch，UI 不消费。
+  canvas.addEventListener('pointerdown', function (e) {
+    if (e.pointerType !== 'touch') return;
+    aim = { x: e.clientX, y: e.clientY };
+    mouse('mousemove', aim.x, aim.y);
+    mouse('mousedown', aim.x, aim.y, 0);
+  }, { passive: true });
+  canvas.addEventListener('pointerup', function (e) {
+    if (e.pointerType !== 'touch') return;
+    mouse('mouseup', e.clientX, e.clientY, 0);
+  }, { passive: true });
 })();
