@@ -77,8 +77,10 @@ const GAMES = [
   window.__gtMark = function(m){ fetch('/__diag?d='+encodeURIComponent(JSON.stringify({gt:m,p:location.pathname,t:Math.round(performance.now())})),{cache:'no-store'}).catch(function(){}) };
   var q = new URLSearchParams(location.search);
   if (!q.has('wbq')) {
-    q.set('wbq','1'); q.set('w', q.get('w') || '960'); q.set('h', q.get('h') || '540');
-    q.set('smap', q.get('smap') || '1024');
+    q.set('wbq','1'); q.set('w', q.get('w') || '640'); q.set('h', q.get('h') || '360');
+    q.set('smap', q.get('smap') || '512');
+    q.set('noshadow', 'terrain,vegetation,props,buildings,interior');
+    ['vol','godrays','bloom','clarity','sharpen','flare','ao'].forEach(function(k){ q.set(k, '0'); });
     location.replace(location.pathname + '?' + q + location.hash);
     return;
   }
@@ -94,6 +96,14 @@ const GAMES = [
   }, 300);
 })();
 </script><script type="module"`),
+      bundlePatch: (rel, s) => {
+        if (!/^assets\/index-[^/]+\.js$/.test(rel)) return s;
+        // 上游把 msaa/aoSamples 写死在入口 chunk 里，没有 URL 参数；手机 GPU 上
+        // 2300 万三角形 + 4x MSAA + 10 次 AO 采样几乎跑不动，这里降到 1x / 4 次。
+        return s.replace('msaa:4', 'msaa:1')
+                .replace('aoSamples:G===`preview`?10:16', 'aoSamples:G===`preview`?4:16')
+                .replace('dofQuality:G===`preview`?0:1', 'dofQuality:0');
+      },
       desc: '金色时刻的日式寺院建筑群，three.js 纯代码生成（无模型/贴图/HDRI）' },
     { id: 'starfall', repo: 'e01-ai/starfall', branch: 'master', type: 'vite', name: 'Starfall',
       desc: 'Homeworld 风格宇宙尺度太空 RTS：程序化舰体、星球与特效，TypeScript + Vite' },
@@ -216,6 +226,7 @@ function buildGame(g) {
             let s = fs.readFileSync(src, 'utf8');
             if (ext === '.html') { if (g.htmlPatch) s = g.htmlPatch(s); s = patchHtml(s); }
             else if (ext === '.js' || ext === '.mjs' || ext === '.css') s = patchJs(s, canvasId);
+            if (g.bundlePatch) s = g.bundlePatch(rel, s);
             const dest = path.join(BUNDLE, rel);
             fs.mkdirSync(path.dirname(dest), { recursive: true });
             fs.writeFileSync(dest, s);
