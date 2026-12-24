@@ -111,6 +111,13 @@ CLI 在 proot 里以 `/root/workspace` 为工作目录（宿主 `persist/workspa
 - **触屏与玩法**：左手摇杆、右下「攻击」（按住自动瞄准最近敌人）与「闪避」（无敌 + 冷却），桌面 WASD / J / 空格 / 鼠标同样可用；波次生成、接触伤害、经验球拾取升级、每 5 波精英、死亡点击重开。
 - `export_presets.cfg` 复用 pong 的 Web 预设，`project.godot` 为 4.3 GL Compatibility + `stretch=disabled`；guard 自动发现 `project.godot` 后由 `godot-watch.mjs` headless 导出、注入刷新片段、写 `__build`，`meta.json` 声明横屏。
 
+### Teralite（Godot 3.6 HTML5 产物 + 合成事件触屏）
+
+`three/teralite/` 是 [NonGMOTrash/teralite](https://github.com/NonGMOTrash/teralite)（GPL-3.0，音效含 CC0/CC-BY 3.0，署名见目录内 `UPSTREAM-CREDITS.html`）的适配版：俯视角动作游戏，自带 `HTML5` 导出预设，但上游是 Godot 3.6.1 工程，设备侧 4.3 出包链打不开。
+
+- **PC 侧导出**：`node scripts/stage-teralite.mjs --export` 用官方 3.6.1 编辑器 + `webassembly_release` 模板 headless 导出 8 个静态文件（54 MB）并提交到项目根，`three-watch.mjs` 直接同步、注入刷新片段。文件名不能改：服务只在游戏目录缺同名文件时才把 `index.js`/`index.wasm` 别名到 Godot 4 的 `_engine/`。
+- **触屏层**：`touch.js` 在 Godot 引擎 JS 监听的 `#canvas` 上派发合成 `KeyboardEvent` / `MouseEvent`，把左摇杆、ATK / DASH / USE / PAUSE 与右半屏瞄准拖动映射到原有的键鼠动作；`meta.json` 声明横屏。
+
 ## 准备
 
 - Node 22：proot 自带，无需安装
