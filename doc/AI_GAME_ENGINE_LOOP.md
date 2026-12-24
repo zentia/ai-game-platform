@@ -6,8 +6,8 @@
 
 ## 路线收敛（2026-12-24）
 
-当前 12 个作品里，Godot 工程只有 4 个（`godot/afpc`、`godot/cogito`、`godot/pong`、`godot/roguelite`），
-静态旁路 8 个（`three/<id>/` 下的 three.js 游戏与 Godot 3.6 的 HTML5 产物 `teralite`）。
+当前 11 个作品里，Godot 工程只有 4 个（`godot/afpc`、`godot/cogito`、`godot/pong`、`godot/roguelite`），
+静态旁路 7 个（`three/<id>/` 下的 three.js 游戏）。
 外部 Godot 仓库的适配成本明显更高：引擎版本碎片化（3.6 / 4.3 / 4.5 / 4.7）、导出预设与模板、
 4.5 GDExtension 无 Web 库、Godot 3 键鼠输入与 `user://` 存档，都需要逐个重做；而 three.js 旁路
 已经形成稳定套路（Vite 产物入库 / 单 HTML 内联 / 上游素材按许可旁路 / 合成事件触摸层 / 移动端降档 / CDN 离线化）。
@@ -153,13 +153,6 @@ CLI 在 proot 里以 `/root/workspace` 为工作目录（宿主 `persist/workspa
 - **单文件逻辑**：`main.gd` + `main.tscn`（一个 Node2D），实体用数组保存、`_draw()` 统一绘制；固定 1280×720 虚拟坐标按实际视口等比缩放，自适应横竖屏。
 - **触屏与玩法**：左手摇杆、右下「攻击」（按住自动瞄准最近敌人）与「闪避」（无敌 + 冷却），桌面 WASD / J / 空格 / 鼠标同样可用；波次生成、接触伤害、经验球拾取升级、每 5 波精英、死亡点击重开。
 - `export_presets.cfg` 复用 pong 的 Web 预设，`project.godot` 为 4.3 GL Compatibility + `stretch=disabled`；guard 自动发现 `project.godot` 后由 `godot-watch.mjs` headless 导出、注入刷新片段、写 `__build`，`meta.json` 声明横屏。
-
-### Teralite（Godot 3.6 HTML5 产物 + 合成事件触屏）
-
-`three/teralite/` 是 [NonGMOTrash/teralite](https://github.com/NonGMOTrash/teralite)（GPL-3.0，音效含 CC0/CC-BY 3.0，署名见目录内 `UPSTREAM-CREDITS.html`）的适配版：俯视角动作游戏，自带 `HTML5` 导出预设，但上游是 Godot 3.6.1 工程，设备侧 4.3 出包链打不开。
-
-- **PC 侧导出**：`node scripts/stage-teralite.mjs --export` 用官方 3.6.1 编辑器 + `webassembly_release` 模板 headless 导出 8 个静态文件（54 MB）并提交到项目根，`three-watch.mjs` 直接同步、注入刷新片段。文件名不能改：服务只在游戏目录缺同名文件时才把 `index.js`/`index.wasm` 别名到 Godot 4 的 `_engine/`。
-- **触屏层**：`touch.js` 在 Godot 引擎 JS 监听的 `#canvas` 上派发合成 `KeyboardEvent` / `MouseEvent`，把左摇杆、ATK / DASH / USE / PAUSE 与右半屏瞄准拖动映射到原有的键鼠动作；`meta.json` 声明横屏。
 
 ## 准备
 

@@ -2,7 +2,7 @@
 
 [English](README.en.md) | 中文
 
-> 手机上的 **AI 小游戏平台**：竖屏游戏大厅里跑 12 个小游戏，同时保留 WorkBuddy Code CLI 的 AI 会话、内置终端与自动化闭环。平台编排见 [doc/AI_GAME_ENGINE_LOOP.md](doc/AI_GAME_ENGINE_LOOP.md)。
+> 手机上的 **AI 小游戏平台**：竖屏游戏大厅里跑 11 个小游戏，同时保留 WorkBuddy Code CLI 的 AI 会话、内置终端与自动化闭环。平台编排见 [doc/AI_GAME_ENGINE_LOOP.md](doc/AI_GAME_ENGINE_LOOP.md)。
 
 把 **WorkBuddy Code CLI**、Node.js、一套迷你 Linux、内置 git 运行时与本仓库工作树一起打进 APK。装上就能在安卓平板/手机上玩 three.js / Godot Web 小游戏，也能用 WorkBuddy 的 Web UI，不需要电脑。产品层已与 WorkBuddy 品牌脱钩（App 名、图标、通知统一为「AI 小游戏平台」），但**底层仍依赖 CLI**：`127.0.0.1:18081` 是其 Web UI，CLI 的 `SessionStart` hook 拉起平台服务。
 
@@ -11,7 +11,7 @@
 ## 平台形态
 
 - **游戏大厅**：`http://127.0.0.1:18082/`，服务端按部署目录生成卡片，`/__games` 出清单；App 的悬浮 ☰ 面板可切游戏、回大厅、开 WorkBuddy 悬浮框、同步最新与刷新。悬浮框可拖动/缩放/收起，并有明显的红色关闭按钮。
-- **12 个作品**：4 个 Godot 工程（`godot/afpc`、`cogito`、`pong`、`roguelite`）+ 8 个静态旁路（`three/<id>/`，含 three.js 游戏与 Godot 3.6 的 HTML5 产物 `teralite`）。`meta.json` 可声明横竖屏，产物都放在工作区的 `godot-web/<id>/`。
+- **11 个作品**：4 个 Godot 工程（`godot/afpc`、`cogito`、`pong`、`roguelite`）+ 7 个静态旁路（`three/<id>/` 下的 three.js 游戏）。`meta.json` 可声明横竖屏，产物都放在工作区的 `godot-web/<id>/`。
 - **自动闭环**：服务每 5 分钟自动 `git fetch` + ff-only 合并 main（也可面板「同步最新」）；guard 自动发现新游戏并各起一条 watch，Godot 工程 headless 导出、静态旁路直接同步并注入刷新片段，页面轮询 `__build` 自动重载。删掉 `three/<id>/` 或 `godot/<id>/` 会自动回收部署目录。
 - **路线收敛**：新作品一律走 `three/<id>/` 静态旁路；Godot 主线冻结为现有 4 个工程，4.3 引擎与 Web 导出模板按需维护（`/__upgrade`），缺模板时 guard 跳过本地导出 watch 而不是反复报错。CI 出包（`afpc`）与云端编排保留但不扩张。
 - **通知**：前台服务常驻通知降为 `IMPORTANCE_MIN`，文案「后台服务运行中 · 点击打开游戏大厅」；CLI 任务完成时由 `Stop` hook 经 18082 的 `/__notify` 队列发一条「AI 任务完成」通知。
@@ -27,7 +27,7 @@
 
 ## 它能做什么
 
-- **AI 小游戏平台**：竖屏大厅、12 个作品、自动同步与自动出包、页面自动刷新、横竖屏按 `meta.json` 切换
+- **AI 小游戏平台**：竖屏大厅、11 个作品、自动同步与自动出包、页面自动刷新、横竖屏按 `meta.json` 切换
 - **WorkBuddy 悬浮框**：游戏页里叠一层可拖动/缩放的 CLI 窗口，边玩边看 AI 会话；红色 ✕ 关闭、灰色 — 收起
 - **WorkBuddy Web UI**：`codebuddy --serve` 界面，原生全屏 WebView 呈现（`127.0.0.1:18081`）
 - **集成终端**：APK 内自带 Ubuntu 24.04 + bash、Node.js 22 与内置 git 运行时

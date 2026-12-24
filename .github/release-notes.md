@@ -1,4 +1,4 @@
-**AI 小游戏平台（Android）**：把 WorkBuddy Code CLI、Node.js、迷你 Linux、内置 git 运行时与平台工作树一起打进 APK。装上就能在手机/平板的竖屏大厅里玩 12 个小游戏，同时保留 WorkBuddy Web UI、内置终端与 AI 会话，不需要电脑。
+**AI 小游戏平台（Android）**：把 WorkBuddy Code CLI、Node.js、迷你 Linux、内置 git 运行时与平台工作树一起打进 APK。装上就能在手机/平板的竖屏大厅里玩 11 个小游戏，同时保留 WorkBuddy Web UI、内置终端与 AI 会话，不需要电脑。
 
 > 非官方项目：CLI 由构建脚本从 npm 官方包下载，仓库只提供构建脚本，不分发二进制。产品层已与 WorkBuddy 品牌脱钩（`zentia/ai-game-platform`），但底层仍依赖 CLI 与其 `SessionStart` hook。
 
@@ -24,7 +24,7 @@
 
 ## 功能
 
-- **游戏大厅**：`http://127.0.0.1:18082/`，12 个作品（4 个 Godot 工程 + 8 个静态旁路），`meta.json` 声明横竖屏；悬浮 ☰ 面板切游戏/回大厅/同步最新/刷新
+- **游戏大厅**：`http://127.0.0.1:18082/`，11 个作品（4 个 Godot 工程 + 7 个静态旁路），`meta.json` 声明横竖屏；悬浮 ☰ 面板切游戏/回大厅/同步最新/刷新
 - **WorkBuddy 悬浮框**：游戏页叠可拖动缩放的 CLI 窗口，红色 ✕ 关闭、灰色 — 收起
 - **自动闭环**：服务每 5 分钟同步 main，guard 自动发现游戏并起 watch，Godot headless 导出 / 静态旁路同步 + 刷新片段，页面轮询 `__build` 重载；删除工程自动回收产物
 - **自动出包链**：本地 4.3 watch、CI 云端导出（`build_godot_web.yml`）与 `/__upgrade` 按需安装引擎模板
