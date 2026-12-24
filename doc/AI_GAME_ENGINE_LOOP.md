@@ -77,6 +77,15 @@ CLI 在 proot 里以 `/root/workspace` 为工作目录（宿主 `persist/workspa
 - **触摸层**：上游 `src/core/input.js` 只处理键盘/鼠标/手柄，视角依赖 pointer lock。`touch.js` 用合成 `KeyboardEvent` 驱动左半屏摇杆（WASD）与 8 个动作按钮（攻/蓄/跳/闪/无双/复位/暂停/提示），视角用合成 `pointermove` 的 `movementX/Y`；在本 `document` 实例上覆盖 `pointerLockElement` 访问器让上游 `locked()` 为真，不真的请求指针锁。只在 `#hud` 可见且 `#menu` 隐藏时接管，标题/选人/暂停仍是原生 DOM 点击；两个触控垫用 `<button>` 避免上游全局 `pointerdown` 误判成攻击
 - **移动端降档**：UA 为移动端时首次进入写 `?enemies=120`（默认 300 敌兵槽），保留上游自动 MSAA 降档；两端入口补 `user-scalable=no` 与 `/__diag` 错误上报。`meta.json` 声明 `orientation: landscape`，上游建议桌面 GPU，实际帧率需实机确认
 
+### Papertrails（Vite 产物 + 暂存素材，上游自带触屏）
+
+`three/papertrails/` 是 [xikhar/papertrails](https://github.com/xikhar/papertrails)（MIT，取上游 `5a284f7`）的适配版：Three.js r187 的立体书散步玩具，轻点/拖动地面行走，无尽程序化纸片村庄与森林。许可与逐项改动见 `CREDITS.md`、`LICENSE`。
+
+- **构建与素材分离**：`node scripts/stage-papertrails.mjs` 在 PC 侧 `npm ci` + `npm run build`（上游 `base: './'` 已是相对路径），只把 HTML + 1 MB JS 提交到 `bundle/`；20 MB 的 `models/*.glb`、纸纹/图集贴图与清单 JSON 放进 gitignored 的 `dl/papertrails/public/`，由 `build.mjs` 按大小增量复制。`screenshots/` 只被 README 引用，不入库
+- **上游自带触屏**：`src/player/controls.js` 原生支持 click / tap / drag 行走（pointer events + `touch-action:none` + 指针捕获 + A* 绕障），无需触摸适配层，只把底部提示改成中文的「轻点 / 拖动地面行走」
+- **移动端降档**：默认 `quality=high`（dpr 2 / 4096 阴影 / msaa 4 / bloom / 36 taps DOF），手机 WebView 扛不住；首次进入且 UA 为移动端时写 `?quality=low`，URL 显式参数仍可覆盖。canvas id 由 `atlas` 统一为 `canvas` 复用诊断片段，`error` 与 `unhandledrejection` 上报 `/__diag`；`universe-serve.mjs` MIME 表补 `.webp`
+- `meta.json` 声明 `orientation: landscape`，实际帧率与内存占用需实机确认
+
 ## 准备
 
 - Node 22：proot 自带，无需安装

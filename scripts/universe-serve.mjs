@@ -92,6 +92,7 @@ const MIME = {
     '.pck': 'application/octet-stream',
     '.png': 'image/png',
     '.jpg': 'image/jpeg',
+    '.webp': 'image/webp',
     '.json': 'application/json',
     '.css': 'text/css',
     '.svg': 'image/svg+xml',
