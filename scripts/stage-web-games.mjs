@@ -18,6 +18,11 @@ const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..
 const NPM_CLI = path.join(path.dirname(process.execPath), 'node_modules', 'npm', 'bin', 'npm-cli.js');
 const GAMES = [
     { id: 'cold-smoke', repo: 'huiskylabs/cold-smoke', type: 'selfhtml', name: '雪迹 · Cold Smoke',
+      // Android WebView 暴露 navigator.gpu，但 requestAdapter() 可能永不 resolve，
+      // boot() 会一直停在「醒来」；强制走上游支持的 webgl2 后端。
+      htmlPatch: (s) => s.replace(
+          "const want = QS.get('backend') || (gpuFellBack() || xrOK ? 'webgl2' : null);",
+          "const want = 'webgl2'; // WorkBuddy: 跳过 WebView 上会挂起的 WebGPU 探测"),
       desc: '单 HTML 无尽滑雪：一个人、一座山、一路向下，画面与声音全部由代码生成' },
     { id: 'tidewater', repo: 'dgreenheck/tidewater', type: 'vite', name: 'Tidewater · 潮镇',
       desc: '实时热带海岛钓鱼：码头/沙滩/小船抛竿、与鱼搏斗、卖渔获升级装备，Vite + three.js' },
@@ -142,7 +147,7 @@ function buildGame(g) {
         const isText = TEXT.has(ext) || ext === '';
         if (isText) {
             let s = fs.readFileSync(src, 'utf8');
-            if (ext === '.html') s = patchHtml(s);
+            if (ext === '.html') { s = patchHtml(s); if (g.htmlPatch) s = g.htmlPatch(s); }
             else if (ext === '.js' || ext === '.mjs' || ext === '.css') s = patchJs(s, canvasId);
             const dest = path.join(BUNDLE, rel);
             fs.mkdirSync(path.dirname(dest), { recursive: true });

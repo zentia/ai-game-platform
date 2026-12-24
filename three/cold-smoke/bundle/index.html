@@ -33164,7 +33164,7 @@ async function boot(stage) {
   // a browser that can open a headset's immersive mode (Safari on Apple Vision Pro) is drawn with WebGL2 from the start: WebXR hands its
   // framebuffer to WebGL only, so that is the context that can later be taken into the headset without starting over (21_xr.js)
   const xrOK = await XR.probe();
-  let gfx = null; const want = QS.get('backend') || (gpuFellBack() || xrOK ? 'webgl2' : null);
+  let gfx = null; const want = 'webgl2'; // WorkBuddy: 跳过 WebView 上会挂起的 WebGPU 探测
   if (want !== 'webgl2') { try { gfx = await createGPU(canvas, { offscreen: QS.has('offscreen') }); } catch (e) { console.warn('WebGPU init failed', e); gfx = null; } }
   if (!gfx) gfx = createGL(canvas, { xr: xrOK });
   if (!gfx) throw new Error('这台设备的浏览器不支持 WebGL2，画面无法启动。');
