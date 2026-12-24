@@ -14,6 +14,7 @@
     q.set('smap', q.get('smap') || '512');
     q.set('noshadow', 'terrain,vegetation,props,buildings,interior');
     ['vol','godrays','bloom','clarity','sharpen','flare','ao'].forEach(function(k){ q.set(k, '0'); });
+    q.set('mode', 'still'); q.set('shot', '0'); q.set('spp', '1');
     location.replace(location.pathname + '?' + q + location.hash);
     return;
   }
