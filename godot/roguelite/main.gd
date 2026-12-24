@@ -251,10 +251,10 @@ func _process(delta: float) -> void:
 	# 自动瞄准射击
 	if attack_held() and atk_cd <= 0.0:
 		atk_cd = max(0.12, 0.30 - level * 0.008)
-		var target := nearest_enemy(player, 420.0)
-		var aim := facing if target == null else (target.p - player).normalized()
+		var target: Variant = nearest_enemy(player, 420.0)
+		var aim: Vector2 = facing if target == null else (target.p - player).normalized()
 		for i in range(1 + int(level >= 4)):
-			var v := aim.rotated((i - 0.5 * int(level >= 4)) * 0.14) * 720.0
+			var v: Vector2 = aim.rotated((i - 0.5 * int(level >= 4)) * 0.14) * 720.0
 			bullets.append({"p": player + aim * 22.0, "v": v, "life": 0.9,
 				"dmg": 18.0 + level * 5.0})
 
@@ -273,7 +273,7 @@ func _process(delta: float) -> void:
 
 	# 敌人
 	for e in enemies:
-		var to := player - e.p
+		var to: Vector2 = player - e.p
 		if to.length() > 1.0:
 			e.p += to.normalized() * e.speed * delta
 		e.cd = max(0.0, e.cd - delta)
@@ -329,7 +329,7 @@ func _process(delta: float) -> void:
 	# 经验球
 	var alive_orbs: Array = []
 	for o in orbs:
-		var d := player - o.p
+		var d: Vector2 = player - o.p
 		if d.length() < 150.0:
 			o.p += d.normalized() * (200.0 + 260.0 * (1.0 - d.length() / 150.0)) * delta
 		if d.length() < 26.0:
@@ -357,7 +357,7 @@ func _process(delta: float) -> void:
 	queue_redraw()
 
 
-func nearest_enemy(from: Vector2, dist: float):
+func nearest_enemy(from: Vector2, dist: float) -> Variant:
 	var best = null
 	var bd := dist
 	for e in enemies:
