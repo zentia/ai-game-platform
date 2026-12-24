@@ -21,11 +21,16 @@ const GAMES = [
       // Android WebView 暴露 navigator.gpu，但 requestAdapter() 可能永不 resolve，
       // boot() 会一直停在「醒来」；强制走上游支持的 webgl2 后端。
       htmlPatch: (s) => {
+        // build.js 产出的是 fragment（无 html/head/body），通用补丁与 three-watch 的
+        // 自动刷新片段都靠 </head> / </body> 定位，先包成完整文档。
+        if (!s.includes('</body>')) s = '<!doctype html><html><head><meta charset="utf-8">'
+          + '<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no, viewport-fit=cover">'
+          + '</head><body>' + s + '</body></html>';
+        s = s.replace('</head>', `<script>window.__csMark=(m)=>fetch('/__diag?d='+encodeURIComponent(JSON.stringify({cs:m,p:location.pathname})),{cache:'no-store'}).catch(()=>{});</script></head>`);
         s = s.replace(
           "const want = QS.get('backend') || (gpuFellBack() || xrOK ? 'webgl2' : null);",
           "const want = 'webgl2'; // WorkBuddy: 跳过 WebView 上会挂起的 WebGPU 探测");
         // 分段标记上报 /__diag，便于定位启动链挂在哪个 await 上。
-        s = s.replace('</head>', `<script>window.__csMark=(m)=>fetch('/__diag?d='+encodeURIComponent(JSON.stringify({cs:m,p:location.pathname})),{cache:'no-store'}).catch(()=>{});</script></head>`);
         const marks = [
           ["await step(0.03, '醒来');", "await step(0.03, '醒来'); window.__csMark('wake');"],
           ['const xrOK = await XR.probe();', "window.__csMark('xr-before'); const xrOK = await XR.probe(); window.__csMark('xr-after');"],
@@ -164,7 +169,7 @@ function buildGame(g) {
         const isText = TEXT.has(ext) || ext === '';
         if (isText) {
             let s = fs.readFileSync(src, 'utf8');
-            if (ext === '.html') { s = patchHtml(s); if (g.htmlPatch) s = g.htmlPatch(s); }
+            if (ext === '.html') { if (g.htmlPatch) s = g.htmlPatch(s); s = patchHtml(s); }
             else if (ext === '.js' || ext === '.mjs' || ext === '.css') s = patchJs(s, canvasId);
             const dest = path.join(BUNDLE, rel);
             fs.mkdirSync(path.dirname(dest), { recursive: true });
