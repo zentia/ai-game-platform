@@ -6,8 +6,8 @@
 
 ## 路线收敛（2026-12-24）
 
-当前 11 个作品里，Godot 工程只有 4 个（`godot/afpc`、`godot/cogito`、`godot/pong`、`godot/roguelite`），
-静态旁路 7 个（`three/<id>/` 下的 three.js 游戏）。
+当前 18 个作品里，Godot 工程只有 4 个（`godot/afpc`、`godot/cogito`、`godot/pong`、`godot/roguelite`），
+静态旁路 14 个（`three/<id>/` 下的 three.js / Canvas 2D 与纯 ESM 游戏）。
 外部 Godot 仓库的适配成本明显更高：引擎版本碎片化（3.6 / 4.3 / 4.5 / 4.7）、导出预设与模板、
 4.5 GDExtension 无 Web 库、Godot 3 键鼠输入与 `user://` 存档，都需要逐个重做；而 three.js 旁路
 已经形成稳定套路（Vite 产物入库 / 单 HTML 内联 / 上游素材按许可旁路 / 合成事件触摸层 / 移动端降档 / CDN 离线化）。
@@ -153,6 +153,27 @@ CLI 在 proot 里以 `/root/workspace` 为工作目录（宿主 `persist/workspa
 - **单文件逻辑**：`main.gd` + `main.tscn`（一个 Node2D），实体用数组保存、`_draw()` 统一绘制；固定 1280×720 虚拟坐标按实际视口等比缩放，自适应横竖屏。
 - **触屏与玩法**：左手摇杆、右下「攻击」（按住自动瞄准最近敌人）与「闪避」（无敌 + 冷却），桌面 WASD / J / 空格 / 鼠标同样可用；波次生成、接触伤害、经验球拾取升级、每 5 波精英、死亡点击重开。
 - `export_presets.cfg` 复用 pong 的 Web 预设，`project.godot` 为 4.3 GL Compatibility + `stretch=disabled`；guard 自动发现 `project.godot` 后由 `godot-watch.mjs` headless 导出、注入刷新片段、写 `__build`，`meta.json` 声明横屏。
+
+### 批量旁路七作（2026-12-24）
+
+`scripts/stage-web-games.mjs` 一次适配 6 个上游（配置表驱动，`--only=<id>` / `--force=<id>`），
+`scripts/stage-walking-block.mjs` 单独处理纯 ESM 的 walking-block：
+
+| id | 类型 | 产物 |
+| --- | --- | --- |
+| `cold-smoke` | `node build.js` 生成单 HTML | 4.4MB 内联页 + 3 张 `data/*.jpg` 旁路 |
+| `tidewater` | Vite (`--base=./`) | 13 个文本产物 + `public/` 129 个素材（54MB）旁路 |
+| `room-at-dawn` | Vite | 13 个文本产物 + 3 个素材（19MB，含 `bake/gi.bin`）旁路 |
+| `golden-temple` | Vite | 133 个文本产物，无二进制 |
+| `starfall` | Vite（TypeScript） | 4 个文本产物 + 57 个素材（12.8MB）旁路 |
+| `pelican` | 单离线 HTML | 0.6MB 的 `pelican.html` → `index.html` |
+| `walking-block` | 纯 ESM + importmap | `src/` + 自带 three r170 `vendor/`，1.9MB 全文本 |
+
+统一补丁：canvas id 统一为 `canvas` 复用诊断片段、去 Google Fonts 外链（COEP / 离线）、
+viewport 补 `user-scalable=no`、`error`/`unhandledrejection` 上报 `/__diag`、
+`meta.json` 声明横屏。Vite 的 `--base=./` 保证子路径部署；`build.mjs` 按「上游 tree 的
+basename+size 反查真实路径」生成素材清单，设备侧按 raw 逐文件拉取到 gitignored
+`dl/<id>/assets/`（带大小断点续传），再增量复制到部署目录。
 
 ## 准备
 

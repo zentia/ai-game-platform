@@ -2,7 +2,7 @@
 
 [中文](README.md) | English
 
-> An **AI mini-game platform** on your phone: a portrait game lobby with 11 playable titles, plus the WorkBuddy Code CLI for AI sessions, an integrated terminal and the automation loop. See [doc/AI_GAME_ENGINE_LOOP.md](doc/AI_GAME_ENGINE_LOOP.md) for the orchestration details.
+> An **AI mini-game platform** on your phone: a portrait game lobby with 18 playable titles, plus the WorkBuddy Code CLI for AI sessions, an integrated terminal and the automation loop. See [doc/AI_GAME_ENGINE_LOOP.md](doc/AI_GAME_ENGINE_LOOP.md) for the orchestration details.
 
 **WorkBuddy Code CLI**, Node.js, a minimal Linux rootfs, a built-in git runtime and this repository's working tree are packed into an Android APK. Install it on a tablet or phone to play three.js / Godot Web games and use the WorkBuddy Web UI — no PC or Termux required. The product layer is now branded "AI 小游戏平台" (app name, icon, notifications), but **the CLI is still the foundation**: `127.0.0.1:18081` is its Web UI and the CLI's `SessionStart` hook starts the platform service.
 
@@ -11,7 +11,7 @@
 ## Platform
 
 - **Game lobby**: `http://127.0.0.1:18082/`, cards generated from the deploy directory, `/__games` for the list. The floating ☰ panel pins "Lobby / AI assistant / Sync / Refresh" and a red ✕ close at the top while the game list scrolls independently. The overlay can be dragged, resized, minimized, and has a prominent red close button.
-- **11 titles**: 4 Godot projects (`godot/afpc`, `cogito`, `pong`, `roguelite`) plus 7 static bypass titles (`three/<id>/`). `meta.json` declares orientation; artifacts live in `godot-web/<id>/`.
+- **18 titles**: 4 Godot projects (`godot/afpc`, `cogito`, `pong`, `roguelite`) plus 14 static bypass titles (`three/<id>/`). `meta.json` declares orientation; artifacts live in `godot-web/<id>/`.
 - **Auto loop**: the service fetches + ff-only merges `main` every 5 minutes (or via the panel's "Sync latest"); the guard discovers new games and starts a watcher for each — Godot projects export headlessly, static bypass titles are synced directly with an auto-reload snippet injected, and pages poll `__build` to reload. Removing `three/<id>/` or `godot/<id>/` cleans up the deployed directory automatically.
 - **Direction**: new titles go through the `three/<id>/` static bypass. The Godot mainline is frozen at the existing 4 projects; the 4.3 engine and Web export templates are maintained on demand (`/__upgrade`), and the guard skips local export watchers when templates are missing instead of spamming errors. CI export (`afpc`) and cloud orchestration stay but do not expand.
 - **Notifications**: the mandatory foreground-service notification is lowered to `IMPORTANCE_MIN` ("后台服务运行中 · 点击打开游戏大厅"); when a CLI task finishes, a `Stop` hook pushes an "AI 任务完成" notification through 18082's `/__notify` queue.
@@ -27,7 +27,7 @@
 
 ## What it can do
 
-- **AI mini-game platform**: portrait lobby, 11 titles, auto sync + auto build, page auto-reload, orientation from `meta.json`
+- **AI mini-game platform**: portrait lobby, 18 titles, auto sync + auto build, page auto-reload, orientation from `meta.json`
 - **AI assistant**: a highlighted orange button pinned at the top of the floating ☰ panel; opens a draggable/resizable CLI window over the game page (red ✕ close, gray — minimize)
 - **WorkBuddy Web UI**: the `codebuddy --serve` interface, rendered full-screen in a WebView (`127.0.0.1:18081`)
 - **Integrated terminal**: ships Ubuntu 24.04 + bash, Node.js 22 and a built-in git runtime

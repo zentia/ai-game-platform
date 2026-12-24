@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Walking Block</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no, viewport-fit=cover">
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  body { display: flex; align-items: center; justify-content: center; }
+  canvas { display: block; }
+  #hud { position: fixed; left: 8px; bottom: 6px; color: #9ab; font: 11px/1.3 monospace; opacity: .7; pointer-events: none; max-width: 90vw; white-space: pre-wrap; }
+</style>
+<script type="importmap">
+{ "imports": { "three": "./vendor/three.module.js", "three/addons/": "./vendor/addons/" } }
+</script>
+<script>
+(function(){function r(d){d.p=location.pathname;fetch('/__diag?d='+encodeURIComponent(JSON.stringify(d)),{cache:'no-store'}).catch(function(){})}
+addEventListener('error',function(e){r({js:e.message,src:e.filename,line:e.lineno})});
+addEventListener('unhandledrejection',function(e){r({rejection:String((e.reason&&e.reason.message)||e.reason)})});})();
+</script>
+</head>
+<body>
+<canvas id="canvas"></canvas>
+<div id="hud"></div>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>
