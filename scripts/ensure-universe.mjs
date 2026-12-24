@@ -276,7 +276,7 @@ function launch(script, logPath, env = {}, extraArgs = []) {
         } catch {}
         try { fs.unlinkSync(pidFile); } catch {}
         try { fs.rmSync(path.join(WEB_ROOT, id), { recursive: true, force: true }); } catch {}
-        started.push('three-remove:' + id);
+        started.push('game-remove:' + id);
     }
     for (const id of threeIds) {
         const pidFile = path.join(PID_DIR, '.universe-watch-' + id + '.pid');
