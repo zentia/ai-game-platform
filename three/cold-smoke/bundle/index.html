@@ -33156,18 +33156,18 @@ async function boot(stage) {
   const manual = QS.has('manual'), lazy = !manual && Variants.val.bootlz !== 'a';
   const step = async (f, name) => { if (name) App.bootT.push([name, Math.round(performance.now())]); if (stage) stage(f, name); if (!manual) await new Promise(r => requestAnimationFrame(() => setTimeout(r, 0))); };
   const canvas = document.getElementById('canvas');
-  await step(0.03, '醒来');
+  await step(0.03, '醒来'); window.__csMark('wake');
   BootCache.load((!manual || QS.has('bcache')) && !(DEV && QS.has('nocache')));          // (the second start: 00e_cache.js; read while the graphics wake)
   if (typeof XHS !== 'undefined') await XHS.restore();               // (inside 小红书: the player's settings from the container's own storage)
   Quality.decide(); App.applyQuality(true);                             // how much this device is asked to draw (00c_quality.js)
   if (DEV) console.log('quality', Quality.tier, Quality.why, Quality.gpu);
   // a browser that can open a headset's immersive mode (Safari on Apple Vision Pro) is drawn with WebGL2 from the start: WebXR hands its
   // framebuffer to WebGL only, so that is the context that can later be taken into the headset without starting over (21_xr.js)
-  const xrOK = await XR.probe();
+  window.__csMark('xr-before'); const xrOK = await XR.probe(); window.__csMark('xr-after');
   let gfx = null; const want = 'webgl2'; // WorkBuddy: 跳过 WebView 上会挂起的 WebGPU 探测
   if (want !== 'webgl2') { try { gfx = await createGPU(canvas, { offscreen: QS.has('offscreen') }); } catch (e) { console.warn('WebGPU init failed', e); gfx = null; } }
   if (!gfx) gfx = createGL(canvas, { xr: xrOK });
-  if (!gfx) throw new Error('这台设备的浏览器不支持 WebGL2，画面无法启动。');
+  window.__csMark('gfx:' + (gfx && gfx.caps && gfx.caps.backend)); if (!gfx) throw new Error('这台设备的浏览器不支持 WebGL2，画面无法启动。');
   App.gfx = gfx;
   // the first time a page is opened (and after every update that changes a shader) the browser compiles every shader from scratch: on
   // an iPhone some 10 to 25 seconds behind the loading page, measured. What the title picture does not show is held back until it is up
@@ -33252,10 +33252,10 @@ async function boot(stage) {
   Render.passes.transparent.push(R => Clouds.draw(R)); Render.passes.transparent.push(R => Trees.drawGhost(R));
   Render.passes.transparent.push(R => Gates.drawOver(R));
   await step(0.70, '调光');
-  const pipes = [].concat(Sky.pipes, Terrain.pipes, Post.pipes, Skier.pipes, Deer.pipes || [], Trees.pipes, Spray.pipes, Grains.pipes, Dust.pipes, Nebula.pipes, Clouds.pipes, Shafts.pipes, Tracks.pipes, Wind.pipes);
+  window.__csMark('pipes'); const pipes = [].concat(Sky.pipes, Terrain.pipes, Post.pipes, Skier.pipes, Deer.pipes || [], Trees.pipes, Spray.pipes, Grains.pipes, Dust.pipes, Nebula.pipes, Clouds.pipes, Shafts.pipes, Tracks.pipes, Wind.pipes);
   pipes.push(...Gates.pipes);
   for (let i = 0; i < pipes.length; i++) { const p = pipes[i]; if (p.held) continue; if (gfx.finishPipelineAsync) await gfx.finishPipelineAsync(p); else gfx.finishPipeline(p); if (stage && !manual && i % 6 === 5) stage(0.70 + 0.16 * (i + 1) / pipes.length, null); }
-  await step(0.87, '铺雪');
+  await step(0.87, '铺雪'); window.__csMark('snow');
   fit();
   Input.init(canvas);
   Game.reset();
@@ -33275,7 +33275,7 @@ async function boot(stage) {
   if (!lazy) Par.stop();
   // the first picture bakes the nebula and the trees: do it while the loading page still covers the canvas
   if (!manual) { await step(0.96, '第一缕光'); tick(1 / 60, true); await step(1, null); }
-  App.ready = true; App.bootT.push(['ready', Math.round(performance.now())]);
+  App.ready = true; window.__csMark('ready'); App.bootT.push(['ready', Math.round(performance.now())]);
   App.later = gfx.release ? gfx.release() : Promise.resolve();
   App.late = lazy ? bootLate(gfx) : saveBoot();
 }

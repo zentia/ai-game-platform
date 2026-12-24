@@ -20,9 +20,26 @@ const GAMES = [
     { id: 'cold-smoke', repo: 'huiskylabs/cold-smoke', type: 'selfhtml', name: '雪迹 · Cold Smoke',
       // Android WebView 暴露 navigator.gpu，但 requestAdapter() 可能永不 resolve，
       // boot() 会一直停在「醒来」；强制走上游支持的 webgl2 后端。
-      htmlPatch: (s) => s.replace(
+      htmlPatch: (s) => {
+        s = s.replace(
           "const want = QS.get('backend') || (gpuFellBack() || xrOK ? 'webgl2' : null);",
-          "const want = 'webgl2'; // WorkBuddy: 跳过 WebView 上会挂起的 WebGPU 探测"),
+          "const want = 'webgl2'; // WorkBuddy: 跳过 WebView 上会挂起的 WebGPU 探测");
+        // 分段标记上报 /__diag，便于定位启动链挂在哪个 await 上。
+        s = s.replace('</head>', `<script>window.__csMark=(m)=>fetch('/__diag?d='+encodeURIComponent(JSON.stringify({cs:m,p:location.pathname})),{cache:'no-store'}).catch(()=>{});</script></head>`);
+        const marks = [
+          ["await step(0.03, '醒来');", "await step(0.03, '醒来'); window.__csMark('wake');"],
+          ['const xrOK = await XR.probe();', "window.__csMark('xr-before'); const xrOK = await XR.probe(); window.__csMark('xr-after');"],
+          ["if (!gfx) throw new Error('这台设备的浏览器不支持 WebGL2，画面无法启动。');", "window.__csMark('gfx:' + (gfx && gfx.caps && gfx.caps.backend)); if (!gfx) throw new Error('这台设备的浏览器不支持 WebGL2，画面无法启动。');"],
+          ['const pipes = [].concat(', "window.__csMark('pipes'); const pipes = [].concat("],
+          ["await step(0.87, '铺雪');", "await step(0.87, '铺雪'); window.__csMark('snow');"],
+          ['App.ready = true;', "App.ready = true; window.__csMark('ready');"],
+        ];
+        for (const [a, b] of marks) {
+          if (!s.includes(a)) throw new Error('cold-smoke 诊断锚点缺失: ' + a.slice(0, 50));
+          s = s.replace(a, b);
+        }
+        return s;
+      },
       desc: '单 HTML 无尽滑雪：一个人、一座山、一路向下，画面与声音全部由代码生成' },
     { id: 'tidewater', repo: 'dgreenheck/tidewater', type: 'vite', name: 'Tidewater · 潮镇',
       desc: '实时热带海岛钓鱼：码头/沙滩/小船抛竿、与鱼搏斗、卖渔获升级装备，Vite + three.js' },
