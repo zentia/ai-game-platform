@@ -608,12 +608,35 @@ public class MainActivity extends Activity {
         body.setOrientation(LinearLayout.VERTICAL);
         gamePanel.addView(body, new LinearLayout.LayoutParams(-1, -2));
 
+        LinearLayout titleRow = new LinearLayout(this);
+        titleRow.setOrientation(LinearLayout.HORIZONTAL);
+        titleRow.setGravity(Gravity.CENTER_VERTICAL);
+        body.addView(titleRow, new LinearLayout.LayoutParams(-1, -2));
+
         TextView title = new TextView(this);
         title.setText("AI 小游戏平台");
         title.setTextColor(Color.WHITE);
         title.setTextSize(19);
         title.setTypeface(Typeface.DEFAULT_BOLD);
-        body.addView(title, new LinearLayout.LayoutParams(-1, -2));
+        titleRow.addView(title, new LinearLayout.LayoutParams(0, -2, 1f));
+
+        // 面板自己的关闭按钮：红色圆角 + 白色 ✕，与 AI 助手悬浮框的关闭按钮一致。
+        TextView panelClose = new TextView(this);
+        panelClose.setText("✕");
+        panelClose.setTextColor(Color.WHITE);
+        panelClose.setTextSize(15);
+        panelClose.setGravity(Gravity.CENTER);
+        GradientDrawable closeBg = new GradientDrawable();
+        closeBg.setColor(0xFFE05252);
+        closeBg.setCornerRadius(8 * d);
+        panelClose.setBackground(closeBg);
+        panelClose.setContentDescription("关闭游戏面板");
+        panelClose.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { gamePanel.setVisibility(View.GONE); }
+        });
+        LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams((int) (44 * d), (int) (30 * d));
+        cp.gravity = Gravity.CENTER_VERTICAL;
+        titleRow.addView(panelClose, cp);
 
         gamePanelInfo = new TextView(this);
         gamePanelInfo.setTextColor(0xFF9FB3D0);
