@@ -6,6 +6,7 @@
   'use strict';
   var canvas = document.getElementById('canvas');
   if (!canvas) return;
+  report({ touch: 'init', ua: navigator.userAgent.slice(0, 60) });
 
   function key(code, k, down) {
     canvas.dispatchEvent(new KeyboardEvent(down ? 'keydown' : 'keyup',
@@ -120,6 +121,7 @@
     aim = { x: e.clientX, y: e.clientY };
     mouse('mousemove', aim.x, aim.y);
     mouse('mousedown', aim.x, aim.y, 0);
+    report({ touch: 'down', x: aim.x, y: aim.y, pt: e.pointerType });
   }, { passive: true });
   canvas.addEventListener('pointerup', function (e) {
     if (e.pointerType !== 'touch') return;
