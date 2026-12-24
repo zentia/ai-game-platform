@@ -34,6 +34,7 @@ try {
 } catch {}
 function sync(src, dst, always = new Set()) {
     fs.mkdirSync(dst, { recursive: true });
+    if (!fs.existsSync(src)) return 0;
     let n = 0;
     for (const e of fs.readdirSync(src, { withFileTypes: true })) {
         const a = path.join(src, e.name), b = path.join(dst, e.name);
