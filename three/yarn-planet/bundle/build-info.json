@@ -1,0 +1,21 @@
+{
+  "app": "unspool",
+  "commit": "makerjackie/yarn-planet@9ba74bf",
+  "builtAt": "2026-12-23T22:03:35.974Z",
+  "chapter": 1,
+  "languages": [
+    "zh",
+    "zh-Hant",
+    "en",
+    "ja",
+    "ko"
+  ],
+  "connections": 9,
+  "bundles": {
+    "/assets/chapter-select-BAQg7X2A.js": "e312ba2f32163b1d2ae2854be3cf706c08a198227552ec9294d9d425950f669c",
+    "/assets/chapter-select-zAtswibi.css": "f9a9fb102888818dc4acd8c416ed9918cac291a06944d911ac1e349513ac90f1",
+    "/assets/chapter2-CSNIqlgd.js": "abe00547d7daff9109e336e81addaf023c2cae51fab7da986bbe2cbd879781c7",
+    "/assets/main-BimrzABe.js": "b87e0b8cc429edb0861d9e2aa7df0ca8ecd8a603718ab079ce91c2598d23fbc6",
+    "/assets/main-BzSg1Osp.css": "673fe917c60950b2ffd3340a1145eec1e993cd945cd6ee10453bba37ba14d993"
+  }
+}

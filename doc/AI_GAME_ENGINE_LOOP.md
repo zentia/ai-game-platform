@@ -59,6 +59,24 @@ CLI 在 proot 里以 `/root/workspace` 为工作目录（宿主 `persist/workspa
 - **触摸手柄**：上游 `src/game/input.js` 只在 pointer lock 下读鼠标，手机 WebView 没有键盘/指针锁。`touch.js` 利用其 `Input.puppet` 脚本输入口（左半屏摇杆 + 右半屏视角拖动 + 12 个动作按钮），只在 `game.state === 'playing'` 时接管，标题/菜单/过场仍交给上游 UI；`look` 用 getter 让每帧只消费一次累计拖动量
 - **移动端降档**：首次进入写 `localStorage` 的 low 预设（关阴影/体积云/反射，governor 目标 30fps），用户仍可在游戏设置里调高；`meta.json` 声明 `orientation: landscape`。上游开发机是 Radeon 780M 集显，手机上的实际帧率需在 App 里确认
 
+### 毛线星球 / Yarn Planet（Vite 产物 + 原生触控）
+
+`three/yarn-planet/` 是 [makerjackie/yarn-planet](https://github.com/makerjackie/yarn-planet)（MIT，取上游 `9ba74bf`）的适配版：背着线团在小星球上散步，走过的路变成彩线，两章各有独立页面与存档。上游所有模型/角色/着色器/音效都由代码生成，没有导入美术音频；许可与逐项改动见 `CREDITS.md`、`LICENSE`、`THIRD_PARTY_NOTICES.md`。
+
+- **不在设备侧跑 npm/vite**：`node scripts/stage-yarn-planet.mjs` 在 PC 侧拉 tarball、`npm ci`，用 `vite build --base=./` 出相对路径静态包（约 1.7 MB，含两页 HTML / JS / CSS / 预览图）并提交到 `bundle/`；`build.mjs` 按大小增量复制到部署目录，`--update` 可重拉上游。`three-watch.mjs` 只给根 `index.html` 注入刷新片段，`chapter2/index.html` 不轮询 `__build`
+- **离线化**：在线玩法依赖 Cloudflare Worker / Durable Object。把 `src/net/online.ts` 的 `apiOrigin()` 改成恒返回 `null`，`main.ts` 里所有在线分支都由 `origin` 判空，于是没有 WebSocket 重连和 `/api/threads` 404；标题页不再显示其他玩家留下的线，其余玩法与浏览器存档不变
+- **子路径切换**：`chapterPath()` 改为按 `location.pathname` 推导部署根，`/yarn-planet/` ↔ `/yarn-planet/chapter2/` 互跳不再写死站点根。Vite `--base=./` 已把 `favicon.svg`、`assets/*` 都变成相对路径
+- **移动适配沿用上游**：摇杆 / 跳跃 / 交互 / 收线按钮、`pointer: coarse` 画质预算、`canvas{touch-action:none}` 与 `overscroll-behavior:none` 原样保留；两端 HTML 只补 `user-scalable=no`、错误与未处理拒绝上报 `/__diag`，以及把 `#world canvas` 标成 `id="canvas"` 复用诊断片段。`meta.json` 声明 `orientation: landscape`。实际帧率仍需在 App 里确认
+
+### Voxel Musou（纯 ESM + 合成事件触摸层）
+
+`three/voxel-musou/` 是 [mike007jd/voxel-musou](https://github.com/mike007jd/voxel-musou)（MIT，取上游 `aba5fb8`）的适配版：体素无双动作游戏，赵云对 300 士兵，7 名武将 / 4 个战役 / 3 个试炼。上游是 Three.js r186 + 纯 ES modules + importmap，**没有构建步骤**，`vendor/three/` 自带引擎；`media/` 的 18 MB 宣传图/视频只被 README 引用，运行时不加载，故不纳入仓库。许可与逐项改动见 `CREDITS.md`、`LICENSE`。
+
+- **vendor 即源码**：`node scripts/stage-voxel-musou.mjs` 拉 tarball，把 `index.html` + `src/` + `vendor/`（约 4.3 MB 文本）提交进目录；`build.mjs` 只需把两个子目录增量复制到部署目录（three-watch 的 `deploy()` 只复制根目录文件）。importmap 用 `./vendor/three/three.module.js`，天然是同源相对路径，不受 `COEP: require-corp` 影响
+- **canvas id**：`canvas#c` 与 3 处 `getElementById('c')` 统一改成 `canvas`，复用现有诊断片段
+- **触摸层**：上游 `src/core/input.js` 只处理键盘/鼠标/手柄，视角依赖 pointer lock。`touch.js` 用合成 `KeyboardEvent` 驱动左半屏摇杆（WASD）与 8 个动作按钮（攻/蓄/跳/闪/无双/复位/暂停/提示），视角用合成 `pointermove` 的 `movementX/Y`；在本 `document` 实例上覆盖 `pointerLockElement` 访问器让上游 `locked()` 为真，不真的请求指针锁。只在 `#hud` 可见且 `#menu` 隐藏时接管，标题/选人/暂停仍是原生 DOM 点击；两个触控垫用 `<button>` 避免上游全局 `pointerdown` 误判成攻击
+- **移动端降档**：UA 为移动端时首次进入写 `?enemies=120`（默认 300 敌兵槽），保留上游自动 MSAA 降档；两端入口补 `user-scalable=no` 与 `/__diag` 错误上报。`meta.json` 声明 `orientation: landscape`，上游建议桌面 GPU，实际帧率需实机确认
+
 ## 准备
 
 - Node 22：proot 自带，无需安装
