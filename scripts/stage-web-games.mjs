@@ -76,15 +76,13 @@ const GAMES = [
 (function(){
   window.__gtMark = function(m){ fetch('/__diag?d='+encodeURIComponent(JSON.stringify({gt:m,p:location.pathname,t:Math.round(performance.now())})),{cache:'no-store'}).catch(function(){}) };
   var q = new URLSearchParams(location.search);
-  if (!q.has('wbq')) {
-    q.set('wbq','1'); q.set('w', q.get('w') || '640'); q.set('h', q.get('h') || '360');
-    q.set('smap', q.get('smap') || '512');
-    q.set('noshadow', 'terrain,vegetation,props,buildings,interior');
-    ['vol','godrays','bloom','clarity','sharpen','flare','ao'].forEach(function(k){ q.set(k, '0'); });
-    q.set('mode', 'still'); q.set('shot', '0'); q.set('spp', '1');
-    location.replace(location.pathname + '?' + q + location.hash);
-    return;
-  }
+  var want = { wbv: '3', w: '640', h: '360', smap: '512',
+    noshadow: 'terrain,vegetation,props,buildings,interior',
+    mode: 'still', shot: '0', spp: '1' };
+  ['vol','godrays','bloom','clarity','sharpen','flare','ao'].forEach(function(k){ want[k] = '0'; });
+  var changed = false;
+  for (var k in want) if (q.get(k) !== want[k]) { q.set(k, want[k]); changed = true; }
+  if (changed) { location.replace(location.pathname + '?' + q + location.hash); return; }
   var last = '', done = false, f = 0, f0 = performance.now();
   function fps(){ f++; var n = performance.now();
     if (n - f0 >= 5000) { window.__gtMark('FPS ' + (f * 1000 / (n - f0)).toFixed(1)); f = 0; f0 = n; }
