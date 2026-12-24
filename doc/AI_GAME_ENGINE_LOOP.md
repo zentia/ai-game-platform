@@ -37,6 +37,7 @@ CLI 在 proot 里以 `/root/workspace` 为工作目录（宿主 `persist/workspa
 - **没有导出步骤**：JS 源文件即产物，watch 用内容哈希快照监听变化，把文件同步到 `godot-web/<id>/`，注入与 `godot-watch.mjs` 相同的自动刷新片段，写 `__build` 触发页面重载
 - **vendor 本地化**：服务有 `COEP: require-corp`，CDN 脚本会被拦；首次运行把 `three.module.js` + `three.core.js`（r187，后者是前者的相对 import）下到 gitignored 的 `dl/three/`，再部署到共享的 `godot-web/_three/`，页面用 importmap 映射 `"three": "/_three/three.module.js"`。`THREE_CDN` 可换源，也可手动放文件到 `dl/three/`
 - **命名约束**：服务 MIME 表没有 `.mjs`，ESM 文件一律用 `.js`；游戏目录内不要放名为 `index.js` 的文件（`universe-serve.mjs` 会把它别名到 Godot 的共享 `_engine/`）
+- **移除游戏**：删掉 `three/<id>/` 即可；`ensure-universe.mjs` 用 `.universe-three-games` 记录上次的 id，发现消失时停掉对应 watch 并删除 `godot-web/<id>/`，`/__games` 随之不再列出
 - `renderer.domElement.id = 'canvas'` 可复用现有刷新片段里的 canvas 尺寸/触摸诊断
 
 这是渲染层的旁路验证：`selfcheck.mjs` / `godot-shot.mjs` 的 Xvfb 截图与 xdotool 注入仍只覆盖 Godot 工程，three.js 游戏没有等价的真实渲染自检。
@@ -216,6 +217,6 @@ node scripts/download_release.mjs --conn 8 --out /sdcard/Download/wb.apk
 
 App 主界面就是 18082 的**游戏大厅（竖屏）**，WorkBuddy CLI 仍会加载但只作为悬浮框内容，不再有「返回 WorkBuddy 整页」这一步；返回键顺序是收面板 → 收悬浮框 → 回大厅 → 退到后台，`/__workbuddy` 链接也改成「收起悬浮框 + 回大厅」。
 
-每个游戏可在自己的 `meta.json` 里声明 `"orientation": "portrait" | "landscape"`（示例 `three/three-universe/meta.json`），`godot-watch.mjs` 会把工程目录下的 `meta.json` 合并进部署产物，`universe-serve.mjs` 的 `/__games` 把它透出，App 在 `switchGame()` 里按该字段 `setRequestedOrientation`；大厅固定竖屏，未声明方向的游戏默认横屏。
+每个游戏可在自己的 `meta.json` 里声明 `"orientation": "portrait" | "landscape"`（示例 `three/long-wind/meta.json`），`godot-watch.mjs` 会把工程目录下的 `meta.json` 合并进部署产物，`universe-serve.mjs` 的 `/__games` 把它透出，App 在 `switchGame()` 里按该字段 `setRequestedOrientation`；大厅固定竖屏，未声明方向的游戏默认横屏。
 
 大厅 HTML 里原有的「← 返回 WorkBuddy」链接已从 `scripts/universe-serve.mjs` 移除；为兼容尚未同步的旧版服务，App 在 `onPageFinished` 对大厅页注入 `HIDE_BACK_LINK` 隐藏它。

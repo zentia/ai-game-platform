@@ -3,7 +3,7 @@
  *
  *  与 godot-watch.mjs 并列，但没有导出步骤：JS 源文件本身就是产物。
  *    node scripts/three-watch.mjs
- *  环境：THREE_PROJECT（默认 three/three-universe）、THREE_GAME_ID、
+ *  环境：THREE_PROJECT（默认 three/papertrails）、THREE_GAME_ID、
  *        GODOT_WEB_ROOT（与 Godot watch 共用）、THREE_CDN（vendor 源）。
  *
  *  three.js 的 ESM 构建不能走 CDN（服务有 COEP: require-corp），首次运行把
@@ -16,7 +16,7 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const PROJECT = path.resolve(REPO_ROOT, process.env.THREE_PROJECT || 'three/three-universe');
+const PROJECT = path.resolve(REPO_ROOT, process.env.THREE_PROJECT || 'three/papertrails');
 const GAME_ID = process.env.THREE_GAME_ID || path.basename(PROJECT);
 const ROOT = process.env.GODOT_WEB_ROOT || '/root/workspace/godot-web';
 const DEPLOY = path.join(ROOT, GAME_ID);
