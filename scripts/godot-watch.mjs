@@ -14,7 +14,7 @@ import { fileURLToPath } from 'node:url';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 // GODOT_PROJECT 可指向其它 Godot 工程（如 godot/pong），相对路径按仓库根解析。
-const PROJECT = path.resolve(REPO_ROOT, process.env.GODOT_PROJECT || 'godot/universe');
+const PROJECT = path.resolve(REPO_ROOT, process.env.GODOT_PROJECT || 'godot/cogito');
 // 每个工程导出到平台根目录下的 <id>/ 子目录，引擎运行时共享一份 _engine/。
 const GAME_ID = process.env.GODOT_GAME_ID || path.basename(PROJECT);
 const ROOT = process.env.GODOT_WEB_ROOT || '/sdcard/Download/DSH-Go/godot-web';

@@ -8,7 +8,7 @@ on:
       project:
         description: 要导出的 Godot 工程目录（相对仓库根，需自带 Web export preset）
         required: false
-        default: godot/universe
+        default: godot/cogito
 
 permissions:
   contents: read

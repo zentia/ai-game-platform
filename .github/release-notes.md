@@ -30,7 +30,6 @@ WorkBuddy Code CLI 自带 Web UI · 内置终端（Ubuntu 24.04 + bash）· 会�
 
 ## AI 游戏引擎闭环（本版新增）
 
-- `godot/universe/`：Universe 宇宙工程（Godot 4.3 / GL Compatibility），左旋转/右平移/双指缩放交互，无 HUD 与 UI
 - `.github/workflows/build_godot_web.yml`：云端 Godot headless 导出 Web 产物并上传 artifact
 - 设备侧编排（`scripts/ai_loop.mjs`、`scripts/device_mcp.mjs`）：校验工程文本、触发 CI、一键部署产物并起静态服务
 - WebView 打开 `http://127.0.0.1:18082/` 即可运行导出的 Godot 内容；完整闭环见 `doc/AI_GAME_ENGINE_LOOP.md`

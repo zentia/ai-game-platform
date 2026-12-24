@@ -4,7 +4,7 @@
  *  只用 Node 内置模块，给 WorkBuddy CLI / MCP 调用；不需要人喂截图或坐标。
  *    node scripts/selfcheck.mjs --probe
  *    node scripts/selfcheck.mjs --project cogito --frames 30 --click 640,360
- *    node scripts/selfcheck.mjs --project universe --frames 60 --wheel-in 8 --log 40
+ *    node scripts/selfcheck.mjs --project pong --frames 60 --log 40
  *
  *  返回 {status, platform, shot, errors, logs}，status=failed 时带 reason，AI 可据此自行修正。
  */

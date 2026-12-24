@@ -255,16 +255,17 @@ function launch(script, logPath, env = {}, extraArgs = []) {
                     fs.existsSync(path.join(threeDir, e.name, 'build.mjs'))))
             .map((e) => e.name);
     } catch {}
-    // 从仓库移除的旁路游戏不会自己消失：停掉它的 watch、删掉部署目录，
-    // 否则 /__games 仍会列出旧产物。three-watch 的产物特征是「有 __build、没有 index.pck」；
-    // Godot / CI 产物都有 index.pck，_engine / _three 等共享目录以 _ 开头，均不动。
+    // 从仓库移除的游戏（Godot 工程或 three.js 旁路）不会自己消失：停掉它的 watch、删掉部署目录，
+    // 否则 /__games 仍会列出旧产物。只回收「不在现存 id 集合里、且有 __build 或 index.pck」的
+    // 目录；_engine / _three 等共享目录以 _ 开头，CI 出包的 afpc 在 ciIds 里，均不动。
+    const knownIds = new Set([...ids, ...ciIds, ...threeIds]);
     let stale = [];
     try {
         stale = fs.readdirSync(WEB_ROOT, { withFileTypes: true })
             .filter((e) => e.isDirectory() && !e.name.startsWith('_') &&
-                !threeIds.includes(e.name) &&
-                fs.existsSync(path.join(WEB_ROOT, e.name, '__build')) &&
-                !fs.existsSync(path.join(WEB_ROOT, e.name, 'index.pck')))
+                !knownIds.has(e.name) &&
+                (fs.existsSync(path.join(WEB_ROOT, e.name, '__build')) ||
+                    fs.existsSync(path.join(WEB_ROOT, e.name, 'index.pck'))))
             .map((e) => e.name);
     } catch {}
     for (const id of stale) {

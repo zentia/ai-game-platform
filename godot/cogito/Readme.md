@@ -62,4 +62,4 @@ The structure of this template always tries to adhere to the following principle
 - 新增 `touch_control.gd` 并注册为 autoload：左半屏拖动映射 `forward/back/left/right`，右半屏拖动注入 `InputEventMouseMotion` 转视角；UI 点按由鼠标模拟处理。键鼠/手柄输入保留。
 - 新增 `export_presets.cfg`（Web preset，与其它工程一致）。
 
-局限：模板 Demo 场景较大，Web 首屏加载比 Pong/Universe 慢；跳跃、冲刺、交互等键位没有虚拟按键，触屏只能做基本移动与转视角。
+局限：模板 Demo 场景较大，Web 首屏加载比 Pong 慢；跳跃、冲刺、交互等键位没有虚拟按键，触屏只能做基本移动与转视角。

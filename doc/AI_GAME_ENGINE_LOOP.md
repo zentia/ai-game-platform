@@ -1,6 +1,6 @@
-# WorkBuddy + Godot：Universe 宇宙工程
+# WorkBuddy + Godot：AI 小游戏平台
 
-本仓库维护 **Universe**：一个 Godot 4.3（GL Compatibility）宇宙视图，太阳 + 八大行星 + 轨道 + 星空，拉远后显现银河系（4 条旋臂、核球、太阳系位置标记），再拉远显现本星系群与近邻星系（16 个具名星系 + 7 个成团星系群）、宇宙网（18 个星系团节点 + 纤维结构），终点是可观测宇宙视界（CMB 最后散射面 + 视界内均匀星系海，共动半径约 465 亿光年），左半屏拖动旋转、右半屏拖动平移、双指/滚轮缩放，无 HUD / UI / 其它模式。zengine 仓库（原 `games/wuxia` 武侠 demo）不再维护，宇宙工程已整体迁入 `godot/universe/`。
+本仓库是手机上的 **WorkBuddy + Godot / three.js AI 小游戏平台**：App 主界面为竖屏游戏大厅，`godot/<id>/`（Godot 4.3 Web 导出）与 `three/<id>/`（three.js 旁路）各自被 `ensure-universe.mjs` 自动发现、自动出包、页面自动刷新。最初的 `godot/universe/` 宇宙工程已移除；下文命令示例改用现存的 `godot/cogito`、`godot/pong` 等工程。
 
 约束：**只有手机**。实测 arm64 本机可跑官方 Godot 4.3 Linux 编辑器 headless 导出，所以主线闭环完全在设备侧；云端 CI 只作为可选出包路径。
 
@@ -8,7 +8,7 @@
 
 | 部件 | 作用 |
 | --- | --- |
-| `godot/universe/` | Godot 工程：`project.godot`、Web/Android 导出 preset、`scenes/main.tscn`、`scripts/universe.gd`（程序化天体 + 触摸/鼠标输入），无外部贴图，深空背景由程序化远景星系点构成（无天空盒） |
+| `godot/<id>/` | Godot 工程：`project.godot`、Web 导出 preset、场景与脚本；watch 自动导出到部署目录并 bump `__build` |
 | `scripts/godot-watch.mjs` | 自动闭环：监听工程文件 → headless 导出到干净暂存目录 → 同步到 `/sdcard/Download/DSH-Go/godot-web` → 注入 reload 片段 → 更新 `/__build` |
 | `scripts/universe-serve.mjs` | 18082 静态服务，COOP/COEP 头 + `Cache-Control: no-store`（自动刷新必需） |
 | `scripts/godot-shot.mjs` | Xvfb + llvmpipe 截图，`--wheel-in` 模拟滚轮、`--key` 发按键 |
@@ -37,7 +37,7 @@ CLI 在 proot 里以 `/root/workspace` 为工作目录（宿主 `persist/workspa
 - **没有导出步骤**：JS 源文件即产物，watch 用内容哈希快照监听变化，把文件同步到 `godot-web/<id>/`，注入与 `godot-watch.mjs` 相同的自动刷新片段，写 `__build` 触发页面重载
 - **vendor 本地化**：服务有 `COEP: require-corp`，CDN 脚本会被拦；首次运行把 `three.module.js` + `three.core.js`（r187，后者是前者的相对 import）下到 gitignored 的 `dl/three/`，再部署到共享的 `godot-web/_three/`，页面用 importmap 映射 `"three": "/_three/three.module.js"`。`THREE_CDN` 可换源，也可手动放文件到 `dl/three/`
 - **命名约束**：服务 MIME 表没有 `.mjs`，ESM 文件一律用 `.js`；游戏目录内不要放名为 `index.js` 的文件（`universe-serve.mjs` 会把它别名到 Godot 的共享 `_engine/`）
-- **移除游戏**：删掉 `three/<id>/` 即可；`ensure-universe.mjs` 会扫描部署目录里「有 `__build`、没有 `index.pck`」且已不在 `three/` 的残留（Godot/CI 产物都有 `index.pck`，`_engine`/`_three` 以 `_` 开头，均不动），停掉对应 watch 并删掉 `godot-web/<id>/`，`/__games` 随之不再列出
+- **移除游戏**：删掉 `three/<id>/` 或 `godot/<id>/` 即可；`ensure-universe.mjs` 会回收部署目录里「已不在现存 id 集合、且有 `__build` 或 `index.pck`」的残留（Godot/CI/three 产物都满足，`_engine`/`_three` 以 `_` 开头，CI 的 `afpc` 仍在 id 集合里），停掉对应 watch 并删掉 `godot-web/<id>/`，`/__games` 随之不再列出
 - `renderer.domElement.id = 'canvas'` 可复用现有刷新片段里的 canvas 尺寸/触摸诊断
 
 这是渲染层的旁路验证：`selfcheck.mjs` / `godot-shot.mjs` 的 Xvfb 截图与 xdotool 注入仍只覆盖 Godot 工程，three.js 游戏没有等价的真实渲染自检。
@@ -116,12 +116,12 @@ CLI 在 proot 里以 `/root/workspace` 为工作目录（宿主 `persist/workspa
 node scripts/ensure-universe.mjs    # 幂等自愈：拉起服务 + watch（推荐）
 # 或分别启动
 node scripts/universe-serve.mjs     # 18082，no-store
-node scripts/godot-watch.mjs        # 监听 godot/universe，启动时先构建一次
+node scripts/godot-watch.mjs        # 监听 godot/<id>（guard 指定），启动时先构建一次
 ```
 
 `ensure-universe.mjs` 由 `/root/.codebuddy/settings.json` 的 `SessionStart` hook 在每次 CLI 会话启动时调用；子进程以 detached 方式运行，不随会话的 Bash 后台任务被清理，所以 App 重启后也能自动恢复。它检查 18082 端口与 watch 的 PID 文件（`/root/workspace/.universe-watch.pid`），只补拉缺失的进程，日志在 `/root/workspace/.universe-guard.log` 与 `.universe-watch.log`。
 
-1. **改文本**：`godot/universe/scripts/*.gd`、`scenes/*.tscn`、`project.godot`
+1. **改文本**：`godot/<id>/` 下的 `scripts/*.gd`、`scenes/*.tscn`、`project.godot`
 2. **自动出包**：watch 检测到变化后约 20 秒完成 headless 导出 → 同步到 `/sdcard/Download/DSH-Go/godot-web` → 注入 reload 片段 → 更新 `/__build`
 3. **自动刷新**：页面每 1.5s 轮询 `/__build`，且 `visibilitychange` / `focus`（切回 WebView）时也检查，构建号变化即 `location.reload()`；`no-store` 保证拿到新产物
 4. WebView 打开 `http://127.0.0.1:18082/` —— `MainActivity.routeUrl` 把本机地址留在 WebView 内
@@ -143,7 +143,7 @@ node scripts/godot-watch.mjs        # 监听 godot/universe，启动时先构建
 ```sh
 node scripts/selfcheck.mjs --probe
 node scripts/selfcheck.mjs --project cogito --frames 30 --click 640,360
-node scripts/selfcheck.mjs --project universe --frames 60 --wheel-in 8 --log 40
+node scripts/selfcheck.mjs --project pong --frames 60 --log 40
 ```
 
 `status=failed` 时会带 `reason`（例如 Xvfb 未起、工程路径不存在、平台服务不可用），CLI 可据此自行调用 `ensure-universe.mjs` 或修正参数。截图来自 `scripts/godot-shot.mjs` 的 Xvfb + llvmpipe 真实渲染，与 WebView 里的 Godot 是同一套 Compatibility 渲染路径，可作原生对照诊断。
@@ -210,7 +210,7 @@ node scripts/download_release.mjs --conn 8 --out /sdcard/Download/wb.apk
 
 基类的手势入口是 `_input()` 而不是 `_unhandled_input()`：COGITO 有全屏 HUD/UI，`emulate_mouse_from_touch` 产生的鼠标事件会被 Control 消费，`_unhandled_input` 收不到拖拽；实测改 `_input` 后左右半屏手势都正常（且基类不调 `set_input_as_handled`，不影响主菜单点按）。
 
-两套工程还各自在资产的相机/玩家脚本里让 Web 端忽略原生 `InputEventMouseMotion`（COGITO 保留 `emulate_mouse_from_touch` 供 UI 点按），否则 WebView 产生的全屏 mouse motion 会让左半屏既移动又转视角。Pong / Universe 是 2D 与其它交互，不套用这套第一人称框架。
+第一人称工程在资产的相机/玩家脚本里让 Web 端忽略原生 `InputEventMouseMotion`（COGITO 保留 `emulate_mouse_from_touch` 供 UI 点按），否则 WebView 产生的全屏 mouse motion 会让左半屏既移动又转视角。Pong 是 2D 与其它交互，不套用这套第一人称框架。
 
 ## WorkBuddy 悬浮框（边改边看）
 

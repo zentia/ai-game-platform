@@ -18,7 +18,7 @@ const get = (name, def) => {
     const i = args.indexOf(name);
     return i >= 0 ? args[i + 1] : def;
 };
-const PROJECT = path.resolve(REPO_ROOT, get('--project', 'godot/universe'));
+const PROJECT = path.resolve(REPO_ROOT, get('--project', 'godot/cogito'));
 const out = get('--out', '/root/workspace/shots');
 const frames = get('--frames', '90');
 const fps = get('--fps', '12');

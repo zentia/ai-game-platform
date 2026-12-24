@@ -30,7 +30,7 @@ function selfcheck(a = {}) {
 const TOOLS = [
   {
     name: 'validate_project',
-    description: '校验 godot/universe 宇宙工程的 Godot 工程文本（GDScript / 场景，设备可跑）',
+    description: '校验 Godot 工程的 GDScript / 场景文本（GDScript / 场景，设备可跑）',
     inputSchema: { type: 'object', properties: {} },
   },
   {
@@ -61,7 +61,7 @@ const TOOLS = [
     inputSchema: {
       type: 'object',
       properties: {
-        project: { type: 'string', description: 'godot/ 下的工程名，如 cogito / pong / universe；不传则只查平台状态' },
+        project: { type: 'string', description: 'godot/ 下的工程名，如 cogito / pong / afpc；不传则只查平台状态' },
         frames: { type: 'number', description: '截图帧数，默认 30' },
         click: { type: 'string', description: '注入点击坐标 "x,y"（Xvfb 1280x720 口径）' },
         key: { type: 'string', description: '注入按键，逗号分隔，如 "w,space"' },
