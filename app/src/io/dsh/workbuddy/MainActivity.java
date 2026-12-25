@@ -1511,13 +1511,6 @@ public class MainActivity extends Activity {
         if (web != null) web.onResume();
         if (godotWeb != null) godotWeb.onResume();
         applyChrome();
-        // 原生 Godot Activity 用 finish() 回到这里，靠持久化标记请求展开游戏面板：
-        // 不走 startActivity + onNewIntent，避免在 Godot 引擎销毁期间再投递新 Intent。
-        android.content.SharedPreferences p = getSharedPreferences(FAB_PREFS, MODE_PRIVATE);
-        if (p.getBoolean("open_panel_on_resume", false)) {
-            p.edit().remove("open_panel_on_resume").apply();
-            toggleGamePanel();
-        }
         if (wasPaused) {
             wasPaused = false;
             if (loaded) restoreIfNeeded();

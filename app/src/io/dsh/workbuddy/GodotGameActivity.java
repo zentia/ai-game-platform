@@ -1,34 +1,82 @@
 package io.dsh.workbuddy;
 
+import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.view.Gravity;
 import android.view.View;
+import android.view.ViewGroup;
+import android.os.Message;
+import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import org.godotengine.godot.GodotActivity;
+import org.godotengine.godot.utils.ProcessPhoenix;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 /** 单 APK 内的 Godot 原生运行时入口。
  *  GodotHost.getCommandLine() 会被 Godot.kt 追加到 _cl_ 之后，
  *  这里按当前热更的 pck 指定 --main-pack，实现按游戏切换内容。
- *  原生 Activity 是全屏独立窗口，盖住了 MainActivity 的 ☰，因此自带悬浮按钮与快捷面板。 */
+ *
+ *  GodotActivity 的 godot_app_layout 是纯 FrameLayout，VkSurfaceView 未调用
+ *  setZOrderOnTop，所以追加到 android.R.id.content 的普通 View 会画在 Vulkan 画面之上。
+ *  WorkBuddy 是 WebView + Android 原生 UI，直接叠在原生游戏上即可，不需要重启进程；
+ *  关闭浮窗时 destroy WebView 把内存还回去。只有切换到另一个 godot-vulkan 游戏时，
+ *  --main-pack 在引擎启动时就固定了，才走 ProcessPhoenix 重启。 */
 public class GodotGameActivity extends GodotActivity {
     private static final String FAB_PREFS = "wb_ui";
     private static final String FAB_X = "fab_x";
     private static final String FAB_Y = "fab_y";
+    private static final String WB_FLOAT_X = "wb_float_x";
+    private static final String WB_FLOAT_Y = "wb_float_y";
+    private static final String WB_FLOAT_W = "wb_float_w";
+    private static final String WB_FLOAT_H = "wb_float_h";
 
+    private static final int EDGE_L = 1, EDGE_T = 2, EDGE_R = 4, EDGE_B = 8;
+    private static final int WB_TEXT_ZOOM = 130;
+    private static final String GODOT_URL = "http://127.0.0.1:18082/";
+
+    private float density;
     private TextView fab;
     private View panel;
-    private float density;
     private float fabRawX, fabRawY;
     private int fabStartX, fabStartY;
     private boolean fabDragged;
+
+    // WorkBuddy 悬浮窗：与 MainActivity 共用 wb_ui 里的窗口矩形，样式/手势保持一致。
+    private FrameLayout wbBox;
+    private WebView wbWeb;
+    private TextView wbTitle;
+    private LinearLayout wbBar;
+    private final List<View> wbHandles = new ArrayList<View>();
+    private int wbX, wbY, wbW, wbH, wbBarH;
+    private boolean wbMin;
+    private float dragRawX, dragRawY;
+    private int dragStartX, dragStartY, dragStartW, dragStartH;
+
+    // 大厅 WebView：同样是叠在 Godot 上的原生 View，回大厅不销毁 Godot 引擎。
+    private FrameLayout hallBox;
+    private WebView hallWeb;
+    private final Set<String> nativeGames = new HashSet<String>();
+    private ValueCallback<Uri[]> filePathCallback;
+    private final Handler h = new Handler(Looper.getMainLooper());
+    private static final int REQ_FILE_CHOOSER = 101;
 
     @Override
     public List<String> getCommandLine() {
@@ -42,7 +90,29 @@ public class GodotGameActivity extends GodotActivity {
     protected void onCreate(Bundle savedInstanceState) {
         installCrashLog();
         super.onCreate(savedInstanceState);
+        density = getResources().getDisplayMetrics().density;
         addOverlay();
+    }
+
+    @Override
+    protected void onDestroy() {
+        closeWorkbuddy();
+        closeHall();
+        super.onDestroy();
+    }
+
+    @Override
+    protected void onActivityResult(int req, int res, Intent data) {
+        if (req == REQ_FILE_CHOOSER && filePathCallback != null) {
+            Uri[] picked = null;
+            if (res == RESULT_OK && data != null && data.getDataString() != null) {
+                picked = new Uri[] { Uri.parse(data.getDataString()) };
+            }
+            filePathCallback.onReceiveValue(picked);
+            filePathCallback = null;
+            return;
+        }
+        super.onActivityResult(req, res, data);
     }
 
     /** 这台设备拿不到 logcat，把原生层的 Java 崩溃栈落到「下载」目录便于排查。 */
@@ -63,12 +133,23 @@ public class GodotGameActivity extends GodotActivity {
         });
     }
 
-    /** GodotActivity 的 godot_app_layout 是纯 FrameLayout，VkSurfaceView 未调用
-     *  setZOrderOnTop，所以追加到 android.R.id.content 的普通 View 会画在 Vulkan 画面之上。 */
+    private FrameLayout content() {
+        return (FrameLayout) findViewById(android.R.id.content);
+    }
+
+    /** 层级：大厅 < WorkBuddy 浮窗 < 面板 < ☰，保证 ☰ 永远能点到。 */
+    private void raiseChrome() {
+        if (hallBox != null) hallBox.bringToFront();
+        if (wbBox != null) wbBox.bringToFront();
+        if (panel != null) panel.bringToFront();
+        if (fab != null) fab.bringToFront();
+    }
+
+    // ---------------------------------------------------------------- ☰ 与快捷面板
+
     private void addOverlay() {
-        density = getResources().getDisplayMetrics().density;
-        float d = density;
-        FrameLayout content = (FrameLayout) findViewById(android.R.id.content);
+        final float d = density;
+        FrameLayout content = content();
         final int size = (int) (52 * d);
         int mw = getResources().getDisplayMetrics().widthPixels;
         int mh = getResources().getDisplayMetrics().heightPixels;
@@ -82,7 +163,6 @@ public class GodotGameActivity extends GodotActivity {
         circle.setColor(0x884C8DFF);
         circle.setCornerRadius(26 * d);
         fab.setBackground(circle);
-        // 与 MainActivity 淡出后的 ☰ 一致，常驻可见而不是淡到几乎找不到。
         fab.setAlpha(0.6f);
         int defX = mw - size - (int) (20 * d);
         int defY = (int) (100 * d);
@@ -133,8 +213,8 @@ public class GodotGameActivity extends GodotActivity {
                 (int) (220 * d), -2, Gravity.TOP | Gravity.START);
         content.addView(panel, pp);
         panel.setVisibility(View.GONE);
-        // 面板在 fab 之上添加，把 fab 提回最上层，保证随时能点开/收起。
-        fab.bringToFront();
+        raiseChrome();
+        loadNativeGames();
     }
 
     private View buildPanel() {
@@ -155,24 +235,16 @@ public class GodotGameActivity extends GodotActivity {
         title.setTextSize(14);
         box.addView(title);
 
-        box.addView(panelButton("换游戏 / 游戏大厅", new Runnable() {
-            @Override public void run() { backToHall(true); }
+        box.addView(panelButton("AI助手", new Runnable() {
+            @Override public void run() { toggleWorkbuddy(); }
         }));
-        box.addView(panelButton("退出游戏", new Runnable() {
-            @Override public void run() { backToHall(false); }
+        box.addView(panelButton("游戏大厅 / 换游戏", new Runnable() {
+            @Override public void run() { toggleHall(); }
+        }));
+        box.addView(panelButton("退出游戏（切后台）", new Runnable() {
+            @Override public void run() { moveTaskToBack(true); }
         }));
         return box;
-    }
-
-    /** 不能用 finish()/startActivity 回大厅：两者都会销毁 GodotGameActivity，
-     *  触发 GodotFragment.onDestroy -> VkThread.requestExitAndWait -> GodotLib.ondestroy，
-     *  Vulkan surface 仍在绘制时这条 teardown 会 native 崩溃（无 Java 栈、logcat 拿不到）。
-     *  改用 Godot 自带的 ProcessPhoenix：由 :phoenix 进程重启到启动 Activity 并杀掉主进程，
-     *  完全不走引擎销毁路径；open_panel_on_resume 让重启后的 MainActivity 直接展开面板。 */
-    private void backToHall(boolean openPanel) {
-        getSharedPreferences(FAB_PREFS, MODE_PRIVATE).edit()
-                .putBoolean("open_panel_on_resume", openPanel).apply();
-        org.godotengine.godot.utils.ProcessPhoenix.triggerRebirth(this);
     }
 
     private TextView panelButton(String label, final Runnable action) {
@@ -211,6 +283,446 @@ public class GodotGameActivity extends GodotActivity {
                 fp.topMargin + fab.getHeight() + (int) (8 * density));
         panel.setLayoutParams(pp);
         panel.setVisibility(View.VISIBLE);
-        fab.bringToFront();
+        raiseChrome();
+    }
+
+    // ---------------------------------------------------------------- WorkBuddy 浮窗
+
+    /** 点「AI助手」才创建 WebView；再点一次或点 ✕ 就 destroy 掉，把内存还回去。 */
+    private void toggleWorkbuddy() {
+        if (wbBox != null) { closeWorkbuddy(); return; }
+        float d = density;
+        int mw = getResources().getDisplayMetrics().widthPixels;
+        int mh = getResources().getDisplayMetrics().heightPixels;
+        wbBarH = (int) (36 * d);
+        android.content.SharedPreferences p = getSharedPreferences(FAB_PREFS, MODE_PRIVATE);
+        wbW = p.getInt(WB_FLOAT_W, (int) (mw * 0.44f));
+        wbH = p.getInt(WB_FLOAT_H, (int) (mh * 0.82f));
+        wbX = p.getInt(WB_FLOAT_X, (int) (mw * 0.53f));
+        wbY = p.getInt(WB_FLOAT_Y, (int) (mh * 0.08f));
+
+        wbBox = new FrameLayout(this);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(0xF2121C2E);
+        bg.setCornerRadius(14 * d);
+        bg.setStroke(Math.max(1, (int) d), 0xFF4C8DFF);
+        wbBox.setBackground(bg);
+
+        wbWeb = new WebView(this);
+        WebSettings s = wbWeb.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true);
+        s.setDatabaseEnabled(true);
+        s.setAllowFileAccess(true);
+        s.setAllowContentAccess(true);
+        s.setUseWideViewPort(true);
+        s.setLoadWithOverviewMode(false);
+        s.setMediaPlaybackRequiresUserGesture(false);
+        s.setSupportMultipleWindows(true);
+        s.setJavaScriptCanOpenWindowsAutomatically(true);
+        s.setTextZoom(WB_TEXT_ZOOM);
+        wbWeb.setWebViewClient(new WebViewClient() {
+            @Override public boolean shouldOverrideUrlLoading(WebView v, String url) {
+                return routeExternal(url);
+            }
+            @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest req) {
+                return routeExternal(req.getUrl().toString());
+            }
+        });
+        wbWeb.setWebChromeClient(chromeClient());
+        wbBox.addView(wbWeb, new FrameLayout.LayoutParams(-1, -1));
+
+        wbBar = new LinearLayout(this);
+        wbBar.setOrientation(LinearLayout.HORIZONTAL);
+        GradientDrawable barBg = new GradientDrawable();
+        barBg.setColor(0xFF243252);
+        barBg.setCornerRadii(new float[] {14*d,14*d,14*d,14*d,0,0,0,0});
+        wbBar.setBackground(barBg);
+        wbBox.addView(wbBar, new FrameLayout.LayoutParams(-1, wbBarH, Gravity.TOP));
+
+        wbTitle = new TextView(this);
+        wbTitle.setText("AI 助手");
+        wbTitle.setTextColor(Color.WHITE);
+        wbTitle.setTextSize(13);
+        wbTitle.setGravity(Gravity.CENTER_VERTICAL);
+        wbTitle.setPadding((int) (12 * d), 0, 0, 0);
+        wbBar.addView(wbTitle, new LinearLayout.LayoutParams(0, -1, 1));
+        wbTitle.setOnTouchListener(new View.OnTouchListener() {
+            @Override public boolean onTouch(View v, android.view.MotionEvent e) {
+                int a = e.getActionMasked();
+                if (a == android.view.MotionEvent.ACTION_DOWN) {
+                    dragRawX = e.getRawX(); dragRawY = e.getRawY();
+                    dragStartX = wbX; dragStartY = wbY;
+                    return true;
+                }
+                if (a == android.view.MotionEvent.ACTION_MOVE) {
+                    int sw = getResources().getDisplayMetrics().widthPixels;
+                    int sh = getResources().getDisplayMetrics().heightPixels;
+                    wbX = Math.max(0, Math.min(sw - Math.min(wbW, sw / 3),
+                            (int) (dragStartX + e.getRawX() - dragRawX)));
+                    wbY = Math.max(0, Math.min(sh - wbBarH,
+                            (int) (dragStartY + e.getRawY() - dragRawY)));
+                    applyWorkbuddyLayout();
+                    return true;
+                }
+                if (a == android.view.MotionEvent.ACTION_UP) { saveWbRect(); return true; }
+                return false;
+            }
+        });
+        wbBar.addView(barButton("—", 0x33FFFFFF, new Runnable() {
+            @Override public void run() { wbMin = !wbMin; applyWorkbuddyLayout(); }
+        }), buttonParams(d));
+        wbBar.addView(barButton("✕", 0xFFE05252, new Runnable() {
+            @Override public void run() { closeWorkbuddy(); }
+        }), buttonParams(d));
+
+        addResizeHandles(wbBox, d);
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(wbW, wbH, Gravity.TOP | Gravity.START);
+        lp.leftMargin = wbX;
+        lp.topMargin = wbY;
+        content().addView(wbBox, lp);
+        applyWorkbuddyLayout();
+        raiseChrome();
+        // 为省性能 proot 可能已被回收；用户主动点开 AI 助手时再拉起，等 18081 就绪才加载。
+        if (!Boot.isUp()) Boot.start(getApplicationContext());
+        loadWorkbuddy(30);
+    }
+
+    private void loadWorkbuddy(final int tries) {
+        if (wbWeb == null) return;
+        if (Boot.isUp() || tries <= 0) {
+            wbWeb.loadUrl(Boot.webUiUrl());
+            return;
+        }
+        h.postDelayed(new Runnable() {
+            @Override public void run() { loadWorkbuddy(tries - 1); }
+        }, 700);
+    }
+
+    private LinearLayout.LayoutParams buttonParams(float d) {
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams((int) (44 * d), (int) (30 * d));
+        p.gravity = Gravity.CENTER_VERTICAL;
+        p.rightMargin = (int) (6 * d);
+        return p;
+    }
+
+    private TextView barButton(String text, int color, final Runnable action) {
+        TextView t = new TextView(this);
+        t.setText(text);
+        t.setTextColor(text.equals("✕") ? Color.WHITE : 0xFFC9D7F0);
+        t.setTextSize(15);
+        t.setGravity(Gravity.CENTER);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(color);
+        bg.setCornerRadius(8 * density);
+        t.setBackground(bg);
+        t.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { action.run(); }
+        });
+        return t;
+    }
+
+    private void addResizeHandles(FrameLayout box, float d) {
+        final int strip = (int) (8 * d);
+        final int grip = (int) (24 * d);
+        final int buttons = (int) (104 * d);
+        FrameLayout.LayoutParams top = new FrameLayout.LayoutParams(-1, strip, Gravity.TOP);
+        top.rightMargin = buttons;
+        addResizeHandle(box, EDGE_T, top, false);
+        FrameLayout.LayoutParams bottom = new FrameLayout.LayoutParams(-1, strip, Gravity.BOTTOM);
+        bottom.rightMargin = grip;
+        addResizeHandle(box, EDGE_B, bottom, false);
+        FrameLayout.LayoutParams left = new FrameLayout.LayoutParams(strip, -1, Gravity.LEFT);
+        left.topMargin = wbBarH;
+        left.bottomMargin = grip;
+        addResizeHandle(box, EDGE_L, left, false);
+        FrameLayout.LayoutParams right = new FrameLayout.LayoutParams(strip, -1, Gravity.RIGHT);
+        right.topMargin = wbBarH;
+        right.bottomMargin = grip;
+        addResizeHandle(box, EDGE_R, right, false);
+        addResizeHandle(box, EDGE_R | EDGE_B,
+                new FrameLayout.LayoutParams(grip, grip, Gravity.BOTTOM | Gravity.RIGHT), true);
+    }
+
+    private void addResizeHandle(FrameLayout box, final int edges, FrameLayout.LayoutParams lp, boolean grip) {
+        TextView v = new TextView(this);
+        if (grip) {
+            v.setText("◢");
+            v.setTextColor(0xFFBBD0FF);
+            v.setTextSize(16);
+            v.setGravity(Gravity.CENTER);
+            GradientDrawable g = new GradientDrawable();
+            g.setColor(0x66325280);
+            g.setCornerRadius(6 * density);
+            v.setBackground(g);
+        }
+        box.addView(v, lp);
+        wbHandles.add(v);
+        v.setOnTouchListener(new View.OnTouchListener() {
+            @Override public boolean onTouch(View view, android.view.MotionEvent e) {
+                int a = e.getActionMasked();
+                if (a == android.view.MotionEvent.ACTION_DOWN) {
+                    dragRawX = e.getRawX(); dragRawY = e.getRawY();
+                    dragStartX = wbX; dragStartY = wbY;
+                    dragStartW = wbW; dragStartH = wbH;
+                    return true;
+                }
+                if (a == android.view.MotionEvent.ACTION_MOVE) {
+                    int mw = getResources().getDisplayMetrics().widthPixels;
+                    int mh = getResources().getDisplayMetrics().heightPixels;
+                    final int minW = (int) (240 * density), minH = (int) (200 * density);
+                    final int pad = (int) (12 * density);
+                    int l = dragStartX, t = dragStartY;
+                    int r = dragStartX + dragStartW, b = dragStartY + dragStartH;
+                    int dx = (int) (e.getRawX() - dragRawX);
+                    int dy = (int) (e.getRawY() - dragRawY);
+                    if ((edges & EDGE_L) != 0) l = Math.max(0, Math.min(r - minW, dragStartX + dx));
+                    if ((edges & EDGE_R) != 0) r = Math.min(mw - pad, Math.max(l + minW, dragStartX + dragStartW + dx));
+                    if ((edges & EDGE_T) != 0) t = Math.max(0, Math.min(b - minH, dragStartY + dy));
+                    if ((edges & EDGE_B) != 0) b = Math.min(mh - pad, Math.max(t + minH, dragStartY + dragStartH + dy));
+                    wbX = l; wbY = t; wbW = r - l; wbH = b - t;
+                    applyWorkbuddyLayout();
+                    return true;
+                }
+                if (a == android.view.MotionEvent.ACTION_UP || a == android.view.MotionEvent.ACTION_CANCEL) {
+                    saveWbRect();
+                    return true;
+                }
+                return false;
+            }
+        });
+    }
+
+    private void saveWbRect() {
+        getSharedPreferences(FAB_PREFS, MODE_PRIVATE).edit()
+                .putInt(WB_FLOAT_X, wbX).putInt(WB_FLOAT_Y, wbY)
+                .putInt(WB_FLOAT_W, wbW).putInt(WB_FLOAT_H, wbH).apply();
+    }
+
+    /** 与 MainActivity 的 applyFloatLayout 同一套：布局视口放大 1/z，再 View 缩放回 z。 */
+    private void applyWorkbuddyLayout() {
+        if (wbBox == null || wbWeb == null) return;
+        float d = density;
+        int sw = getResources().getDisplayMetrics().widthPixels;
+        int sh = getResources().getDisplayMetrics().heightPixels;
+        wbW = Math.max((int) (240 * d), Math.min(wbW, sw - (int) (12 * d)));
+        wbH = Math.max((int) (200 * d), Math.min(wbH, sh - (int) (12 * d)));
+        wbX = Math.max(0, Math.min(wbX, sw - wbW));
+        wbY = Math.max(0, Math.min(wbY, sh - (wbMin ? wbBarH : wbH)));
+
+        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) wbBox.getLayoutParams();
+        lp.width = wbW;
+        lp.height = wbMin ? wbBarH : wbH;
+        lp.leftMargin = wbX;
+        lp.topMargin = wbY;
+        wbBox.requestLayout();
+        wbTitle.setText(wbMin ? "AI 助手（已收起）" : "AI 助手");
+        for (View handle : wbHandles) handle.setVisibility(wbMin ? View.GONE : View.VISIBLE);
+
+        float z = Math.max(0.4f, Math.min(1f, Math.min((float) wbW / sw, (float) (wbH - wbBarH) / sh)));
+        FrameLayout.LayoutParams wlp = (FrameLayout.LayoutParams) wbWeb.getLayoutParams();
+        wlp.width = (int) (wbW / z);
+        wlp.height = (int) ((wbH - wbBarH) / z);
+        wlp.topMargin = wbMin ? 0 : wbBarH;
+        wbWeb.setPivotX(0);
+        wbWeb.setPivotY(0);
+        wbWeb.setScaleX(z);
+        wbWeb.setScaleY(z);
+        wbWeb.setVisibility(wbMin ? View.GONE : View.VISIBLE);
+    }
+
+    /** 关闭时真正释放：从视图树摘掉、stopLoading、destroy，引用置空交给 GC。 */
+    private void closeWorkbuddy() {
+        if (wbBox == null) return;
+        ViewGroup parent = (ViewGroup) wbBox.getParent();
+        if (parent != null) parent.removeView(wbBox);
+        if (wbWeb != null) {
+            wbWeb.stopLoading();
+            wbWeb.destroy();
+            wbWeb = null;
+        }
+        wbBox = null;
+        wbBar = null;
+        wbTitle = null;
+        wbHandles.clear();
+        wbMin = false;
+        raiseChrome();
+    }
+
+    // ---------------------------------------------------------------- 大厅 / 换游戏
+
+    private void toggleHall() {
+        if (hallBox != null) { closeHall(); return; }
+        float d = density;
+        hallBox = new FrameLayout(this);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(0xF20B1222);
+        hallBox.setBackground(bg);
+
+        hallWeb = new WebView(this);
+        WebSettings s = hallWeb.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true);
+        s.setDatabaseEnabled(true);
+        s.setAllowFileAccess(true);
+        s.setUseWideViewPort(true);
+        s.setLoadWithOverviewMode(false);
+        s.setMediaPlaybackRequiresUserGesture(false);
+        hallWeb.setWebViewClient(new WebViewClient() {
+            @Override public boolean shouldOverrideUrlLoading(WebView v, String url) {
+                return routeHallUrl(url);
+            }
+            @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest req) {
+                return routeHallUrl(req.getUrl().toString());
+            }
+        });
+        hallWeb.setWebChromeClient(chromeClient());
+        int barH = (int) (40 * d);
+        FrameLayout.LayoutParams wlp = new FrameLayout.LayoutParams(-1, -1);
+        wlp.topMargin = barH;
+        hallBox.addView(hallWeb, wlp);
+
+        LinearLayout bar = new LinearLayout(this);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setBackgroundColor(0xFF243252);
+        hallBox.addView(bar, new FrameLayout.LayoutParams(-1, barH, Gravity.TOP));
+        TextView title = new TextView(this);
+        title.setText("游戏大厅（叠在原生游戏上）");
+        title.setTextColor(Color.WHITE);
+        title.setTextSize(14);
+        title.setGravity(Gravity.CENTER_VERTICAL);
+        title.setPadding((int) (12 * d), 0, 0, 0);
+        bar.addView(title, new LinearLayout.LayoutParams(0, -1, 1));
+        TextView close = barButton("✕", 0xFFE05252, new Runnable() {
+            @Override public void run() { closeHall(); }
+        });
+        LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams((int) (44 * d), (int) (30 * d));
+        cp.gravity = Gravity.CENTER_VERTICAL;
+        cp.rightMargin = (int) (8 * d);
+        bar.addView(close, cp);
+
+        content().addView(hallBox, new FrameLayout.LayoutParams(-1, -1));
+        loadNativeGames();
+        hallWeb.loadUrl(GODOT_URL);
+        raiseChrome();
+    }
+
+    private void closeHall() {
+        if (hallBox == null) return;
+        ViewGroup parent = (ViewGroup) hallBox.getParent();
+        if (parent != null) parent.removeView(hallBox);
+        if (hallWeb != null) {
+            hallWeb.stopLoading();
+            hallWeb.destroy();
+            hallWeb = null;
+        }
+        hallBox = null;
+        raiseChrome();
+    }
+
+    /** 卡片链接：Web 游戏直接在大厅 WebView 里开；godot-vulkan 必须换 --main-pack，
+     *  这是唯一需要重启引擎的场景；其余外部链接交系统浏览器。 */
+    private boolean routeHallUrl(String url) {
+        if (url == null) return false;
+        if (url.startsWith(GODOT_URL)) {
+            String rest = url.substring(GODOT_URL.length());
+            if (!rest.isEmpty() && !rest.startsWith("__") && !rest.startsWith("?")) {
+                final String id = rest.split("/")[0];
+                if (id.matches("[a-z0-9-]+") && nativeGames.contains(id)) {
+                    Intent i = new Intent(this, MainActivity.class);
+                    i.putExtra("game", id);
+                    i.putExtra("runtime", "godot-vulkan");
+                    ProcessPhoenix.triggerRebirth(this, i);
+                    return true;
+                }
+            }
+            return false;
+        }
+        return routeExternal(url);
+    }
+
+    private void loadNativeGames() {
+        new Thread(new Runnable() {
+            @Override public void run() {
+                try {
+                    java.net.HttpURLConnection c = (java.net.HttpURLConnection)
+                            new java.net.URL(GODOT_URL + "__games").openConnection();
+                    c.setConnectTimeout(2000);
+                    c.setReadTimeout(3000);
+                    java.io.InputStream in = c.getInputStream();
+                    java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+                    byte[] buf = new byte[4096];
+                    int n;
+                    while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                    in.close();
+                    c.disconnect();
+                    org.json.JSONArray a = new org.json.JSONObject(
+                            new String(out.toByteArray(), "UTF-8")).getJSONArray("games");
+                    final Set<String> found = new HashSet<String>();
+                    for (int i = 0; i < a.length(); i++) {
+                        org.json.JSONObject o = a.getJSONObject(i);
+                        if ("godot-vulkan".equals(o.optString("runtime", ""))) {
+                            found.add(o.getString("id"));
+                        }
+                    }
+                    runOnUiThread(new Runnable() {
+                        @Override public void run() { nativeGames.clear(); nativeGames.addAll(found); }
+                    });
+                } catch (Throwable ignored) {}
+            }
+        }, "native-games").start();
+    }
+
+    /** window.open / 选文件：与 MainActivity 的 createWebView 保持一致。 */
+    private WebChromeClient chromeClient() {
+        return new WebChromeClient() {
+            @Override public boolean onCreateWindow(WebView view, boolean isDialog,
+                                                   boolean isUserGesture, Message resultMsg) {
+                final WebView probe = new WebView(GodotGameActivity.this);
+                probe.setWebViewClient(new WebViewClient() {
+                    @Override public boolean shouldOverrideUrlLoading(WebView v, String url) {
+                        routeExternal(url);
+                        return true;
+                    }
+                    @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest req) {
+                        routeExternal(req.getUrl().toString());
+                        return true;
+                    }
+                });
+                WebView.WebViewTransport t = (WebView.WebViewTransport) resultMsg.obj;
+                t.setWebView(probe);
+                resultMsg.sendToTarget();
+                return true;
+            }
+            @Override public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> cb,
+                                                       FileChooserParams params) {
+                if (filePathCallback != null) filePathCallback.onReceiveValue(null);
+                filePathCallback = cb;
+                try {
+                    startActivityForResult(params.createIntent(), REQ_FILE_CHOOSER);
+                    return true;
+                } catch (Throwable t) {
+                    filePathCallback = null;
+                    cb.onReceiveValue(null);
+                    return false;
+                }
+            }
+        };
+    }
+
+    /** 站外链接（登录授权等）交给系统浏览器，别让 WebView 离开本应用。 */
+    private boolean routeExternal(String url) {
+        if (url == null) return false;
+        Uri u;
+        try { u = Uri.parse(url); } catch (Throwable t) { return false; }
+        String host = u.getHost();
+        if (host == null) return false;
+        if (host.equals("127.0.0.1") || host.equals("localhost") || host.equals("::1")) return false;
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, u).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        } catch (Throwable t) {
+            Toast.makeText(this, "打开外部链接失败", Toast.LENGTH_SHORT).show();
+        }
+        return true;
     }
 }
