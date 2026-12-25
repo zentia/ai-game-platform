@@ -111,10 +111,10 @@ jobs:
           cp app/build/outputs/apk/release/app-release.apk build/workbuddy-gradle.apk
           # AGP 的 mergeAssets 会解压 .gz（git.tar.gz -> git.tar），Boot 读的是 .tar.gz；
           # 把原始压缩包补回 APK 再重新对齐签名。
-          # Boot 需要 6 个 .tar.gz；AGP 会把它们解压成 .tar，补回原始压缩包
-          (cd app/assets && zip -q ../../build/workbuddy-gradle.apk             git.tar.gz repo.tar.gz git-meta.tar.gz cli.tar.gz node.tar.gz rootfs.tar.gz)
-          # 只删 AGP 的解压版（不能用通配，会连 .tar.gz 一起删）
+          # 先删 AGP 解压出来的 .tar，再从 app/ 目录把 6 个 .tar.gz 补回 assets/ 前缀下
+          # （zip -d 是前缀匹配，必须保证删除时 APK 里还没有 .tar.gz）
           zip -d build/workbuddy-gradle.apk             assets/git.tar assets/repo.tar assets/git-meta.tar             assets/cli.tar assets/node.tar assets/rootfs.tar > /dev/null
+          (cd app && zip -q ../build/workbuddy-gradle.apk             assets/git.tar.gz assets/repo.tar.gz assets/git-meta.tar.gz             assets/cli.tar.gz assets/node.tar.gz assets/rootfs.tar.gz)
           dl/sdktools/build-tools/zipalign -f -p 4 build/workbuddy-gradle.apk build/workbuddy-gradle-aligned.apk
           java -jar dl/bt/android-14/lib/apksigner.jar sign             --ks build/workbuddy.jks --ks-pass pass:android --key-pass pass:android             --min-sdk-version 26 --out build/workbuddy-gradle.apk build/workbuddy-gradle-aligned.apk
           ls -lh build/workbuddy-gradle.apk
