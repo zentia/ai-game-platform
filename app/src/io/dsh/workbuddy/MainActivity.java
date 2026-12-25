@@ -149,6 +149,7 @@ public class MainActivity extends Activity {
         web = createWebView();
         // web 常驻在悬浮容器里：整页模式容器铺满且标题栏隐藏，游戏页模式缩成浮窗。
         wbFloat = createWorkbuddyFloat();
+        loadGames();   // 启动时拉一次 /__games，runtime 路由才生效
         root.addView(wbFloat, 0, new FrameLayout.LayoutParams(-1, -1));
         // 游戏大厅是主界面（竖屏）；WorkBuddy 仍会加载，但只作为悬浮框内容。
         setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT);
@@ -226,9 +227,17 @@ public class MainActivity extends Activity {
         if (intent == null || !intent.hasExtra("game")) return;
         final String id = intent.getStringExtra("game");
         if (id == null || !id.matches("[a-z0-9-]*")) return;
+        final int[] tries = {0};
         Runnable go = new Runnable() {
             @Override public void run() {
                 if (godotWeb == null) { h.postDelayed(this, 500); return; }
+                // 清单异步加载：等 runtime 就绪再决定走 WebView 还是内嵌引擎
+                if (tries[0] < 20 && gameRuntime.isEmpty()) {
+                    if (tries[0] == 0) loadGames();
+                    tries[0]++;
+                    h.postDelayed(this, 500);
+                    return;
+                }
                 if (gamePanel != null) gamePanel.setVisibility(View.GONE);
                 String rt = intent.getStringExtra("runtime");
                 if (rt != null && !id.isEmpty()) gameRuntime.put(id, rt);
