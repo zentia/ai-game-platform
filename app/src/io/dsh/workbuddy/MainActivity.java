@@ -1026,10 +1026,10 @@ public class MainActivity extends Activity {
         // 否则页面被销毁，登录轮询就断了。
         w.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView v, String url) {
-                return routeUrl(url);
+                return routeGameUrl(v, url) || routeUrl(url);
             }
             @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest req) {
-                return routeUrl(req.getUrl().toString());
+                return routeGameUrl(v, req.getUrl().toString()) || routeUrl(req.getUrl().toString());
             }
             @Override public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail detail) {
                 // 后台内存紧张时系统会回收渲染进程；返回 true 自己处理，否则整个 App 会被杀掉
@@ -1308,6 +1308,32 @@ public class MainActivity extends Activity {
                 }
             }
         }, 3000);
+    }
+
+    /** 大厅卡片链接进游戏时按 /__games 的 runtime 分流：godot-vulkan 走内嵌引擎。
+     *  原来只有 ☰ 面板的 switchGame() 会分流，卡片链接直接在 WebView 里导航，
+     *  于是原生游戏仍加载卡顿的 WebGL 版本。清单异步到达时等一会儿再决定。 */
+    private boolean routeGameUrl(final WebView v, final String url) {
+        if (v != godotWeb || url == null || !url.startsWith(GODOT_URL)) return false;
+        String rest = url.substring(GODOT_URL.length());
+        if (rest.isEmpty() || rest.startsWith("__") || rest.startsWith("?")) return false;
+        final String id = rest.split("/")[0];
+        if (!id.matches("[a-z0-9-]+") || id.equals(currentGameId)) return false;
+        if (gameRuntime.isEmpty()) loadGames();
+        final int[] tries = {0};
+        Runnable go = new Runnable() {
+            @Override public void run() {
+                if (tries[0] < 20 && gameRuntime.isEmpty()) {
+                    tries[0]++;
+                    h.postDelayed(this, 250);
+                    return;
+                }
+                if ("godot-vulkan".equals(gameRuntime.get(id))) launchEmbeddedGodotAsync(id);
+                else switchGame(id);
+            }
+        };
+        h.post(go);
+        return true;
     }
 
     /** 本机地址留在 WebView 内，其它统统跳系统浏览器 */
