@@ -106,13 +106,14 @@ const GAMES = [
       } catch (e) { window.__gtMark('VIEWFAIL ' + i + ' ' + e); }
       busy = false; show(i);
     }
+    var lastGo = 0;
+    function once(fn){ var n = performance.now(); if (n - lastGo < 350) return; lastGo = n; fn(); }
     document.addEventListener('touchstart', function(e){ sx = e.changedTouches[0].clientX; }, { passive: true });
     document.addEventListener('touchend', function(e){
       var x = e.changedTouches[0].clientX, dx = x - sx;
-      if (Math.abs(dx) > 30) go(cur + (dx < 0 ? 1 : -1));
-      else go(cur + (x > innerWidth / 2 ? 1 : -1));
+      once(function(){ go(cur + (Math.abs(dx) > 30 ? (dx < 0 ? 1 : -1) : (x > innerWidth / 2 ? 1 : -1))); });
     }, { passive: true });
-    document.addEventListener('click', function(e){ go(cur + (e.clientX > innerWidth / 2 ? 1 : -1)); });
+    document.addEventListener('click', function(e){ once(function(){ go(cur + (e.clientX > innerWidth / 2 ? 1 : -1)); }); });
     show(0);
   };
   var last = '', done = false, f = 0, f0 = performance.now();
