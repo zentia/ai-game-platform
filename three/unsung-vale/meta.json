@@ -1,1 +1,1 @@
-{"name": "Unsung Vale", "desc": "three.js 程序化第三人称奇幻 RPG（2km 可探索谷地）", "orientation": "landscape"}
+{"name": "Unsung Vale", "desc": "Godot 原生复刻：程序化 2km 谷地第三人称漫游（摇杆行走 + 拖动转视角）", "orientation": "landscape", "runtime": "godot-vulkan"}

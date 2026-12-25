@@ -26,3 +26,9 @@ Three.js r186 与其 `addons/postprocessing` 由上游 vendor 自带（`vendor/t
 上游注明「Requires a WebGL2 browser; a desktop GPU is recommended」，
 数百个实例化士兵 + bloom/景深在手机 WebView 上的实际帧率仍需实机确认；
 `?enemies=N` 与自动 MSAA 降档是主要的降负载手段。
+
+## Godot 原生复刻
+
+`native/` 是 Godot 4.3 原生版：300 名士兵走 MultiMesh（每帧只更新 transform）、
+触屏摇杆 + 攻击键 + 清场后自动开下一波，不加载上游 `src/` 与 `vendor/`。
+`native.pck` 由 `node scripts/export-native-pck.mjs` 导出，`meta.json` 声明 `runtime=godot-vulkan`；Web 版保留为回退。

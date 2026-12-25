@@ -8,3 +8,9 @@
 `/node_modules/three/...` 改成相对 `./vendor/...`，`/src/main.js` 改 `./src/main.js`；canvas id
 `c` → `canvas`（`src/main.js` 一并改）复用诊断片段；viewport 补 `user-scalable=no`、
 `error`/`unhandledrejection` 上报 `/__diag`；`build.mjs` 补同步 `src/` 与 `vendor/`。
+
+## Godot 原生复刻
+
+`native/` 是 Godot 4.3 原生版（程序化楼体/窗/芦苇 MultiMesh、八足步态、拖动转视角），
+`native.pck` 由 `node scripts/export-native-pck.mjs` 导出，`meta.json` 的 `runtime=godot-vulkan`
+让 App 大厅点开后走内嵌 Godot 引擎；Web 版仍保留为回退。

@@ -149,3 +149,9 @@ positions in the source recording.
 | `sfx/ui_click.ogg` | Interface Sounds (`click_001.ogg`) | Kenney | <https://kenney.nl/assets/interface-sounds> | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | Peak-normalised and re-encoded. |
 | `sfx/ui_back.ogg` | Interface Sounds (`back_002.ogg`) | Kenney | <https://kenney.nl/assets/interface-sounds> | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | Peak-normalised and re-encoded. |
 | `sfx/ui_open.ogg` | Interface Sounds (`open_002.ogg`) | Kenney | <https://kenney.nl/assets/interface-sounds> | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | Peak-normalised and re-encoded. |
+
+## Godot 原生复刻
+
+`native/` 是 Godot 4.3 原生版：SurfaceTool 生成谷地网格、MultiMesh 铺树与岩石、
+虚拟摇杆 + 第三人称相机，不加载任何上游素材。`native.pck` 由
+`node scripts/export-native-pck.mjs` 导出，`meta.json` 声明 `runtime=godot-vulkan`；Web 版保留为回退。
