@@ -842,7 +842,8 @@ public class MainActivity extends Activity {
         // 原生 Vulkan 通道：meta.json 声明 runtime=godot-vulkan 且运行时 APK 已安装时，
         // 交给 Godot 原生 Activity（Vulkan），主 App 保持大厅不动；未安装则回退 WebView。
         if (!id.isEmpty() && "godot-vulkan".equals(gameRuntime.get(id))) {
-            if (launchEmbeddedGodot(id)) return;
+            launchEmbeddedGodotAsync(id);
+            return;
             try {
                 Intent ni = new Intent(Intent.ACTION_MAIN);
                 ni.setComponent(new android.content.ComponentName("com.godot.game", "com.godot.game.GodotApp"));
@@ -866,35 +867,51 @@ public class MainActivity extends Activity {
 
     /** 单 APK 内嵌 Godot 原生运行时：把热更下发的 pck 放到私有目录，
      *  assets/_cl_ 里的 --main-pack 指向它，再启动合进本 APK 的 GodotApp。 */
-    private boolean launchEmbeddedGodot(String id) {
-        try {
-            Class<?> cls = GodotGameActivity.class;
-            java.io.File dest = new java.io.File(getFilesDir(), "native.pck");
-            // 热更 pck 由 18082 服务下发（外部存储直读会被 scoped storage 拒绝）。
-            java.io.InputStream in = null;
-            try {
-                HttpURLConnection c = (HttpURLConnection) new URL(GODOT_URL + id + "/native.pck").openConnection();
-                c.setConnectTimeout(4000);
-                c.setReadTimeout(15000);
-                if (c.getResponseCode() == 200) in = c.getInputStream();
-                else c.disconnect();
-            } catch (Throwable ignored) {}
-            if (in == null) in = getAssets().open("native.pck");   // APK 内置的初始 pck
-            try {
-                java.io.OutputStream out = new java.io.FileOutputStream(dest);
-                byte[] buf = new byte[65536];
-                int n;
-                while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
-                out.close();
-            } finally { in.close(); }
-            Intent ni = new Intent(this, cls);
-            ni.putExtra("game", id);
-            gamePanel.setVisibility(View.GONE);
-            startActivity(ni);
-            return true;
-        } catch (Throwable t) {
-            return false;   // 引擎未合入或缺 pck 时回退 WebView
-        }
+    /** 单 APK 内嵌引擎：工作线程从 18082 拉热更 pck，主线程再启动 GodotGameActivity。
+     *  服务不可达时回退 APK 内置 pck；两者都失败则回退 WebView。 */
+    private void launchEmbeddedGodotAsync(final String id) {
+        if (gamePanel != null) gamePanel.setVisibility(View.GONE);
+        new Thread(new Runnable() {
+            @Override public void run() {
+                boolean ok = false;
+                try {
+                    java.io.File dest = new java.io.File(getFilesDir(), "native.pck");
+                    java.io.InputStream in = null;
+                    try {
+                        HttpURLConnection c = (HttpURLConnection)
+                            new URL(GODOT_URL + id + "/native.pck").openConnection();
+                        c.setConnectTimeout(4000);
+                        c.setReadTimeout(15000);
+                        if (c.getResponseCode() == 200) in = c.getInputStream();
+                        else c.disconnect();
+                    } catch (Throwable ignored) {}
+                    if (in == null) in = getAssets().open("native.pck");
+                    try {
+                        java.io.OutputStream out = new java.io.FileOutputStream(dest);
+                        byte[] buf = new byte[65536];
+                        int n;
+                        while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                        out.close();
+                    } finally { in.close(); }
+                    ok = true;
+                } catch (Throwable ignored) {}
+                final boolean done = ok;
+                h.post(new Runnable() {
+                    @Override public void run() {
+                        if (done) {
+                            Intent ni = new Intent(MainActivity.this, GodotGameActivity.class);
+                            ni.putExtra("game", id);
+                            startActivity(ni);
+                        } else {
+                            currentGameId = id;
+                            applyGameOrientation(id);
+                            godotLoaded = true;
+                            godotWeb.loadUrl(godotUrl());
+                        }
+                    }
+                });
+            }
+        }, "native-pck").start();
     }
 
     /** 从 18082 的 /__games 拉清单；失败时面板给出提示，不影响游戏本身。 */
