@@ -154,16 +154,31 @@ p.empty{color:#9fb3d0;line-height:1.7}code{color:#a9ccff}
 ${cards}</body></html>`;
 }
 
+// 全平台帧率探针：在服务端给每个 HTML 页面动态插入，无需改游戏产物或 watch 进程。
+const FPS_PROBE = `<script>/* fps-probe */
+(function(){var f=0,f0=performance.now();
+function t(){f++;var n=performance.now();
+ if(n-f0>=3000){fetch('/__diag?d='+encodeURIComponent(JSON.stringify({p:location.pathname,fps:+(f*1000/(n-f0)).toFixed(1),dpr:devicePixelRatio})),{cache:'no-store'}).catch(function(){});f=0;f0=n;}
+ requestAnimationFrame(t);}requestAnimationFrame(t);})();
+</script>`;
 function sendFile(res, file) {
     fs.stat(file, (err, st) => {
         if (err || !st.isFile()) {
             res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }).end('not found');
             return;
         }
-        res.writeHead(200, {
-            'Content-Type': MIME[path.extname(file).toLowerCase()] || 'application/octet-stream',
-            'Content-Length': st.size,
-        });
+        const mime = MIME[path.extname(file).toLowerCase()] || 'application/octet-stream';
+        if (mime.startsWith('text/html')) {
+            let html = fs.readFileSync(file, 'utf8');
+            if (!html.includes('fps-probe')) {
+                html = /<\/body>/.test(html) ? html.replace('</body>', FPS_PROBE + '</body>')
+                                             : html + FPS_PROBE;
+            }
+            res.writeHead(200, { 'Content-Type': mime, 'Content-Length': Buffer.byteLength(html) });
+            res.end(html);
+            return;
+        }
+        res.writeHead(200, { 'Content-Type': mime, 'Content-Length': st.size });
         fs.createReadStream(file).pipe(res);
     });
 }
