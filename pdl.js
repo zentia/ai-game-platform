@@ -11,11 +11,16 @@ if (!url || !out) {
 }
 const CONN = parseInt(connArg || "16", 10);
 const CHUNK = 2 * 1024 * 1024;
+// 走 api.github.com 的 release asset 端点时需要鉴权 + 二进制 Accept；
+// 用环境变量传，避免 token 出现在命令行参数里。
+const HDR = {};
+if (process.env.PDL_AUTH) HDR.Authorization = process.env.PDL_AUTH;
+if (process.env.PDL_ACCEPT) HDR.Accept = process.env.PDL_ACCEPT;
 
 async function headSize(u) {
   for (let i = 0; i < 5; i++) {
     try {
-      const r = await fetch(u, { headers: { Range: "bytes=0-0" }, signal: AbortSignal.timeout(20000) });
+      const r = await fetch(u, { headers: { ...HDR, Range: "bytes=0-0" }, signal: AbortSignal.timeout(20000) });
       const cr = r.headers.get("content-range");
       if (cr && cr.includes("/")) return parseInt(cr.split("/")[1], 10);
       const cl = r.headers.get("content-length");
@@ -32,7 +37,7 @@ async function fetchRange(u, start, end, dest, tries = 8) {
   for (let t = 1; t <= tries; t++) {
     try {
       const r = await fetch(u, {
-        headers: { Range: `bytes=${start}-${end}` },
+        headers: { ...HDR, Range: `bytes=${start}-${end}` },
         signal: AbortSignal.timeout(120000),
       });
       if (r.status !== 206 && r.status !== 200) throw new Error("HTTP " + r.status);
@@ -58,17 +63,16 @@ async function fetchRange(u, start, end, dest, tries = 8) {
     ranges.push([s, Math.min(s + CHUNK - 1, total - 1)]);
 
   const partPath = (i) => path.join(tmp, String(i).padStart(6, "0"));
-  const pending = ranges
-    .map((r, i) => [r, i])
-    .filter(([r, i]) => {
-      try {
-        return fs.statSync(partPath(i)).size !== r[1] - r[0] + 1;
-      } catch {
-        return true;
-      }
-    });
+  const isPending = ([r, i]) => {
+    try {
+      return fs.statSync(partPath(i)).size !== r[1] - r[0] + 1;
+    } catch {
+      return true;
+    }
+  };
+  const pairs = ranges.map((r, i) => [r, i]);
 
-  console.log(`总 ${(total / 1048576).toFixed(1)} MB，${ranges.length} 片，待下 ${pending.length} 片，${CONN} 并发`);
+  console.log(`总 ${(total / 1048576).toFixed(1)} MB，${ranges.length} 片，待下 ${pairs.filter(isPending).length} 片，${CONN} 并发`);
 
   const t0 = Date.now();
   const timer = setInterval(() => {
@@ -80,15 +84,25 @@ async function fetchRange(u, start, end, dest, tries = 8) {
     process.stdout.write(`\r  ${(got / 1048576).toFixed(1)}/${(total / 1048576).toFixed(1)} MB  ${sp.toFixed(0)} KB/s   `);
   }, 3000);
 
-  let idx = 0;
-  await Promise.all(
-    [...Array(CONN)].map(async () => {
-      while (idx < pending.length) {
-        const [r, i] = pending[idx++];
-        await fetchRange(url, r[0], r[1], partPath(i));
-      }
-    })
-  );
+  // CDN 偶发整体断流时 16 个并发会一起抛错；按已落盘分片自动重试，不必手动重跑命令。
+  for (let round = 1; ; round++) {
+    const pending = pairs.filter(isPending);
+    if (pending.length === 0) break;
+    let idx = 0;
+    const results = await Promise.allSettled(
+      [...Array(CONN)].map(async () => {
+        while (idx < pending.length) {
+          const [r, i] = pending[idx++];
+          await fetchRange(url, r[0], r[1], partPath(i));
+        }
+      })
+    );
+    const bad = results.filter((x) => x.status === "rejected");
+    if (bad.length === 0) break;
+    if (round >= 6) throw bad[0].reason;
+    console.log(`\n网络中断，${bad.length} 个并发退出；3s 后按已落盘分片续传（第 ${round} 轮）`);
+    await new Promise((r) => setTimeout(r, 3000));
+  }
   clearInterval(timer);
 
   // Android FUSE 会拒绝 open(existing, "w")，哪怕目录可写（旧 APK 由别的进程创建时）。

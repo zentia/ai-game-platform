@@ -24,7 +24,10 @@ async function findAsset(tag) {
   const j = await r.json();
   const a = (j.assets || []).find((x) => x.name === 'workbuddy.apk');
   if (!a) throw new Error('Release 里没有 workbuddy.apk');
-  return { tag: j.tag_name, url: a.browser_download_url, size: a.size };
+  return {
+    tag: j.tag_name, url: a.browser_download_url, size: a.size,
+    apiUrl: `https://api.github.com/repos/${REPO}/releases/assets/${a.id}`,
+  };
 }
 
 const args = process.argv.slice(2);
@@ -40,9 +43,21 @@ const conn = parseInt(get('--conn', '16'), 10);
     console.log(JSON.stringify({ status: 'failed', error: String(e) }, null, 2));
     process.exit(1);
   }
+  // github.com 的 release CDN 常被阻断；api.github.com 可达时改用带鉴权的
+  // /releases/assets/<id> 端点（Accept: application/octet-stream 返回二进制，支持 Range）。
+  let token = '';
+  try { token = fs.readFileSync(path.join(REPO_ROOT, '.github-token'), 'utf8').trim(); } catch {}
+  const useApi = token !== '' && !process.env.WB_NO_API_ASSET;
+  const dlUrl = useApi ? a.apiUrl : a.url;
+  if (useApi) console.log(`走 api.github.com release asset 端点（CDN 不稳定）`);
+  const env = { ...process.env };
+  if (useApi) {
+    env.PDL_AUTH = 'Bearer ' + token;
+    env.PDL_ACCEPT = 'application/octet-stream';
+  }
   const child = spawn(process.execPath,
-    [path.join(REPO_ROOT, 'pdl.js'), a.url, out, String(conn)],
-    { cwd: REPO_ROOT, stdio: 'inherit' });
+    [path.join(REPO_ROOT, 'pdl.js'), dlUrl, out, String(conn)],
+    { cwd: REPO_ROOT, stdio: 'inherit', env });
   child.on('exit', (code) => {
     // pdl.js 在目标不可覆盖时会把产物保留为 <out>.assembling；汇报真实路径。
     let finalOut = out;
@@ -51,7 +66,7 @@ const conn = parseInt(get('--conn', '16'), 10);
       finalOut = stage;
     }
     console.log(JSON.stringify({
-      status: code === 0 ? 'ok' : 'failed', ...a, out, finalOut, conn, exitCode: code,
+      status: code === 0 ? 'ok' : 'failed', ...a, source: dlUrl, out, finalOut, conn, exitCode: code,
     }, null, 2));
     process.exit(code === 0 ? 0 : 1);
   });
