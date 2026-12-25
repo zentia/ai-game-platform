@@ -100,11 +100,9 @@ jobs:
           echo "AndroidVersion.ApiLevel=30" > "$ANDROID_HOME/platforms/android-30/source.properties"
           # AGP 会检查 SDK license；手写两个标准 hash 免掉 sdkmanager
           mkdir -p "$ANDROID_HOME/licenses"
-          printf '%s
-%s
-' '8933bad161af4178b1185d1a37fbf41ea5269c55' 'd56f5187479451eabf01fb78af6dfcb131a6481e' > "$ANDROID_HOME/licenses/android-sdk-license"
-          printf '
-' > "$ANDROID_HOME/licenses/android-sdk-preview-license"
+          echo '8933bad161af4178b1185d1a37fbf41ea5269c55' > "$ANDROID_HOME/licenses/android-sdk-license"
+          echo 'd56f5187479451eabf01fb78af6dfcb131a6481e' >> "$ANDROID_HOME/licenses/android-sdk-license"
+          echo '' > "$ANDROID_HOME/licenses/android-sdk-preview-license"
           curl -sfL --retry 3 -o dl/gradle.zip https://services.gradle.org/distributions/gradle-8.9-bin.zip
           unzip -q -o dl/gradle.zip -d dl/gradle
           VCODE="${{ github.run_number }}" VNAME="${GITHUB_REF_NAME#v}"             dl/gradle/gradle-8.9/bin/gradle assembleRelease --no-daemon             -Pandroid.aapt2FromMavenOverride="$PWD/dl/sdktools/build-tools/aapt2"
