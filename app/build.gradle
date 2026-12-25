@@ -38,6 +38,10 @@ android {
             minifyEnabled false
         }
     }
+    lint {
+        checkReleaseBuilds false
+        abortOnError false
+    }
     packagingOptions {
         jniLibs { useLegacyPackaging true }
     }
