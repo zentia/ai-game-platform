@@ -53,6 +53,10 @@ android {
 
 // Godot 4.3 Android 运行时 AAR（仅 arm64），由 CI 从 release asset 取。
 // AGP 统一分配资源 ID 并生成 R，classes2.dex 里的常量不再与手工 aapt2 冲突。
+configurations.all {
+    resolutionStrategy.force 'org.jetbrains.kotlin:kotlin-stdlib:1.8.22'
+}
+
 dependencies {
     implementation files('../build/godot-lib-arm64.aar')
     implementation 'androidx.fragment:fragment:1.6.2'
