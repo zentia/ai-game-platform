@@ -834,6 +834,17 @@ public class MainActivity extends Activity {
         // 交给 Godot 原生 Activity（Vulkan），主 App 保持大厅不动；未安装则回退 WebView。
         if (!id.isEmpty() && "godot-vulkan".equals(gameRuntime.get(id))) {
             if (launchEmbeddedGodot(id)) return;
+            try {
+                Intent ni = new Intent(Intent.ACTION_MAIN);
+                ni.setComponent(new android.content.ComponentName("com.godot.game", "com.godot.game.GodotApp"));
+                ni.addCategory(Intent.CATEGORY_LAUNCHER);
+                ni.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                if (getPackageManager().resolveActivity(ni, 0) != null) {
+                    gamePanel.setVisibility(View.GONE);
+                    startActivity(ni);
+                    return;
+                }
+            } catch (Throwable ignored) {}
         }
         currentGameId = id;
         applyGameOrientation(id);
@@ -848,6 +859,9 @@ public class MainActivity extends Activity {
      *  assets/_cl_ 里的 --main-pack 指向它，再启动合进本 APK 的 GodotApp。 */
     private boolean launchEmbeddedGodot(String id) {
         try {
+            // classes2.dex 里的 R.layout.godot_app_layout 常量是模板 APK 的 0x7f090002；
+            // 主 APK 用 aapt2 重新分配资源 ID，若对不上就别启动内嵌 Activity（会崩）。
+            getResources().getLayout(0x7f090002);
             Class<?> cls = Class.forName("com.godot.game.GodotApp");
             java.io.File dest = new java.io.File(getFilesDir(), "native.pck");
             java.io.File src = new java.io.File("/sdcard/Download/DSH-Go/godot-web/" + id + "/native.pck");
