@@ -384,19 +384,24 @@ public class GodotGameActivity extends GodotActivity {
         applyWorkbuddyLayout();
         raiseChrome();
         // 为省性能 proot 可能已被回收；用户主动点开 AI 助手时再拉起，等 18081 就绪才加载。
-        if (!Boot.isUp()) Boot.start(getApplicationContext());
-        loadWorkbuddy(30);
+        // Boot.isUp() 是 HTTP 探活，必须在工作线程轮询，别卡主线程 / 触发 NetworkOnMainThread。
+        loadWorkbuddy();
     }
 
-    private void loadWorkbuddy(final int tries) {
-        if (wbWeb == null) return;
-        if (Boot.isUp() || tries <= 0) {
-            wbWeb.loadUrl(Boot.webUiUrl());
-            return;
-        }
-        h.postDelayed(new Runnable() {
-            @Override public void run() { loadWorkbuddy(tries - 1); }
-        }, 700);
+    private void loadWorkbuddy() {
+        new Thread(new Runnable() {
+            @Override public void run() {
+                if (!Boot.isUp()) Boot.start(getApplicationContext());
+                for (int i = 0; i < 30 && !Boot.isUp(); i++) {
+                    try { Thread.sleep(700); } catch (InterruptedException e) { return; }
+                }
+                h.post(new Runnable() {
+                    @Override public void run() {
+                        if (wbWeb != null) wbWeb.loadUrl(Boot.webUiUrl());
+                    }
+                });
+            }
+        }, "wb-web-ready").start();
     }
 
     private LinearLayout.LayoutParams buttonParams(float d) {
