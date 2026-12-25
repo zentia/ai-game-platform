@@ -77,45 +77,37 @@ const GAMES = [
   window.__gtMark = function(m){ fetch('/__diag?d='+encodeURIComponent(JSON.stringify({gt:m,p:location.pathname,t:Math.round(performance.now())})),{cache:'no-store'}).catch(function(){}) };
   var q = new URLSearchParams(location.search);
   // 不降画质：静态模式只渲染一帧，把预算全给这一帧（1080p + spp4 + 全后期）。
-  var want = { wbv: '4', w: '1920', h: '1080', smap: '2048',
-    mode: 'still', shot: '0', spp: '4' };
+  var want = { wbv: '5', w: '1920', h: '1080', smap: '2048',
+    mode: 'still', shot: '0', spp: '4', modules: '', skipfirst: '1' };
   var changed = false;
   for (var k in want) if (q.get(k) !== want[k]) { q.set(k, want[k]); changed = true; }
   if (changed) { location.replace(location.pathname + '?' + q + location.hash); return; }
   window.__installViews = function(){
-    var cv = document.querySelector('canvas');
-    if (!cv || !window.__renderView) return;
+    var N = 16, idx = 0, sx = 0, base = 0, pre = [];
+    function pad(i){ return (i < 10 ? '0' : '') + i; }
+    for (var i = 0; i < N; i++) { var im = new Image(); im.src = 'views/v' + pad(i) + '.jpg'; pre.push(im); }
     var img = document.createElement('img');
-    img.style.cssText = 'position:fixed;left:0;top:0;width:100%;height:100%;object-fit:contain;background:#000;z-index:5;display:none;pointer-events:none';
-    document.body.appendChild(img);
+    img.style.cssText = 'position:fixed;left:0;top:0;width:100%;height:100%;object-fit:cover;background:#000;z-index:9;pointer-events:none';
+    img.src = pre[0].src;
+    (document.body || document.documentElement).appendChild(img);
     var tip = document.createElement('div');
-    tip.style.cssText = 'position:fixed;left:0;right:0;bottom:14px;text-align:center;color:#f3e2c0;font:14px/1.4 ui-monospace,monospace;text-shadow:0 1px 3px #000;z-index:6;pointer-events:none';
-    document.body.appendChild(tip);
-    var cur = 0, cache = {}, busy = false, sx = 0;
-    try { cache[0] = cv.toDataURL('image/png'); } catch (e) {}
-    function show(i){ tip.textContent = '镜头 ' + (i + 1) + ' / 10 · 左右滑动或点击切换' + (busy ? ' · 高清渲染中…' : ''); }
-    async function go(i){
-      if (busy) return;
-      i = Math.max(0, Math.min(9, i)); cur = i; show(i);
-      if (cache[i]) { img.src = cache[i]; img.style.display = 'block'; return; }
-      busy = true; show(i); var t = performance.now();
-      try {
-        var url = await window.__renderView('shot=' + i + '&spp=4');
-        cache[i] = url; img.src = url; img.style.display = 'block';
-        window.__gtMark('VIEW ' + i + ' ' + (performance.now() - t).toFixed(0) + 'ms');
-      } catch (e) { window.__gtMark('VIEWFAIL ' + i + ' ' + e); }
-      busy = false; show(i);
+    tip.style.cssText = 'position:fixed;left:0;right:0;bottom:14px;text-align:center;color:#f3e2c0;font:14px/1.4 ui-monospace,monospace;text-shadow:0 1px 3px #000;z-index:10;pointer-events:none';
+    (document.body || document.documentElement).appendChild(tip);
+    function set(i){
+      i = ((i % N) + N) % N; if (i === idx && img.src) return;
+      idx = i; img.src = pre[i].src;
+      tip.textContent = '拖动环视 · 视角 ' + (i + 1) + ' / ' + N;
     }
-    var lastGo = 0;
-    function once(fn){ var n = performance.now(); if (n - lastGo < 350) return; lastGo = n; fn(); }
-    document.addEventListener('touchstart', function(e){ sx = e.changedTouches[0].clientX; }, { passive: true });
-    document.addEventListener('touchend', function(e){
-      var x = e.changedTouches[0].clientX, dx = x - sx;
-      once(function(){ go(cur + (Math.abs(dx) > 30 ? (dx < 0 ? 1 : -1) : (x > innerWidth / 2 ? 1 : -1))); });
+    document.addEventListener('touchstart', function(e){ sx = e.changedTouches[0].clientX; base = idx; }, { passive: true });
+    document.addEventListener('touchmove', function(e){
+      var dx = e.changedTouches[0].clientX - sx;
+      set(base + Math.round(-dx / Math.max(40, innerWidth / (N / 2))));
     }, { passive: true });
-    document.addEventListener('click', function(e){ once(function(){ go(cur + (e.clientX > innerWidth / 2 ? 1 : -1)); }); });
-    show(0);
+    document.addEventListener('click', function(e){ set(idx + (e.clientX > innerWidth / 2 ? 1 : -1)); });
+    tip.textContent = '拖动环视 · 视角 1 / ' + N;
   };
+  if (document.body) window.__installViews();
+  else document.addEventListener('DOMContentLoaded', function(){ window.__installViews(); });
   var last = '', done = false, f = 0, f0 = performance.now();
   function fps(){ f++; var n = performance.now();
     if (n - f0 >= 5000) { window.__gtMark('FPS ' + (f * 1000 / (n - f0)).toFixed(1)); f = 0; f0 = n; }
@@ -124,7 +116,7 @@ const GAMES = [
   setInterval(function(){
     var el = document.getElementById('status'), txt = el ? el.textContent : '';
     if (txt !== last) { last = txt; window.__gtMark('status: ' + txt); }
-    if (window.__READY && !done) { done = true; window.__gtMark('READY ' + JSON.stringify(window.__info || {})); window.__installViews(); }
+    if (window.__READY && !done) { done = true; window.__gtMark('READY ' + JSON.stringify(window.__info || {})); }
   }, 300);
 })();
 </script><script type="module"`),
@@ -327,8 +319,10 @@ async function get(f) {
 for (let i = 0; i < FILES.length; i += 4) {
     await Promise.all(FILES.slice(i, i + 4).map(get));
 }
-console.log('deployed ' + (sync(path.join(ROOT, 'bundle'), OUT, new Set(['index.html']))
-    + sync(ASSETS, OUT)) + ' file(s) -> ' + OUT);
+let n = sync(path.join(ROOT, 'bundle'), OUT, new Set(['index.html'])) + sync(ASSETS, OUT);
+const VIEWS = path.join(ROOT, 'views');
+if (fs.existsSync(VIEWS)) n += sync(VIEWS, path.join(OUT, 'views'));
+console.log('deployed ' + n + ' file(s) -> ' + OUT);
 `);
     const how = g.type === 'vite' ? '`npm ci` + `vite build --base=./` 构建'
         : g.type === 'selfhtml' ? '跑 `node build.js` 生成单 HTML' : '直接取单 HTML';

@@ -51,5 +51,7 @@ async function get(f) {
 for (let i = 0; i < FILES.length; i += 4) {
     await Promise.all(FILES.slice(i, i + 4).map(get));
 }
-console.log('deployed ' + (sync(path.join(ROOT, 'bundle'), OUT, new Set(['index.html']))
-    + sync(ASSETS, OUT)) + ' file(s) -> ' + OUT);
+let n = sync(path.join(ROOT, 'bundle'), OUT, new Set(['index.html'])) + sync(ASSETS, OUT);
+const VIEWS = path.join(ROOT, 'views');
+if (fs.existsSync(VIEWS)) n += sync(VIEWS, path.join(OUT, 'views'));
+console.log('deployed ' + n + ' file(s) -> ' + OUT);
