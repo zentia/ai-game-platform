@@ -93,10 +93,10 @@ jobs:
           export ANDROID_HOME="$PWD/dl/android-sdk"
           mkdir -p "$ANDROID_HOME/platforms/android-30" "$ANDROID_HOME/build-tools/34.0.0/lib"
           cp -r dl/platform30/android-11/. "$ANDROID_HOME/platforms/android-30/"
+          # 完整 build-tools 目录（含 package.xml / aapt / lib），再用 aarch64 版覆盖二进制
+          cp -r dl/bt/android-14/. "$ANDROID_HOME/build-tools/34.0.0/"
           cp dl/sdktools/build-tools/aapt2 "$ANDROID_HOME/build-tools/34.0.0/aapt2"
           cp dl/sdktools/build-tools/zipalign "$ANDROID_HOME/build-tools/34.0.0/zipalign"
-          cp -r dl/bt/android-14/lib/. "$ANDROID_HOME/build-tools/34.0.0/lib/"
-          echo "Pkg.Revision=34.0.0" > "$ANDROID_HOME/build-tools/34.0.0/source.properties"
           # AGP 会检查 SDK license；手写两个标准 hash 免掉 sdkmanager
           mkdir -p "$ANDROID_HOME/licenses"
           echo '8933bad161af4178b1185d1a37fbf41ea5269c55' > "$ANDROID_HOME/licenses/android-sdk-license"
