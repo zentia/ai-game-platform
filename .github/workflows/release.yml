@@ -65,7 +65,7 @@ jobs:
           unzip -q -o dl/godot-editor.zip -d dl/godot-editor
           chmod +x dl/godot-editor/Godot_v4.3-stable_linux.arm64
           # 只取 Android 运行时模板（92MB），不用 1GB 的完整 tpz
-          curl -sfL --retry 3 -o dl/godot-vulkan-template.apk https://github.com/zentia/ai-game-platform/releases/latest/download/godot-vulkan-template.apk
+          curl -sfL --retry 3 -o dl/godot-vulkan-template.apk https://github.com/zentia/ai-game-platform/releases/download/v2.6.43/godot-vulkan-template.apk
           # Web 导出强制 gl_compatibility；原生通道要 Vulkan mobile renderer，
           # 导出前临时覆盖 project.godot，导出后恢复（Web 版仍走 GLES3）。
           cp godot/pong/project.godot /tmp/pong-project.godot.bak
