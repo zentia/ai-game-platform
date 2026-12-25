@@ -117,3 +117,21 @@ adb install -r build/workbuddy.apk
 代码以 MIT 许可发布，见 [LICENSE](LICENSE)。
 
 非官方项目，与 Microsoft 无关联；仓库只包含构建脚本，组件由使用者自行从官方地址下载。各小游戏与其素材遵循各自上游许可，见目录内 `CREDITS.md`。
+
+## 单 APK + 热更（正确形态，进行中）
+
+两个 APK 只是验证 Vulkan 运行时的权宜形态，不是最终架构。Godot 4 Android 的本质
+是一个 `libgodot_android.so`（60MB）+ 少量 Java 胶水（AAR `classes.jar` 0.33MB
+与 AndroidX 依赖），游戏数据应当像其它作品一样由 auto-sync 热更下发，而不是打进 APK。
+
+已验证的核心机制（2026-12-25）：把模板 APK 的 `assets/` 换成只有一个
+`assets/_cl_`（`--main-pack /sdcard/Android/data/com.godot.game/files/native.pck`），
+不打包任何游戏 assets，再把 afpc pck 推到该路径，Godot 原生运行时照样加载并以
+60fps 渲染完整 3D 场景，连编译期生成的 autoload 消费器都正常工作。
+`GodotHost.getCommandLine()` 是 Java 接口的 default 方法，`Godot.kt:getCommandLine()`
+会把它追加到 `_cl_` 之后 —— 这是内嵌 Activity 按游戏 id 动态指定 pck 的接线点。
+
+剩下的合并工作是打包链：把 AAR 的 `res/`（135KB）编译进主 APK 资源表、模板的
+`classes.dex`（5MB，含 AndroidX）作为 multidex 合入、`lib/arm64-v8a/*.so` 放进
+`lib/`，并在 manifest 声明 Godot 的 Activity/Service/Provider。主要风险是模板 dex 里
+`org.godotengine.godot.R` 的常量 ID 要与主 APK 资源表对齐，不是 so 本身。
