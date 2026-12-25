@@ -55,4 +55,8 @@ android {
 // AGP 统一分配资源 ID 并生成 R，classes2.dex 里的常量不再与手工 aapt2 冲突。
 dependencies {
     implementation files('../build/godot-lib-arm64.aar')
+    implementation 'androidx.fragment:fragment:1.6.2'
+    implementation 'androidx.core:core:1.12.0'
+    implementation 'androidx.activity:activity:1.8.0'
+    implementation 'androidx.annotation:annotation:1.7.1'
 }
