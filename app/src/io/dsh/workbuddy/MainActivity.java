@@ -76,8 +76,6 @@ public class MainActivity extends Activity {
     private int wbFloatX, wbFloatY, wbFloatW, wbFloatH, wbFloatBarH;
     private float floatRawX, floatRawY;
     private int floatStartX, floatStartY, floatStartW, floatStartH;
-    /** 悬浮窗内容缩放比：固定值，拖边/角改窗口尺寸时不再连带放大缩小页面。 */
-    private static final float WB_FLOAT_ZOOM = 0.44f;
     /** 缩放边掩码：仿 Android 自由窗口，拖动边/角时对边锚定不动。 */
     private static final int EDGE_L = 1, EDGE_T = 2, EDGE_R = 4, EDGE_B = 8;
     private final java.util.List<View> wbFloatHandles = new java.util.ArrayList<View>();
@@ -127,10 +125,12 @@ public class MainActivity extends Activity {
             + "strip();new MutationObserver(schedule).observe(document.documentElement,"
             + "{childList:true,subtree:true});})()";
 
-    /** 悬浮窗里 CLI 页面要按放大后的布局视口排版，不改 DOM/CSS：
+    /** 悬浮窗里 CLI 页面要「整体等比缩小」，不改 DOM/CSS：
      *  放开容器高度会把 flex 对话区挤没；html{zoom} 会让页面只绘制上半部、下半部黑屏。
-     *  改为 Android View 层缩放：WebView 按 1/WB_FLOAT_ZOOM 倍的视口尺寸排版，再用 View.scale
-     *  缩回浮窗内容区，绘制铺满。缩放比固定，缩放窗口只让页面重排、不再改字号。 */
+     *  改为 Android View 层缩放：WebView 仍按整页尺寸的布局视口排版，再用 View.scale
+     *  缩到浮窗内容区大小，绘制铺满且布局比例与整页模式一致。
+     *  缩放比必须随窗口尺寸算（不能取固定值）：固定值会让布局视口变成屏幕的数倍，
+     *  CLI 的定宽容器居中，浮窗里出现大片空白。 */
 
 
     @Override
@@ -609,10 +609,11 @@ public class MainActivity extends Activity {
             handle.setVisibility(floating && !wbFloatMin ? View.VISIBLE : View.GONE);
         }
         FrameLayout.LayoutParams wlp = (FrameLayout.LayoutParams) web.getLayoutParams();
-        // 缩放比不随窗口尺寸变化：拖边/角只改窗口边界，页面按 1/z 的布局视口重排，
-        // 和 Android 自由窗口一样字号保持不变。
-        float z = floating ? WB_FLOAT_ZOOM : 1f;
-        // 布局视口放大到 1/z，再用 View 缩放回 z：页面按放大视口排版、绘制铺满浮窗。
+        int sw = getResources().getDisplayMetrics().widthPixels;
+        int sh = getResources().getDisplayMetrics().heightPixels;
+        float z = floating ? Math.max(0.4f, Math.min(1f, Math.min(
+                (float) wbFloatW / sw, (float) (wbFloatH - wbFloatBarH) / sh))) : 1f;
+        // 布局视口放大到 1/z，再用 View 缩放回 z：页面按整页尺寸排版、绘制铺满浮窗。
         wlp.width = floating ? (int) (wbFloatW / z) : -1;
         wlp.height = floating ? (int) ((wbFloatH - wbFloatBarH) / z) : -1;
         wlp.topMargin = floating && !wbFloatMin ? wbFloatBarH : 0;
@@ -657,11 +658,14 @@ public class MainActivity extends Activity {
         int size = (int) (52 * d);
         FrameLayout.LayoutParams fp = new FrameLayout.LayoutParams(size, size, Gravity.TOP | Gravity.START);
         // 默认在右上方（避开底部输入框与顶部标题栏），位置可拖动并持久化。
-        int defX = getResources().getDisplayMetrics().widthPixels - size - (int) (20 * d);
+        int mw = getResources().getDisplayMetrics().widthPixels;
+        int mh = getResources().getDisplayMetrics().heightPixels;
+        int defX = mw - size - (int) (20 * d);
         int defY = (int) (100 * d);
         android.content.SharedPreferences prefs = getSharedPreferences(FAB_PREFS, MODE_PRIVATE);
-        fp.leftMargin = prefs.getInt(FAB_X, defX);
-        fp.topMargin = prefs.getInt(FAB_Y, defY);
+        // 横竖屏切换 / 拖到边缘后位置会持久化，重新钳进当前屏幕，别让 ☰ 落在屏外。
+        fp.leftMargin = Math.max(0, Math.min(mw - size, prefs.getInt(FAB_X, defX)));
+        fp.topMargin = Math.max(0, Math.min(mh - size, prefs.getInt(FAB_Y, defY)));
         root.addView(fab, fp);
         fab.setOnTouchListener(new View.OnTouchListener() {
             @Override public boolean onTouch(View v, android.view.MotionEvent e) {
@@ -876,13 +880,15 @@ public class MainActivity extends Activity {
 
     private void bumpFab() {
         if (fab == null) return;
-        fab.setAlpha(0.55f);
+        fab.setAlpha(0.9f);
+        fab.bringToFront();
         h.removeCallbacks(fabFade);
         h.postDelayed(fabFade, 4000);
     }
 
+    // 淡出后仍是清晰可见的半透明按钮：0.18 时在深色游戏画面上基本找不到 ☰。
     private final Runnable fabFade = new Runnable() {
-        @Override public void run() { if (fab != null) fab.setAlpha(0.18f); }
+        @Override public void run() { if (fab != null) fab.setAlpha(0.6f); }
     };
 
     /** 两页共用的悬浮按钮；页签已移除，切换一律走面板。 */
