@@ -21,9 +21,6 @@ const BRANCH = 'main';
 const RAW = `https://raw.githubusercontent.com/${REPO}/${BRANCH}/`;
 
 
-if (!fs.existsSync(path.join(PUBLIC, 'world', 'world.json'))) {
-    throw new Error('缺少上游公开素材，请先运行 node scripts/stage-unsung-vale.mjs');
-}
 
 let copied = 0;
 function sync(srcDir, destDir) {
@@ -65,7 +62,7 @@ async function ensurePublic() {
             done++;
         }));
     }
-    console.log(`long-wind: fetched ${done}/${files.length} upstream asset(s)`);
+    console.log(`unsung-vale: fetched ${done}/${files.length} upstream asset(s)`);
 }
 
 
