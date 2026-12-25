@@ -187,7 +187,23 @@ let dirty = false;
 let last = '';
 let timer = null;
 
+
+// watch 脚本自身更新后自重启（guard 只在会话启动/引擎升级时拉起，detached 进程会一直用旧代码）
+const SELF = fileURLToPath(import.meta.url);
+const SELF_HASH = crypto.createHash('sha1').update(fs.readFileSync(SELF)).digest('hex');
+function selfUpdate() {
+    let h = '';
+    try { h = crypto.createHash('sha1').update(fs.readFileSync(SELF)).digest('hex'); } catch { return; }
+    if (!h || h === SELF_HASH) return;
+    const child = spawn(process.execPath, [SELF], {
+        cwd: REPO_ROOT, detached: true, stdio: 'ignore', env: process.env,
+    });
+    child.unref();
+    process.exit(0);
+}
+
 async function loop() {
+    selfUpdate();
     if (busy) return;
     busy = true;
     try {
