@@ -13,7 +13,7 @@ mkdir -p build/classes build/dex
 
 echo "== javac"
 javac -encoding UTF-8 -source 8 -target 8 -nowarn -bootclasspath "$JAR" -classpath "$JAR" \
-  -d build/classes app/src/io/dsh/workbuddy/*.java 2>&1 | grep -v "^Note:" || true
+  -d build/classes $(ls app/src/io/dsh/workbuddy/*.java | grep -v GodotGameActivity.java) 2>&1 | grep -v "^Note:" || true
 
 echo "== d8"
 java -cp dl/bt/android-14/lib/d8.jar com.android.tools.r8.D8 \
