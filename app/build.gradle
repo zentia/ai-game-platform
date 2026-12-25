@@ -2,7 +2,7 @@ plugins { id 'com.android.application' }
 
 android {
     namespace 'io.dsh.workbuddy'
-    compileSdk 30
+    compileSdk 34
 
     defaultConfig {
         applicationId 'io.dsh.workbuddy'

@@ -93,6 +93,9 @@ jobs:
           export ANDROID_HOME="$PWD/dl/android-sdk"
           mkdir -p "$ANDROID_HOME/platforms/android-30" "$ANDROID_HOME/build-tools/34.0.0/lib"
           cp -r dl/platform30/android-11/. "$ANDROID_HOME/platforms/android-30/"
+          # AndroidX 新依赖要求 compileSdk>=33；复用同一 android.jar 冒充 android-34
+          cp -r dl/platform30/android-11/. "$ANDROID_HOME/platforms/android-34/"
+          sed -i 's/AndroidVersion.ApiLevel=.*/AndroidVersion.ApiLevel=34/' "$ANDROID_HOME/platforms/android-34/source.properties"
           # 完整 build-tools 目录（含 package.xml / aapt / lib），再用 aarch64 版覆盖二进制
           cp -r dl/bt/android-14/. "$ANDROID_HOME/build-tools/34.0.0/"
           cp dl/sdktools/build-tools/aapt2 "$ANDROID_HOME/build-tools/34.0.0/aapt2"
