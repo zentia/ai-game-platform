@@ -154,6 +154,18 @@ p.empty{color:#9fb3d0;line-height:1.7}code{color:#a9ccff}
 ${cards}</body></html>`;
 }
 
+// 30fps 目标下的逐游戏渲染分辨率系数：按实测帧率迭代，尽量取能达标的最大值。
+// 覆盖 devicePixelRatio 必须在页面脚本之前（大多数 three.js 用它算 setPixelRatio）。
+const PERF_DPR = {
+    starfall: 0.5, 'voxel-musou': 0.5, pelican: 0.5,
+    'walking-block': 0.5, 'cold-smoke': 0.6, 'thousand-peaks': 0.7,
+    tidewater: 0.6,
+};
+function dprScript(id) {
+    const v = PERF_DPR[id];
+    if (!v) return '';
+    return `<script>/* perf-dpr */try{Object.defineProperty(window,'devicePixelRatio',{configurable:true,get:function(){return ${v}}})}catch(e){}</script>`;
+}
 // 全平台帧率探针：在服务端给每个 HTML 页面动态插入，无需改游戏产物或 watch 进程。
 const FPS_PROBE = `<script>/* fps-probe */
 (function(){var f=0,f0=performance.now();
@@ -170,6 +182,11 @@ function sendFile(res, file) {
         const mime = MIME[path.extname(file).toLowerCase()] || 'application/octet-stream';
         if (mime.startsWith('text/html')) {
             let html = fs.readFileSync(file, 'utf8');
+            const id = path.basename(path.dirname(file));
+            const dpr = dprScript(id);
+            if (dpr && !html.includes('perf-dpr')) {
+                html = /<head[^>]*>/i.test(html) ? html.replace(/<head[^>]*>/i, (m) => m + dpr) : dpr + html;
+            }
             if (!html.includes('fps-probe')) {
                 html = /<\/body>/.test(html) ? html.replace('</body>', FPS_PROBE + '</body>')
                                              : html + FPS_PROBE;
