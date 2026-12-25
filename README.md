@@ -120,7 +120,7 @@ adb install -r build/workbuddy.apk
 
 ## 单 APK + 热更（已实现，v2.6.67 起为主产物）
 
-两个 APK 只是验证 Vulkan 运行时的权宜形态，不是最终架构。Godot 4 Android 的本质
+独立 APK 通道已移除（v2.6.72 起不再构建/发布 `godot-vulkan.apk`）。Godot 4 Android 的本质
 是一个 `libgodot_android.so`（60MB）+ 少量 Java 胶水（AAR `classes.jar` 0.33MB
 与 AndroidX 依赖），游戏数据应当像其它作品一样由 auto-sync 热更下发，而不是打进 APK。
 
@@ -130,11 +130,6 @@ adb install -r build/workbuddy.apk
 60fps 渲染完整 3D 场景，连编译期生成的 autoload 消费器都正常工作。
 `GodotHost.getCommandLine()` 是 Java 接口的 default 方法，`Godot.kt:getCommandLine()`
 会把它追加到 `_cl_` 之后 —— 这是内嵌 Activity 按游戏 id 动态指定 pck 的接线点。
-
-剩下的合并工作是打包链：把 AAR 的 `res/`（135KB）编译进主 APK 资源表、模板的
-`classes.dex`（5MB，含 AndroidX）作为 multidex 合入、`lib/arm64-v8a/*.so` 放进
-`lib/`，并在 manifest 声明 Godot 的 Activity/Service/Provider。主要风险是模板 dex 里
-`org.godotengine.godot.R` 的常量 ID 要与主 APK 资源表对齐，不是 so 本身。
 
 ### Gradle 化结果
 

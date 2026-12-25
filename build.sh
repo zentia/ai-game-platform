@@ -23,10 +23,6 @@ echo "== aapt2 compile"
 if [ -d app/res ]; then
   "$BT/aapt2" compile --dir app/res -o build/res.zip
 fi
-# Godot AAR 的资源（135KB）与 Godot Java 层 dex 一起合进主 APK
-if [ -d app/godot-lib/res ]; then
-  "$BT/aapt2" compile --dir app/godot-lib/res -o build/godot-res.zip
-fi
 
 echo "== manifest"
 # 清单里写死了 versionCode/versionName，aapt2 的 --version-* 不会覆盖已有属性；
@@ -39,31 +35,13 @@ sed -e "s/android:versionCode=\"[^\"]*\"/android:versionCode=\"$VCODE\"/" \
 echo "== aapt2 link"
 rm -f build/app-unsigned.apk build/app-aligned.apk build/workbuddy.apk
 RESARG=""; [ -f build/res.zip ] && RESARG="-R build/res.zip"
-[ -f build/godot-res.zip ] && RESARG="$RESARG -R build/godot-res.zip"
-# Godot Java 层 classes2.dex 里的 R 常量是模板 APK 的资源 ID；
-# 用 stable-ids 让 aapt2 分配出同样的 ID，否则 setContentView 会 Resources$NotFoundException
-STABLE=""; [ -f build/stable-ids.txt ] && STABLE="--stable-ids build/stable-ids.txt"
-
-echo "== godot 引擎（so + Java 层 dex）"
-GODOT_TPL=dl/godot-vulkan-template.apk
-if [ -f "$GODOT_TPL" ]; then
-  mkdir -p build/dex build/lib/arm64-v8a
-  unzip -p "$GODOT_TPL" classes.dex > build/dex/classes2.dex
-  unzip -p "$GODOT_TPL" lib/arm64-v8a/libgodot_android.so > build/lib/arm64-v8a/libgodot_android.so
-  unzip -p "$GODOT_TPL" lib/arm64-v8a/libc++_shared.so > build/lib/arm64-v8a/libc++_shared.so
-  ls -lh build/dex/classes2.dex build/lib/arm64-v8a/
-fi
 "$BT/aapt2" link -o build/app-unsigned.apk -I "$JAR" \
   --manifest build/AndroidManifest.xml -A app/assets -0 gz --auto-add-overlay ${RESARG:-} \
   --min-sdk-version 26 --target-sdk-version 28 \
   --version-code "$VCODE" --version-name "$VNAME"
 
-echo "== add dex / native libs"
+echo "== add dex"
 (cd build && zip -q -j app-unsigned.apk dex/classes.dex)
-if [ -f build/dex/classes2.dex ]; then
-  (cd build && zip -q -j app-unsigned.apk dex/classes2.dex)
-  (cd build && zip -q app-unsigned.apk lib/arm64-v8a/libgodot_android.so lib/arm64-v8a/libc++_shared.so)
-fi
 
 echo "== zipalign"
 "$BT/zipalign" -f -p 4 build/app-unsigned.apk build/app-aligned.apk

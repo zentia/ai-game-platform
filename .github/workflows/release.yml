@@ -31,15 +31,6 @@ jobs:
       - name: 拉取官方组件（WorkBuddy CLI / Node.js / rootfs / proot / arm64 aapt2）
         run: bash scripts/fetch-assets.sh 8
 
-      - name: 取 Godot 模板 APK（合并进主 APK 用）
-        run: |
-          curl -sfL --retry 3 -o dl/godot-vulkan-template.apk https://github.com/zentia/ai-game-platform/releases/download/v2.6.43/godot-vulkan-template.apk
-          ls -lh dl/godot-vulkan-template.apk
-          # 提取模板资源 ID，生成 aapt2 stable-ids（对齐 classes2.dex 里的 R 常量）
-          mkdir -p build
-          dl/sdktools/build-tools/aapt2 dump resources dl/godot-vulkan-template.apk | python3 scripts/godot-stable-ids.py > build/stable-ids.txt
-          wc -l build/stable-ids.txt
-
       - name: 恢复签名密钥（可选）
         env:
           KS: ${{ secrets.KEYSTORE_BASE64 }}
@@ -62,18 +53,12 @@ jobs:
           curl -sfL --retry 3 -o dl/godot-editor.zip https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.arm64.zip
           unzip -q -o dl/godot-editor.zip -d dl/godot-editor
           chmod +x dl/godot-editor/Godot_v4.3-stable_linux.arm64
-          # 只取 Android 运行时模板（92MB），不用 1GB 的完整 tpz
-          curl -sfL --retry 3 -o dl/godot-vulkan-template.apk https://github.com/zentia/ai-game-platform/releases/download/v2.6.43/godot-vulkan-template.apk
           # 资产编译器：按目标平台切 rendering_method、选纹理导入格式、
           # 重新导入并导出 pck；自动恢复工程文件，不影响 Web 版产物。
           python3 scripts/godot-asset-compiler.py --project godot/afpc --platform android-vulkan --editor dl/godot-editor/Godot_v4.3-stable_linux.arm64 --export-preset Android --out build/afpc-android.pck
           cat build/asset-compile-report.json
           # 资产编译器产出的 pck 作为主 APK 内置初始包（后续由 auto-sync 热更覆盖）
           cp build/afpc-android.pck app/assets/native.pck
-          KSARG=""
-          if [ -f build/workbuddy.jks ]; then KSARG="--keystore build/workbuddy.jks"; fi
-          python3 scripts/godot-vulkan-channel.py --pck build/afpc-android.pck --scene "res://addons/JehenoAdvancedFirstPersonController/Map/template_map_scene.tscn" --template dl/godot-vulkan-template.apk --out build/godot-vulkan.apk $KSARG
-          ls -lh build/godot-vulkan.apk
 
       - name: 构建 APK
         run: |
@@ -141,7 +126,6 @@ jobs:
         with:
           files: |
             build/workbuddy.apk
-            build/godot-vulkan.apk
             build/asset-compile-report.json
             build/asset-geometry.json
           body_path: .github/release-notes.md

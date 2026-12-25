@@ -40,8 +40,3 @@
 ---
 
 **免责声明**：非官方项目，与 Microsoft 无关联。Release 中的 APK 是作者的个人自用构建，不为再分发目的提供；仓库只包含构建脚本，组件由使用者自行从官方地址下载。随包分发的 proot 来自 Termux，GPLv2（https://github.com/termux/proot）。使用风险自担。
-
-- **Godot 4 Vulkan 原生通道**：CI 新增 `godot-vulkan.apk`（约 92MB，与主 App 同签名）。
-  安装后可在 `meta.json` 声明 `"runtime": "godot-vulkan"`，或用
-  `adb shell am start -n io.dsh.workbuddy/.MainActivity --es game pong --es runtime godot-vulkan`
-  体验；未安装时自动回退 WebView。构建链见 `scripts/godot-vulkan-channel.py`。
