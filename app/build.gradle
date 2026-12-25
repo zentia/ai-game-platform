@@ -1,0 +1,54 @@
+plugins { id 'com.android.application' }
+
+android {
+    namespace 'io.dsh.workbuddy'
+    compileSdk 30
+
+    defaultConfig {
+        applicationId 'io.dsh.workbuddy'
+        minSdk 26
+        targetSdk 28
+        versionCode Integer.parseInt(System.getenv('VCODE') ?: '1')
+        versionName System.getenv('VNAME') ?: '1.0'
+        ndk { abiFilters 'arm64-v8a' }
+        multiDexEnabled true
+    }
+
+    sourceSets {
+        main {
+            manifest.srcFile 'AndroidManifest.xml'
+            java.srcDirs = ['src']
+            res.srcDirs = ['res']          // AAR 的 res 由 AGP 自动合并
+            assets.srcDirs = ['assets']
+            jniLibs.srcDirs = []
+        }
+    }
+
+    signingConfigs {
+        release {
+            storeFile file('../build/workbuddy.jks')
+            storePassword 'android'
+            keyAlias 'workbuddy'
+            keyPassword 'android'
+        }
+    }
+    buildTypes {
+        release {
+            signingConfig signingConfigs.release
+            minifyEnabled false
+        }
+    }
+    packagingOptions {
+        jniLibs { useLegacyPackaging true }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+}
+
+// Godot 4.3 Android 运行时 AAR（仅 arm64），由 CI 从 release asset 取。
+// AGP 统一分配资源 ID 并生成 R，classes2.dex 里的常量不再与手工 aapt2 冲突。
+dependencies {
+    implementation files('../build/godot-lib-arm64.aar')
+}
