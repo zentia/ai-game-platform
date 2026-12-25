@@ -66,21 +66,10 @@ jobs:
           chmod +x dl/godot-editor/Godot_v4.3-stable_linux.arm64
           # 只取 Android 运行时模板（92MB），不用 1GB 的完整 tpz
           curl -sfL --retry 3 -o dl/godot-vulkan-template.apk https://github.com/zentia/ai-game-platform/releases/download/v2.6.43/godot-vulkan-template.apk
-          # 首个原生内容是 afpc（3D FPS 场景），不再是 Pong。
-          # 1) Web 导出强制 gl_compatibility，原生通道要 Vulkan mobile renderer；
-          # 2) afpc 的 checker 纹理是 VRAM 压缩(s3tc_bptc)，Android 只认 etc2_astc，
-          #    直接导出会丢纹理，临时改无损导入后重新导入生成通用 .ctex。
-          cp godot/afpc/project.godot /tmp/afpc-project.godot.bak
-          sed -i 's/rendering_method="gl_compatibility"/rendering_method="mobile"/g; s/rendering_method.mobile="gl_compatibility"/rendering_method.mobile="mobile"/g' godot/afpc/project.godot
-          mkdir -p /tmp/afpc-import
-          for f in godot/afpc/addons/JehenoAdvancedFirstPersonController/Arts/godot-prototype-texture/PNG/checker_512x512/*.import; do
-            cp "$f" "/tmp/afpc-import/$(basename "$f")"
-            sed -i 's|compress/mode=2|compress/mode=0|' "$f"
-          done
-          dl/godot-editor/Godot_v4.3-stable_linux.arm64 --headless --path godot/afpc --editor --quit || true
-          dl/godot-editor/Godot_v4.3-stable_linux.arm64 --headless --path godot/afpc --export-pack "Android" "$PWD/build/afpc-android.pck"
-          cp /tmp/afpc-project.godot.bak godot/afpc/project.godot
-          for f in /tmp/afpc-import/*.import; do cp "$f" "godot/afpc/addons/JehenoAdvancedFirstPersonController/Arts/godot-prototype-texture/PNG/checker_512x512/$(basename "$f")"; done
+          # 资产编译器：按目标平台切 rendering_method、选纹理导入格式、
+          # 重新导入并导出 pck；自动恢复工程文件，不影响 Web 版产物。
+          python3 scripts/godot-asset-compiler.py --project godot/afpc --platform android-vulkan             --editor dl/godot-editor/Godot_v4.3-stable_linux.arm64             --export-preset Android --out build/afpc-android.pck
+          cat build/asset-compile-report.json
           KSARG=""
           if [ -f build/workbuddy.jks ]; then KSARG="--keystore build/workbuddy.jks"; fi
           python3 scripts/godot-vulkan-channel.py --pck build/afpc-android.pck --scene "res://addons/JehenoAdvancedFirstPersonController/Map/template_map_scene.tscn" --template dl/godot-vulkan-template.apk --out build/godot-vulkan.apk $KSARG
@@ -107,5 +96,6 @@ jobs:
           files: |
             build/workbuddy.apk
             build/godot-vulkan.apk
+            build/asset-compile-report.json
           body_path: .github/release-notes.md
           fail_on_unmatched_files: true
