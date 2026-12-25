@@ -844,17 +844,6 @@ public class MainActivity extends Activity {
         if (!id.isEmpty() && "godot-vulkan".equals(gameRuntime.get(id))) {
             launchEmbeddedGodotAsync(id);
             return;
-            try {
-                Intent ni = new Intent(Intent.ACTION_MAIN);
-                ni.setComponent(new android.content.ComponentName("com.godot.game", "com.godot.game.GodotApp"));
-                ni.addCategory(Intent.CATEGORY_LAUNCHER);
-                ni.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                if (getPackageManager().resolveActivity(ni, 0) != null) {
-                    gamePanel.setVisibility(View.GONE);
-                    startActivity(ni);
-                    return;
-                }
-            } catch (Throwable ignored) {}
         }
         currentGameId = id;
         applyGameOrientation(id);
