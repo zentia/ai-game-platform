@@ -10,6 +10,7 @@ import android.os.Looper;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.WindowManager;
 import android.os.Message;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
@@ -90,6 +91,8 @@ public class GodotGameActivity extends GodotActivity {
     protected void onCreate(Bundle savedInstanceState) {
         installCrashLog();
         super.onCreate(savedInstanceState);
+        // 横屏时输入法以贴底浮层出现，窗口按剩余高度调整，浮窗里的输入框才不会被键盘盖住。
+        getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         density = getResources().getDisplayMetrics().density;
         addOverlay();
     }
@@ -308,7 +311,7 @@ public class GodotGameActivity extends GodotActivity {
         bg.setStroke(Math.max(1, (int) d), 0xFF4C8DFF);
         wbBox.setBackground(bg);
 
-        wbWeb = new WebView(this);
+        wbWeb = new FloatingImeWebView(this);
         WebSettings s = wbWeb.getSettings();
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
@@ -564,7 +567,7 @@ public class GodotGameActivity extends GodotActivity {
         bg.setColor(0xF20B1222);
         hallBox.setBackground(bg);
 
-        hallWeb = new WebView(this);
+        hallWeb = new FloatingImeWebView(this);
         WebSettings s = hallWeb.getSettings();
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
@@ -683,7 +686,7 @@ public class GodotGameActivity extends GodotActivity {
         return new WebChromeClient() {
             @Override public boolean onCreateWindow(WebView view, boolean isDialog,
                                                    boolean isUserGesture, Message resultMsg) {
-                final WebView probe = new WebView(GodotGameActivity.this);
+                final WebView probe = new FloatingImeWebView(GodotGameActivity.this);
                 probe.setWebViewClient(new WebViewClient() {
                     @Override public boolean shouldOverrideUrlLoading(WebView v, String url) {
                         routeExternal(url);

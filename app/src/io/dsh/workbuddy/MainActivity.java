@@ -1072,7 +1072,8 @@ public class MainActivity extends Activity {
     }
 
     private WebView createWebView(boolean workbuddy) {
-        WebView w = new WebView(this);
+        // WorkBuddy 的浮窗在横屏下输入时，禁止 IME 进全屏 extract 模式把整个画面盖掉。
+        WebView w = workbuddy ? new FloatingImeWebView(this) : new WebView(this);
         w.setFocusable(true);
         w.setFocusableInTouchMode(true);
         w.requestFocus();
