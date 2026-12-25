@@ -62,7 +62,7 @@
             android:name=".GodotGameActivity"
             android:exported="false"
             android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|smallestScreenSize"
-            android:windowSoftInputMode="stateHidden|adjustResize"
+            android:windowSoftInputMode="stateHidden|adjustNothing"
             android:theme="@style/AppTheme" />
     </application>
 </manifest>

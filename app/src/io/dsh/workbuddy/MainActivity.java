@@ -69,6 +69,7 @@ public class MainActivity extends Activity {
     private static final String WB_FLOAT_W = "wb_float_w";
     private static final String WB_FLOAT_H = "wb_float_h";
     private FrameLayout wbFloat;
+    private FloatingKeyboard wbKeyboard;
     private LinearLayout wbFloatBar;
     private TextView wbFloatTitle;
     private boolean wbFloatVisible = false;
@@ -584,6 +585,7 @@ public class MainActivity extends Activity {
     private void applyFloatLayout() {
         if (wbFloat == null || web == null) return;
         boolean floating = wbFloatVisible && currentTab == 1;
+        syncFloatingKeyboard(floating);
         // 浮窗位置/尺寸会持久化：横屏会话存下来的值在竖屏大厅可能完全落在屏幕外，
         // 于是点「AI助手」只关掉面板、看不到浮窗。每次布局都钳到当前屏幕并回写。
         if (floating) {
@@ -630,6 +632,26 @@ public class MainActivity extends Activity {
             if (gamePanel != null) gamePanel.bringToFront();
             if (fab != null) fab.bringToFront();
         }
+    }
+
+    /** 只在「浮窗 + 横屏」时用自绘浮动小键盘；竖屏 / 全屏 WorkBuddy 页仍走系统 IME。 */
+    private void syncFloatingKeyboard(boolean floating) {
+        boolean land = getResources().getConfiguration().orientation
+                == android.content.res.Configuration.ORIENTATION_LANDSCAPE;
+        if (web instanceof FloatingImeWebView) {
+            ((FloatingImeWebView) web).setFloatingKeyboard(floating && land);
+        }
+        if (!(floating && land) && wbKeyboard != null) wbKeyboard.hide();
+    }
+
+    /** 点到网页输入框才创建浮动小键盘，挂在 root 上、可拖动避开浮窗内容。 */
+    private void showKeyboard() {
+        if (!(web instanceof FloatingImeWebView)
+                || !((FloatingImeWebView) web).isFloatingKeyboard()) return;
+        if (wbKeyboard == null) wbKeyboard = new FloatingKeyboard(this, (FloatingImeWebView) web);
+        wbKeyboard.show(root);
+        if (gamePanel != null) gamePanel.bringToFront();
+        if (fab != null) fab.bringToFront();
     }
 
     /** 面板按钮：游戏页里弹出/收起悬浮 WorkBuddy，不再整页切走。 */
@@ -1074,6 +1096,11 @@ public class MainActivity extends Activity {
     private WebView createWebView(boolean workbuddy) {
         // WorkBuddy 的浮窗在横屏下输入时，禁止 IME 进全屏 extract 模式把整个画面盖掉。
         WebView w = workbuddy ? new FloatingImeWebView(this) : new WebView(this);
+        if (w instanceof FloatingImeWebView) {
+            ((FloatingImeWebView) w).setOnEditorFocus(new Runnable() {
+                @Override public void run() { showKeyboard(); }
+            });
+        }
         w.setFocusable(true);
         w.setFocusableInTouchMode(true);
         w.requestFocus();
@@ -1317,6 +1344,7 @@ public class MainActivity extends Activity {
         if (recreating || isFinishing()) return;
         recreating = true;
         try {
+            if (wbKeyboard != null) { wbKeyboard.destroy(); wbKeyboard = null; }
             if (web != null) {
                 if (web.getParent() instanceof android.view.ViewGroup) {
                     ((android.view.ViewGroup) web.getParent()).removeView(web);

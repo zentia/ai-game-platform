@@ -63,6 +63,7 @@ public class GodotGameActivity extends GodotActivity {
     // WorkBuddy 悬浮窗：与 MainActivity 共用 wb_ui 里的窗口矩形，样式/手势保持一致。
     private FrameLayout wbBox;
     private WebView wbWeb;
+    private FloatingKeyboard wbKeyboard;
     private TextView wbTitle;
     private LinearLayout wbBar;
     private final List<View> wbHandles = new ArrayList<View>();
@@ -91,8 +92,8 @@ public class GodotGameActivity extends GodotActivity {
     protected void onCreate(Bundle savedInstanceState) {
         installCrashLog();
         super.onCreate(savedInstanceState);
-        // 横屏时输入法以贴底浮层出现，窗口按剩余高度调整，浮窗里的输入框才不会被键盘盖住。
-        getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        // 横屏用应用内浮动小键盘，系统 IME 不该让整个窗口（含 Vulkan SurfaceView）跟着缩。
+        getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING);
         density = getResources().getDisplayMetrics().density;
         addOverlay();
     }
@@ -140,10 +141,11 @@ public class GodotGameActivity extends GodotActivity {
         return (FrameLayout) findViewById(android.R.id.content);
     }
 
-    /** 层级：大厅 < WorkBuddy 浮窗 < 面板 < ☰，保证 ☰ 永远能点到。 */
+    /** 层级：大厅 < WorkBuddy 浮窗 < 浮动键盘 < 面板 < ☰，保证 ☰ 永远能点到。 */
     private void raiseChrome() {
         if (hallBox != null) hallBox.bringToFront();
         if (wbBox != null) wbBox.bringToFront();
+        if (wbKeyboard != null) wbKeyboard.bringToFront();
         if (panel != null) panel.bringToFront();
         if (fab != null) fab.bringToFront();
     }
@@ -311,7 +313,13 @@ public class GodotGameActivity extends GodotActivity {
         bg.setStroke(Math.max(1, (int) d), 0xFF4C8DFF);
         wbBox.setBackground(bg);
 
-        wbWeb = new FloatingImeWebView(this);
+        FloatingImeWebView fw = new FloatingImeWebView(this);
+        wbWeb = fw;
+        // 浮窗输入走自绘浮动小键盘：不让系统 IME 弹全屏键盘，也不让窗口被 resize。
+        fw.setFloatingKeyboard(true);
+        fw.setOnEditorFocus(new Runnable() {
+            @Override public void run() { showKeyboard(); }
+        });
         WebSettings s = wbWeb.getSettings();
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
@@ -539,6 +547,16 @@ public class GodotGameActivity extends GodotActivity {
         wbWeb.setVisibility(wbMin ? View.GONE : View.VISIBLE);
     }
 
+    /** 点到网页输入框才创建浮动小键盘，挂在浮窗之上、☰ 之下，可拖动避开内容。 */
+    private void showKeyboard() {
+        if (wbWeb == null || !(wbWeb instanceof FloatingImeWebView)) return;
+        if (wbKeyboard == null) {
+            wbKeyboard = new FloatingKeyboard(this, (FloatingImeWebView) wbWeb);
+        }
+        wbKeyboard.show(content());
+        raiseChrome();
+    }
+
     /** 关闭时真正释放：从视图树摘掉、stopLoading、destroy，引用置空交给 GC。 */
     private void closeWorkbuddy() {
         if (wbBox == null) return;
@@ -549,6 +567,7 @@ public class GodotGameActivity extends GodotActivity {
             wbWeb.destroy();
             wbWeb = null;
         }
+        if (wbKeyboard != null) { wbKeyboard.destroy(); wbKeyboard = null; }
         wbBox = null;
         wbBar = null;
         wbTitle = null;
