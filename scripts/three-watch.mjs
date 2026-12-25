@@ -130,7 +130,7 @@ function build() {
 
 function injectSnippet() {
     const htmlPath = path.join(DEPLOY, 'index.html');
-    const html = fs.readFileSync(htmlPath, 'utf8');
+    let html = fs.readFileSync(htmlPath, 'utf8');
     if (html.includes('fps-probe')) return;
     if (/<script>\/\* auto-reload[\s\S]*?<\/script>/.test(html)) {
         html = html.replace(/<script>\/\* auto-reload[\s\S]*?<\/script>/, SNIPPET);
