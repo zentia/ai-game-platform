@@ -118,7 +118,7 @@ adb install -r build/workbuddy.apk
 
 非官方项目，与 Microsoft 无关联；仓库只包含构建脚本，组件由使用者自行从官方地址下载。各小游戏与其素材遵循各自上游许可，见目录内 `CREDITS.md`。
 
-## 单 APK + 热更（正确形态，进行中）
+## 单 APK + 热更（已实现，v2.6.67 起为主产物）
 
 两个 APK 只是验证 Vulkan 运行时的权宜形态，不是最终架构。Godot 4 Android 的本质
 是一个 `libgodot_android.so`（60MB）+ 少量 Java 胶水（AAR `classes.jar` 0.33MB
@@ -135,3 +135,17 @@ adb install -r build/workbuddy.apk
 `classes.dex`（5MB，含 AndroidX）作为 multidex 合入、`lib/arm64-v8a/*.so` 放进
 `lib/`，并在 manifest 声明 Godot 的 Activity/Service/Provider。主要风险是模板 dex 里
 `org.godotengine.godot.R` 的常量 ID 要与主 APK 资源表对齐，不是 so 本身。
+
+### Gradle 化结果
+
+`build.sh` 的 aapt2 手工链会让 Godot dex 里的 R 常量与资源表 ID 不一致
+（`layout/godot_app_layout` 0x7f090002 vs 0x7f030001）。现由 AGP 8.5.2 + Gradle 8.9
+统一编译 `godot-lib-arm64.aar`（22MB release asset）、AndroidX 与 Kotlin stdlib，
+AGP 生成的 `org.godotengine.godot.R` 与资源表天然一致，实测
+`layout/godot_app_layout = 0x7f090002`，与 Godot Java 层完全对齐。
+
+主 Activity 路由到本 APK 内的 `.GodotGameActivity`（继承 `GodotActivity`），
+覆盖 `getCommandLine()` 返回 `--main-pack <filesDir>/native.pck`；APK 内置初始 pck，
+后续由 auto-sync 从 `/sdcard/Download/DSH-Go/godot-web/<id>/native.pck` 热更覆盖。
+真机验证：单 APK 启动内嵌 Vulkan 运行时，60fps 渲染 afpc 3D FPS 场景，
+LOD 消费器正常。手工 `build.sh` 仍保留作 legacy，CI 主产物已切到 Gradle 版。

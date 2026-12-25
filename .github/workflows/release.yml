@@ -115,6 +115,8 @@ jobs:
           dl/sdktools/build-tools/zipalign -f -p 4 build/workbuddy-gradle.apk build/workbuddy-gradle-aligned.apk
           java -jar dl/bt/android-14/lib/apksigner.jar sign             --ks build/workbuddy.jks --ks-pass pass:android --key-pass pass:android             --min-sdk-version 26 --out build/workbuddy-gradle.apk build/workbuddy-gradle-aligned.apk
           ls -lh build/workbuddy-gradle.apk
+          # Gradle 产物成为主 APK（单 APK 内嵌 Godot 引擎 + 热更 pck）
+          cp build/workbuddy-gradle.apk build/workbuddy.apk
 
       - name: 校验产物
         run: |
@@ -139,6 +141,5 @@ jobs:
             build/godot-vulkan.apk
             build/asset-compile-report.json
             build/asset-geometry.json
-            build/workbuddy-gradle.apk
           body_path: .github/release-notes.md
           fail_on_unmatched_files: true
