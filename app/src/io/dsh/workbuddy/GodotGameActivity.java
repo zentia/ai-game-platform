@@ -156,18 +156,23 @@ public class GodotGameActivity extends GodotActivity {
         box.addView(title);
 
         box.addView(panelButton("换游戏 / 游戏大厅", new Runnable() {
-            @Override public void run() {
-                // 只 finish()：MainActivity 就在回退栈下面，Android 自己会恢复它。
-                // 再 startActivity 会因 singleTask 清栈顶，在 Godot 引擎销毁期间重复 finish 本 Activity。
-                getSharedPreferences(FAB_PREFS, MODE_PRIVATE).edit()
-                        .putBoolean("open_panel_on_resume", true).apply();
-                finish();
-            }
+            @Override public void run() { backToHall(true); }
         }));
         box.addView(panelButton("退出游戏", new Runnable() {
-            @Override public void run() { finish(); }
+            @Override public void run() { backToHall(false); }
         }));
         return box;
+    }
+
+    /** 不能用 finish()/startActivity 回大厅：两者都会销毁 GodotGameActivity，
+     *  触发 GodotFragment.onDestroy -> VkThread.requestExitAndWait -> GodotLib.ondestroy，
+     *  Vulkan surface 仍在绘制时这条 teardown 会 native 崩溃（无 Java 栈、logcat 拿不到）。
+     *  改用 Godot 自带的 ProcessPhoenix：由 :phoenix 进程重启到启动 Activity 并杀掉主进程，
+     *  完全不走引擎销毁路径；open_panel_on_resume 让重启后的 MainActivity 直接展开面板。 */
+    private void backToHall(boolean openPanel) {
+        getSharedPreferences(FAB_PREFS, MODE_PRIVATE).edit()
+                .putBoolean("open_panel_on_resume", openPanel).apply();
+        org.godotengine.godot.utils.ProcessPhoenix.triggerRebirth(this);
     }
 
     private TextView panelButton(String label, final Runnable action) {
