@@ -68,7 +68,7 @@ jobs:
           curl -sfL --retry 3 -o dl/godot-vulkan-template.apk https://github.com/zentia/ai-game-platform/releases/download/v2.6.43/godot-vulkan-template.apk
           # 资产编译器：按目标平台切 rendering_method、选纹理导入格式、
           # 重新导入并导出 pck；自动恢复工程文件，不影响 Web 版产物。
-          python3 scripts/godot-asset-compiler.py --project godot/afpc --platform android-vulkan             --editor dl/godot-editor/Godot_v4.3-stable_linux.arm64             --export-preset Android --out build/afpc-android.pck
+          python3 scripts/godot-asset-compiler.py --project godot/afpc --platform android-vulkan --editor dl/godot-editor/Godot_v4.3-stable_linux.arm64 --export-preset Android --out build/afpc-android.pck
           cat build/asset-compile-report.json
           KSARG=""
           if [ -f build/workbuddy.jks ]; then KSARG="--keystore build/workbuddy.jks"; fi
