@@ -76,6 +76,11 @@ public class MainActivity extends Activity {
     private int wbFloatX, wbFloatY, wbFloatW, wbFloatH, wbFloatBarH;
     private float floatRawX, floatRawY;
     private int floatStartX, floatStartY, floatStartW, floatStartH;
+    /** 悬浮窗内容缩放比：固定值，拖边/角改窗口尺寸时不再连带放大缩小页面。 */
+    private static final float WB_FLOAT_ZOOM = 0.44f;
+    /** 缩放边掩码：仿 Android 自由窗口，拖动边/角时对边锚定不动。 */
+    private static final int EDGE_L = 1, EDGE_T = 2, EDGE_R = 4, EDGE_B = 8;
+    private final java.util.List<View> wbFloatHandles = new java.util.ArrayList<View>();
     private LinearLayout gamePanel;
     private LinearLayout gameList;
     private TextView gamePanelInfo;
@@ -122,10 +127,10 @@ public class MainActivity extends Activity {
             + "strip();new MutationObserver(schedule).observe(document.documentElement,"
             + "{childList:true,subtree:true});})()";
 
-    /** 悬浮窗里 CLI 页面要「整体等比缩小」，不改 DOM/CSS：
+    /** 悬浮窗里 CLI 页面要按放大后的布局视口排版，不改 DOM/CSS：
      *  放开容器高度会把 flex 对话区挤没；html{zoom} 会让页面只绘制上半部、下半部黑屏。
-     *  改为 Android View 层缩放：WebView 仍按整页尺寸的布局视口排版，再用 View.scale
-     *  缩到浮窗内容区大小，绘制铺满且布局比例与整页模式一致。 */
+     *  改为 Android View 层缩放：WebView 按 1/WB_FLOAT_ZOOM 倍的视口尺寸排版，再用 View.scale
+     *  缩回浮窗内容区，绘制铺满。缩放比固定，缩放窗口只让页面重排、不再改字号。 */
 
 
     @Override
@@ -380,7 +385,7 @@ public class MainActivity extends Activity {
         return sb.toString();
     }
 
-    /** AI 助手悬浮容器：标题栏拖动、左上角缩放、可收起/关闭；内容就是原来的 web。 */
+    /** AI 助手悬浮容器：标题栏拖动移窗、四边与右下角拖动缩放（Android 自由窗口式）、可收起/关闭。 */
     private FrameLayout createWorkbuddyFloat() {
         final float d = getResources().getDisplayMetrics().density;
         wbFloatBarH = (int) (36 * d);
@@ -408,37 +413,6 @@ public class MainActivity extends Activity {
         wbFloatBar.setBackground(barBg);
         wbFloatBar.setVisibility(View.GONE);
         box.addView(wbFloatBar, new FrameLayout.LayoutParams(-1, wbFloatBarH, Gravity.TOP));
-
-        // 缩放放在标题栏左上角，避免右下角把手挡住输入框的发送按钮。
-        TextView scale = new TextView(this);
-        scale.setText("↘");
-        scale.setTextColor(0xFFBBD0FF);
-        scale.setTextSize(15);
-        scale.setGravity(Gravity.CENTER);
-        scale.setContentDescription("拖动缩放悬浮窗");
-        wbFloatBar.addView(scale, new LinearLayout.LayoutParams((int) (40 * d), -1));
-        scale.setOnTouchListener(new View.OnTouchListener() {
-            @Override public boolean onTouch(View v, android.view.MotionEvent e) {
-                int a = e.getActionMasked();
-                if (a == android.view.MotionEvent.ACTION_DOWN) {
-                    floatRawX = e.getRawX(); floatRawY = e.getRawY();
-                    floatStartW = wbFloatW; floatStartH = wbFloatH;
-                    return true;
-                }
-                if (a == android.view.MotionEvent.ACTION_MOVE) {
-                    int mw = getResources().getDisplayMetrics().widthPixels;
-                    int mh = getResources().getDisplayMetrics().heightPixels;
-                    wbFloatW = Math.max((int) (240 * d), Math.min(mw - wbFloatX,
-                            (int) (floatStartW + e.getRawX() - floatRawX)));
-                    wbFloatH = Math.max((int) (200 * d), Math.min(mh - wbFloatY,
-                            (int) (floatStartH + e.getRawY() - floatRawY)));
-                    applyFloatLayout();
-                    return true;
-                }
-                if (a == android.view.MotionEvent.ACTION_UP) { saveFloatRect(); return true; }
-                return false;
-            }
-        });
 
         wbFloatTitle = new TextView(this);
         wbFloatTitle.setText("AI 助手");
@@ -511,7 +485,93 @@ public class MainActivity extends Activity {
         cp.rightMargin = (int) (8 * d);
         wbFloatBar.addView(close, cp);
 
+        addFloatResizeHandles(box, d);
         return box;
+    }
+
+    /** 四边 + 右下角缩放把手：像 Android 自由窗口一样，拖动时被拖的边移动、对边锚定不动。 */
+    private void addFloatResizeHandles(FrameLayout box, final float d) {
+        final int strip = (int) (8 * d);
+        final int grip = (int) (24 * d);
+        final int buttons = (int) (104 * d); // 标题栏右侧「收起/关闭」占的宽度
+
+        // 上边贴标题栏顶部（按钮是垂直居中的，顶部 8dp 是空白），避开右侧按钮区。
+        FrameLayout.LayoutParams top = new FrameLayout.LayoutParams(-1, strip, Gravity.TOP);
+        top.rightMargin = buttons;
+        addFloatHandle(box, EDGE_T, top, d, false);
+        // 下边：留出右下角把手的位置。
+        FrameLayout.LayoutParams bottom = new FrameLayout.LayoutParams(-1, strip, Gravity.BOTTOM);
+        bottom.rightMargin = grip;
+        addFloatHandle(box, EDGE_B, bottom, d, false);
+        // 左右边从标题栏下方开始，避开标题栏的拖动区。
+        FrameLayout.LayoutParams left = new FrameLayout.LayoutParams(strip, -1, Gravity.LEFT);
+        left.topMargin = wbFloatBarH;
+        left.bottomMargin = grip;
+        addFloatHandle(box, EDGE_L, left, d, false);
+        FrameLayout.LayoutParams right = new FrameLayout.LayoutParams(strip, -1, Gravity.RIGHT);
+        right.topMargin = wbFloatBarH;
+        right.bottomMargin = grip;
+        addFloatHandle(box, EDGE_R, right, d, false);
+        // 右下角：可见的小把手，同时改宽高，左上角保持不动。
+        addFloatHandle(box, EDGE_R | EDGE_B,
+                new FrameLayout.LayoutParams(grip, grip, Gravity.BOTTOM | Gravity.RIGHT), d, true);
+    }
+
+    private View addFloatHandle(FrameLayout box, final int edges,
+                                FrameLayout.LayoutParams lp, final float d, boolean grip) {
+        TextView v = new TextView(this);
+        if (grip) {
+            v.setText("◢");
+            v.setTextColor(0xFFBBD0FF);
+            v.setTextSize(16);
+            v.setGravity(Gravity.CENTER);
+            GradientDrawable g = new GradientDrawable();
+            g.setColor(0x66325280);
+            g.setCornerRadius(6 * d);
+            v.setBackground(g);
+        }
+        v.setContentDescription("拖动缩放悬浮窗");
+        v.setOnTouchListener(new View.OnTouchListener() {
+            @Override public boolean onTouch(View view, android.view.MotionEvent e) {
+                return onFloatResizeTouch(e, edges, d);
+            }
+        });
+        wbFloatHandles.add(v);
+        box.addView(v, lp);
+        return v;
+    }
+
+    private boolean onFloatResizeTouch(android.view.MotionEvent e, int edges, float d) {
+        int a = e.getActionMasked();
+        if (a == android.view.MotionEvent.ACTION_DOWN) {
+            floatRawX = e.getRawX(); floatRawY = e.getRawY();
+            floatStartX = wbFloatX; floatStartY = wbFloatY;
+            floatStartW = wbFloatW; floatStartH = wbFloatH;
+            return true;
+        }
+        if (a == android.view.MotionEvent.ACTION_MOVE) {
+            int mw = getResources().getDisplayMetrics().widthPixels;
+            int mh = getResources().getDisplayMetrics().heightPixels;
+            final int minW = (int) (240 * d), minH = (int) (200 * d);
+            final int pad = (int) (12 * d);
+            int l = floatStartX, t = floatStartY;
+            int r = floatStartX + floatStartW, b = floatStartY + floatStartH;
+            int dx = (int) (e.getRawX() - floatRawX);
+            int dy = (int) (e.getRawY() - floatRawY);
+            // 每条边只改自己那一侧，另一侧（锚点）原样保留。
+            if ((edges & EDGE_L) != 0) l = Math.max(0, Math.min(r - minW, floatStartX + dx));
+            if ((edges & EDGE_R) != 0) r = Math.min(mw - pad, Math.max(l + minW, floatStartX + floatStartW + dx));
+            if ((edges & EDGE_T) != 0) t = Math.max(0, Math.min(b - minH, floatStartY + dy));
+            if ((edges & EDGE_B) != 0) b = Math.min(mh - pad, Math.max(t + minH, floatStartY + floatStartH + dy));
+            wbFloatX = l; wbFloatY = t; wbFloatW = r - l; wbFloatH = b - t;
+            applyFloatLayout();
+            return true;
+        }
+        if (a == android.view.MotionEvent.ACTION_UP || a == android.view.MotionEvent.ACTION_CANCEL) {
+            saveFloatRect();
+            return true;
+        }
+        return false;
     }
 
     private void saveFloatRect() {
@@ -545,12 +605,14 @@ public class MainActivity extends Activity {
         lp.topMargin = floating ? wbFloatY : 0;
         wbFloatBar.setVisibility(floating ? View.VISIBLE : View.GONE);
         wbFloatTitle.setText(wbFloatMin ? "AI 助手（已收起）" : "AI 助手");
+        for (View handle : wbFloatHandles) {
+            handle.setVisibility(floating && !wbFloatMin ? View.VISIBLE : View.GONE);
+        }
         FrameLayout.LayoutParams wlp = (FrameLayout.LayoutParams) web.getLayoutParams();
-        int sw = getResources().getDisplayMetrics().widthPixels;
-        int sh = getResources().getDisplayMetrics().heightPixels;
-        float z = floating ? Math.max(0.4f, Math.min(1f, Math.min(
-                (float) wbFloatW / sw, (float) (wbFloatH - wbFloatBarH) / sh))) : 1f;
-        // 布局视口放大到 1/z，再用 View 缩放回 z：页面按整页尺寸排版、绘制铺满浮窗。
+        // 缩放比不随窗口尺寸变化：拖边/角只改窗口边界，页面按 1/z 的布局视口重排，
+        // 和 Android 自由窗口一样字号保持不变。
+        float z = floating ? WB_FLOAT_ZOOM : 1f;
+        // 布局视口放大到 1/z，再用 View 缩放回 z：页面按放大视口排版、绘制铺满浮窗。
         wlp.width = floating ? (int) (wbFloatW / z) : -1;
         wlp.height = floating ? (int) ((wbFloatH - wbFloatBarH) / z) : -1;
         wlp.topMargin = floating && !wbFloatMin ? wbFloatBarH : 0;
