@@ -96,8 +96,7 @@ jobs:
           cp dl/sdktools/build-tools/aapt2 "$ANDROID_HOME/build-tools/34.0.0/aapt2"
           cp dl/sdktools/build-tools/zipalign "$ANDROID_HOME/build-tools/34.0.0/zipalign"
           cp -r dl/bt/android-14/lib/. "$ANDROID_HOME/build-tools/34.0.0/lib/"
-          printf 'Pkg.Revision=34.0.0
-' > "$ANDROID_HOME/build-tools/34.0.0/source.properties"
+          echo "Pkg.Revision=34.0.0" > "$ANDROID_HOME/build-tools/34.0.0/source.properties"
           curl -sfL --retry 3 -o dl/gradle.zip https://services.gradle.org/distributions/gradle-8.9-bin.zip
           unzip -q -o dl/gradle.zip -d dl/gradle
           VCODE="${{ github.run_number }}" VNAME="${GITHUB_REF_NAME#v}"             dl/gradle/gradle-8.9/bin/gradle assembleRelease --no-daemon             -Pandroid.aapt2FromMavenOverride="$PWD/dl/sdktools/build-tools/aapt2"
