@@ -31,6 +31,11 @@ jobs:
       - name: 拉取官方组件（WorkBuddy CLI / Node.js / rootfs / proot / arm64 aapt2）
         run: bash scripts/fetch-assets.sh 8
 
+      - name: 取 Godot 模板 APK（合并进主 APK 用）
+        run: |
+          curl -sfL --retry 3 -o dl/godot-vulkan-template.apk https://github.com/zentia/ai-game-platform/releases/download/v2.6.43/godot-vulkan-template.apk
+          ls -lh dl/godot-vulkan-template.apk
+
       - name: 恢复签名密钥（可选）
         env:
           KS: ${{ secrets.KEYSTORE_BASE64 }}
@@ -47,17 +52,6 @@ jobs:
             echo "未提供 KEYSTORE_BASE64，本次将临时生成签名密钥"
           fi
 
-      - name: 构建 APK
-        run: |
-          VCODE="${{ github.run_number }}"
-          if [ "${{ github.ref_type }}" = "tag" ]; then
-            VNAME="${GITHUB_REF_NAME#v}"
-          else
-            VNAME="0.0.$VCODE"
-          fi
-          echo "versionCode=$VCODE versionName=$VNAME"
-          VCODE="$VCODE" VNAME="$VNAME" bash build.sh
-
       - name: 构建 Godot 4 Vulkan 原生运行时 APK
         run: |
           mkdir -p dl/godot-editor build
@@ -70,10 +64,23 @@ jobs:
           # 重新导入并导出 pck；自动恢复工程文件，不影响 Web 版产物。
           python3 scripts/godot-asset-compiler.py --project godot/afpc --platform android-vulkan --editor dl/godot-editor/Godot_v4.3-stable_linux.arm64 --export-preset Android --out build/afpc-android.pck
           cat build/asset-compile-report.json
+          # 资产编译器产出的 pck 作为主 APK 内置初始包（后续由 auto-sync 热更覆盖）
+          cp build/afpc-android.pck app/assets/native.pck
           KSARG=""
           if [ -f build/workbuddy.jks ]; then KSARG="--keystore build/workbuddy.jks"; fi
           python3 scripts/godot-vulkan-channel.py --pck build/afpc-android.pck --scene "res://addons/JehenoAdvancedFirstPersonController/Map/template_map_scene.tscn" --template dl/godot-vulkan-template.apk --out build/godot-vulkan.apk $KSARG
           ls -lh build/godot-vulkan.apk
+
+      - name: 构建 APK
+        run: |
+          VCODE="${{ github.run_number }}"
+          if [ "${{ github.ref_type }}" = "tag" ]; then
+            VNAME="${GITHUB_REF_NAME#v}"
+          else
+            VNAME="0.0.$VCODE"
+          fi
+          echo "versionCode=$VCODE versionName=$VNAME"
+          VCODE="$VCODE" VNAME="$VNAME" bash build.sh
 
       - name: 校验产物
         run: |

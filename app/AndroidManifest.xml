@@ -38,5 +38,30 @@
         <service
             android:name=".ServerService"
             android:exported="false" />
+
+        <!-- Godot 4 原生运行时（classes2.dex + libgodot_android.so 合进本 APK） -->
+        <meta-data
+            android:name="org.godotengine.library.version"
+            android:value="4.3.0.stable" />
+        <service android:name="org.godotengine.godot.GodotDownloaderService" />
+        <activity
+            android:name="org.godotengine.godot.utils.ProcessPhoenix"
+            android:exported="false"
+            android:process=":phoenix"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="io.dsh.workbuddy.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true" >
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/godot_provider_paths" />
+        </provider>
+        <activity
+            android:name="com.godot.game.GodotApp"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|smallestScreenSize"
+            android:theme="@style/AppTheme" />
     </application>
 </manifest>

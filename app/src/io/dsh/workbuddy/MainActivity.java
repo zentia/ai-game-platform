@@ -833,17 +833,7 @@ public class MainActivity extends Activity {
         // 原生 Vulkan 通道：meta.json 声明 runtime=godot-vulkan 且运行时 APK 已安装时，
         // 交给 Godot 原生 Activity（Vulkan），主 App 保持大厅不动；未安装则回退 WebView。
         if (!id.isEmpty() && "godot-vulkan".equals(gameRuntime.get(id))) {
-            try {
-                Intent ni = new Intent(Intent.ACTION_MAIN);
-                ni.setComponent(new android.content.ComponentName("com.godot.game", "com.godot.game.GodotApp"));
-                ni.addCategory(Intent.CATEGORY_LAUNCHER);
-                ni.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                if (getPackageManager().resolveActivity(ni, 0) != null) {
-                    gamePanel.setVisibility(View.GONE);
-                    startActivity(ni);
-                    return;
-                }
-            } catch (Throwable ignored) {}
+            if (launchEmbeddedGodot(id)) return;
         }
         currentGameId = id;
         applyGameOrientation(id);
@@ -852,6 +842,33 @@ public class MainActivity extends Activity {
         gamePanel.setVisibility(View.GONE);
         godotWeb.loadUrl(godotUrl());
         bumpFab();
+    }
+
+    /** 单 APK 内嵌 Godot 原生运行时：把热更下发的 pck 放到私有目录，
+     *  assets/_cl_ 里的 --main-pack 指向它，再启动合进本 APK 的 GodotApp。 */
+    private boolean launchEmbeddedGodot(String id) {
+        try {
+            Class<?> cls = Class.forName("com.godot.game.GodotApp");
+            java.io.File dest = new java.io.File(getFilesDir(), "native.pck");
+            java.io.File src = new java.io.File("/sdcard/Download/DSH-Go/godot-web/" + id + "/native.pck");
+            java.io.InputStream in = null;
+            if (src.exists() && src.length() > 0) in = new java.io.FileInputStream(src);
+            else in = getAssets().open("native.pck");   // APK 内置的初始 pck
+            try {
+                java.io.OutputStream out = new java.io.FileOutputStream(dest);
+                byte[] buf = new byte[65536];
+                int n;
+                while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                out.close();
+            } finally { in.close(); }
+            Intent ni = new Intent(this, cls);
+            ni.putExtra("game", id);
+            gamePanel.setVisibility(View.GONE);
+            startActivity(ni);
+            return true;
+        } catch (Throwable t) {
+            return false;   // 引擎未合入或缺 pck 时回退 WebView
+        }
     }
 
     /** 从 18082 的 /__games 拉清单；失败时面板给出提示，不影响游戏本身。 */
