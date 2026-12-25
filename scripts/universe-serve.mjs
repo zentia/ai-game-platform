@@ -202,8 +202,19 @@ http.createServer(async (req, res) => {
         return;
     }
     if (urlPath === '/__diag') {
-        // 页面上报的 canvas/触摸实测数值，落盘供排查适配问题
-        const d = new URL(req.url, 'http://localhost').searchParams.get('d') || '';
+        // 页面上报的 canvas/触摸/FPS 实测数值，落盘供排查适配问题
+        const q = new URL(req.url, 'http://localhost').searchParams;
+        const d = q.get('d') || '';
+        if (!d) {
+            let lines = [];
+            try {
+                lines = fs.readFileSync('/root/workspace/.diag.log', 'utf8').trim().split('\n')
+                    .slice(-(Math.min(2000, +q.get('lines') || 400)));
+            } catch {}
+            res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+            res.end(JSON.stringify(lines));
+            return;
+        }
         try {
             fs.appendFileSync('/root/workspace/.diag.log',
                 new Date().toISOString() + ' ' + d + '\n');

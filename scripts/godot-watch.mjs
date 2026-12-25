@@ -32,7 +32,7 @@ const WATCH_EXT = new Set(['.gd', '.tscn', '.cfg', '.godot', '.json',
     '.glb', '.png', '.jpg', '.js', '.html']);
 const SKIP_DIRS = new Set(['.godot']);
 
-const SNIPPET = `<script>/* auto-reload */
+const SNIPPET = `<script>/* auto-reload / fps-probe */
 (function(){
   var v=null;
   function check(){
@@ -55,6 +55,14 @@ const SNIPPET = `<script>/* auto-reload */
            sw:c.style.width,sh:c.style.height,tx:tx,ty:ty};
     fetch('/__diag?d='+encodeURIComponent(JSON.stringify(d)),{cache:'no-store'}).catch(function(){});
   }
+  /* 帧率采样：每 3 秒上报一次，用于 30fps 目标的全平台核对 */
+  var f=0,f0=performance.now();
+  function fps(){f++;var n=performance.now();
+    if(n-f0>=3000){var d={p:location.pathname,fps:+(f*1000/(n-f0)).toFixed(1),dpr:devicePixelRatio};
+      fetch('/__diag?d='+encodeURIComponent(JSON.stringify(d)),{cache:'no-store'}).catch(function(){});
+      f=0;f0=n;}
+    requestAnimationFrame(fps);}
+  requestAnimationFrame(fps);
   setTimeout(function(){diag()},1500);
   addEventListener('resize',function(){diag()});
   addEventListener('touchstart',function(e){var t=e.changedTouches[0];if(t)diag(t.clientX,t.clientY)},{passive:true});
@@ -154,9 +162,13 @@ async function build() {
     }
     const htmlPath = path.join(DEPLOY, 'index.html');
     const html = fs.readFileSync(htmlPath, 'utf8');
-    if (!html.includes('auto-reload')) {
-        fs.writeFileSync(htmlPath, html.replace('</body>', SNIPPET + '</body>'));
+    if (html.includes('fps-probe')) return;
+    if (/<script>\/\* auto-reload[\s\S]*?<\/script>/.test(html)) {
+        html = html.replace(/<script>\/\* auto-reload[\s\S]*?<\/script>/, SNIPPET);
+    } else {
+        html = html.replace('</body>', SNIPPET + '</body>');
     }
+    fs.writeFileSync(htmlPath, html);
     let name = GAME_ID;
     try {
         const m = /config\/name="([^"]*)"/.exec(fs.readFileSync(path.join(PROJECT, 'project.godot'), 'utf8'));
