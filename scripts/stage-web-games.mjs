@@ -26,7 +26,13 @@ const GAMES = [
         if (!s.includes('</body>')) s = '<!doctype html><html><head><meta charset="utf-8">'
           + '<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no, viewport-fit=cover">'
           + '</head><body>' + s + '</body></html>';
-        s = s.replace('</head>', `<script>window.__csMark=(m)=>fetch('/__diag?d='+encodeURIComponent(JSON.stringify({cs:m,p:location.pathname})),{cache:'no-store'}).catch(()=>{});</script></head>`);
+        s = s.replace('<script>window.__csMark=', `<script>
+(function(){
+  var q=new URLSearchParams(location.search);
+  if(!q.has('wbq30')){ q.set('wbq30','1'); q.set('maxpx','230400'); q.set('w','640'); q.set('h','360');
+    location.replace(location.pathname+'?'+q+location.hash); }
+})();
+</script><script>window.__csMark=(m)=>fetch('/__diag?d='+encodeURIComponent(JSON.stringify({cs:m,p:location.pathname})),{cache:'no-store'}).catch(()=>{});</script></head>`);
         s = s.replace(
           "const want = QS.get('backend') || (gpuFellBack() || xrOK ? 'webgl2' : null);",
           "const want = 'webgl2'; // WorkBuddy: 跳过 WebView 上会挂起的 WebGPU 探测");

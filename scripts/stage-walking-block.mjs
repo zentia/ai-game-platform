@@ -53,7 +53,8 @@ fs.mkdirSync(path.join(PROJECT, 'src', 'mods'), { recursive: true });
 for (const e of TREE) {
     if (e.type !== 'blob' || !e.path.startsWith('src/') || !e.path.endsWith('.js')) continue;
     let s = fs.readFileSync(path.join(SRC, e.path), 'utf8');
-    s = s.replaceAll("getElementById('c')", "getElementById('canvas')");
+    s = s.replaceAll("getElementById('c')", "getElementById('canvas')")
+        .replace('renderer.setPixelRatio(1);', 'renderer.setPixelRatio(0.6);');
     fs.writeFileSync(path.join(PROJECT, e.path), s);
 }
 let html = fs.readFileSync(path.join(SRC, 'index.html'), 'utf8');

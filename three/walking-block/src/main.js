@@ -24,7 +24,7 @@ if (Q.get('cam')) {
 if (Q.get('look')) for (const kv of Q.get('look').split(',')) { const [k, v] = kv.split(':'); if (k in LOOK && typeof LOOK[k] === 'number') LOOK[k] = +v; }
 const canvas = document.getElementById('canvas');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', preserveDrawingBuffer: true });
-renderer.setPixelRatio(1);
+renderer.setPixelRatio(0.6);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.NoToneMapping;
 renderer.shadowMap.enabled = true;
