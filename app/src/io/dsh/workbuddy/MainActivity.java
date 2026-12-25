@@ -861,10 +861,16 @@ public class MainActivity extends Activity {
         try {
             Class<?> cls = GodotGameActivity.class;
             java.io.File dest = new java.io.File(getFilesDir(), "native.pck");
-            java.io.File src = new java.io.File("/sdcard/Download/DSH-Go/godot-web/" + id + "/native.pck");
+            // 热更 pck 由 18082 服务下发（外部存储直读会被 scoped storage 拒绝）。
             java.io.InputStream in = null;
-            if (src.exists() && src.length() > 0) in = new java.io.FileInputStream(src);
-            else in = getAssets().open("native.pck");   // APK 内置的初始 pck
+            try {
+                HttpURLConnection c = (HttpURLConnection) new URL(GODOT_URL + id + "/native.pck").openConnection();
+                c.setConnectTimeout(4000);
+                c.setReadTimeout(15000);
+                if (c.getResponseCode() == 200) in = c.getInputStream();
+                else c.disconnect();
+            } catch (Throwable ignored) {}
+            if (in == null) in = getAssets().open("native.pck");   // APK 内置的初始 pck
             try {
                 java.io.OutputStream out = new java.io.FileOutputStream(dest);
                 byte[] buf = new byte[65536];
