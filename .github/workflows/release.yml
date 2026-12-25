@@ -84,18 +84,8 @@ jobs:
           curl -sfL --retry 3 -o dl/gradle.zip https://services.gradle.org/distributions/gradle-8.9-bin.zip
           unzip -q -o dl/gradle.zip -d dl/gradle
           VCODE="${{ github.run_number }}" VNAME="${GITHUB_REF_NAME#v}"             dl/gradle/gradle-8.9/bin/gradle assembleRelease --no-daemon             -Pandroid.aapt2FromMavenOverride="$PWD/dl/sdktools/build-tools/aapt2"
-          cp app/build/outputs/apk/release/app-release.apk build/workbuddy-gradle.apk
-          # AGP 的 mergeAssets 会解压 .gz（git.tar.gz -> git.tar），Boot 读的是 .tar.gz；
-          # 把原始压缩包补回 APK 再重新对齐签名。
-          # 先删 AGP 解压出来的 .tar，再从 app/ 目录把 6 个 .tar.gz 补回 assets/ 前缀下
-          # （zip -d 是前缀匹配，必须保证删除时 APK 里还没有 .tar.gz）
-          zip -d build/workbuddy-gradle.apk             assets/git.tar assets/repo.tar assets/git-meta.tar             assets/cli.tar assets/node.tar assets/rootfs.tar > /dev/null
-          (cd app && zip -q ../build/workbuddy-gradle.apk             assets/git.tar.gz assets/repo.tar.gz assets/git-meta.tar.gz             assets/cli.tar.gz assets/node.tar.gz assets/rootfs.tar.gz)
-          dl/sdktools/build-tools/zipalign -f -p 4 build/workbuddy-gradle.apk build/workbuddy-gradle-aligned.apk
-          java -jar dl/bt/android-14/lib/apksigner.jar sign             --ks build/workbuddy.jks --ks-pass pass:android --key-pass pass:android             --min-sdk-version 26 --out build/workbuddy-gradle.apk build/workbuddy-gradle-aligned.apk
-          ls -lh build/workbuddy-gradle.apk
           # Gradle 产物成为主 APK（单 APK 内嵌 Godot 引擎 + 热更 pck）
-          cp build/workbuddy-gradle.apk build/workbuddy.apk
+          cp app/build/outputs/apk/release/app-release.apk build/workbuddy.apk
 
       - name: 校验产物
         run: |

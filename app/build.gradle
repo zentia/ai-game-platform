@@ -38,6 +38,9 @@ android {
             minifyEnabled false
         }
     }
+    androidResources {
+        noCompress += ['gz']
+    }
     lint {
         checkReleaseBuilds false
         abortOnError false
