@@ -21,4 +21,10 @@ Three.js r187 及其 addons 由 npm 构建进 `bundle/assets/index-*.js`，遵�
   `touch-action:none` + 指针捕获 + A* 绕障），无需额外触摸适配层；只是把底部提示改成
   「轻点 / 拖动地面行走 (WASD 也可)」。
 - `universe-serve.mjs` MIME 表补 `.webp`（`textures/art/atlas.webp`）。
+- **治愈手记（本仓库新增玩法层）**：源码 `patches/healing.js`，由 `stage-papertrails.mjs` 复制进
+  上游 `src/game/healing.js` 并挂到 `createGame` 的 parts 里随 Vite 打包；另外给 `controls` 的返回对象
+  补了 `setTarget` 入口，并让 `game.modal()` 在对话打开时暂停行走。
+  纸人按 `seed + 格子坐标` 确定性分布在世界里（起点固定一位「老邮差」，第一件差事是随便走走），
+  走近纸签可听心事、接小差事，差事落在上游既有的路灯 / 纸片收集 / 探索进度上；办完回去说句话，
+  纸人被治愈。手记面板记录进行中与已治愈的纸人，状态按 seed 存 localStorage。没有失败、倒计时和数值奖励。
 - `build.mjs` 增量部署、`meta.json` 声明横屏。实际帧率与内存占用需在 App 里确认。

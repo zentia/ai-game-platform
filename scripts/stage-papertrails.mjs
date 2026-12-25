@@ -62,6 +62,32 @@ if (!fs.existsSync(path.join(UPSTREAM, 'node_modules', 'vite'))) {
     console.log('npm ci');
     execFileSync('npm', ['ci', '--no-audit', '--no-fund'], { cwd: UPSTREAM, stdio: 'inherit' });
 }
+// ---- WorkBuddy 新增：纸人对话 / 小差事（治愈手记）------------------------------------------------
+// 功能源码放在仓库 three/papertrails/patches/，每次构建复制进上游源码再一起打包，
+// 这样 --update 重拉上游 tarball 也不会丢这套适配层。
+const HEAL = path.join(REPO_ROOT, 'three', 'papertrails', 'patches', 'healing.js');
+fs.copyFileSync(HEAL, path.join(UPSTREAM, 'src', 'game', 'healing.js'));
+{
+    const index = path.join(UPSTREAM, 'src', 'game', 'index.js');
+    patch(index, "import { createAtlasMap } from './atlasmap.js';",
+        "import { createAtlasMap } from './atlasmap.js';\nimport { createHealing } from './healing.js';",
+        "import { createHealing }");
+    patch(index, '  game.atlasmap = createAtlasMap(ctx);',
+        '  game.atlasmap = createAtlasMap(ctx);\n  game.healing = createHealing(ctx);',
+        'game.healing = createHealing');
+    patch(index, '  const parts = [game.scraps, game.lanterns, game.atlasmap];',
+        '  const parts = [game.scraps, game.lanterns, game.atlasmap, game.healing];',
+        'game.atlasmap, game.healing]');
+    patch(index, '  game.modal = () => !!(game.atlasmap && game.atlasmap.open);',
+        '  game.modal = () => !!((game.atlasmap && game.atlasmap.open) || (game.healing && game.healing.open));',
+        'game.healing && game.healing.open');
+    // 点远处纸签时让他自己走过去：上游 setTarget 是私有的，只在返回对象上补一个入口。
+    patch(path.join(UPSTREAM, 'src', 'player', 'controls.js'),
+        '    clearTarget() { if (target) dropTarget(); },',
+        '    clearTarget() { if (target) dropTarget(); },\n    setTarget(x, z) { setTarget(x, z, false); },',
+        'setTarget(x, z) { setTarget');
+}
+
 console.log('building');
 execFileSync('npm', ['run', 'build'], { cwd: UPSTREAM, stdio: 'inherit' });
 

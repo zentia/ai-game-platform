@@ -98,6 +98,8 @@ public class MainActivity extends Activity {
     private boolean actionModeActive = false;
     private ValueCallback<Uri[]> filePathCallback;
     private static final int REQ_FILE_CHOOSER = 1001;
+    /** WorkBuddy Web UI 的文字缩放：CLI 页面按桌面字号排版，手机上偏小；只作用于 AI 助手的 WebView。 */
+    private static final int WB_TEXT_ZOOM = 130;
     private static final String GODOT_URL = "http://127.0.0.1:18082/";
     private static final String GODOT_GAMES_URL = GODOT_URL + "__games";
     private static final String GODOT_BACK_URL = GODOT_URL + "__workbuddy";
@@ -146,14 +148,14 @@ public class MainActivity extends Activity {
         CookieManager cm = CookieManager.getInstance();
         cm.setAcceptCookie(true);
 
-        web = createWebView();
+        web = createWebView(true);
         // web 常驻在悬浮容器里：整页模式容器铺满且标题栏隐藏，游戏页模式缩成浮窗。
         wbFloat = createWorkbuddyFloat();
         loadGames();   // 启动时拉一次 /__games，runtime 路由才生效
         root.addView(wbFloat, 0, new FrameLayout.LayoutParams(-1, -1));
         // 游戏大厅是主界面（竖屏）；WorkBuddy 仍会加载，但只作为悬浮框内容。
         setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT);
-        godotWeb = createWebView();
+        godotWeb = createWebView(false);
         root.addView(godotWeb, 0, new FrameLayout.LayoutParams(-1, -1));
 
         // 真全屏：不为已隐藏的系统栏 / 刘海留白，内容铺满整屏。
@@ -985,7 +987,7 @@ public class MainActivity extends Activity {
         applyChrome();
         godotHint.setVisibility(View.GONE);
         if (tab == 1 && godotWeb == null) {
-            godotWeb = createWebView();
+            godotWeb = createWebView(false);
             root.addView(godotWeb, 0, new FrameLayout.LayoutParams(-1, -1));
         }
         if (godotWeb != null) godotWeb.setVisibility(tab == 1 ? View.VISIBLE : View.GONE);
@@ -1001,7 +1003,7 @@ public class MainActivity extends Activity {
         return currentTab == 1 && godotWeb != null ? godotWeb : web;
     }
 
-    private WebView createWebView() {
+    private WebView createWebView(boolean workbuddy) {
         WebView w = new WebView(this);
         w.setFocusable(true);
         w.setFocusableInTouchMode(true);
@@ -1017,6 +1019,8 @@ public class MainActivity extends Activity {
         s.setMediaPlaybackRequiresUserGesture(false);
         s.setSupportMultipleWindows(true);
         s.setJavaScriptCanOpenWindowsAutomatically(true);
+        // 游戏 WebView 保持 100%：放大文字会把各游戏自己的 CSS 字号和排版一起撑坏。
+        if (workbuddy) s.setTextZoom(WB_TEXT_ZOOM);
 
         // 站外链接（登录授权等）交给系统浏览器：不要让 WebView 离开本应用，
         // 否则页面被销毁，登录轮询就断了。
@@ -1251,7 +1255,7 @@ public class MainActivity extends Activity {
                 web.destroy();
             }
             loaded = false;
-            web = createWebView();
+            web = createWebView(true);
             // web 现在常驻悬浮容器，重建时也要放回容器而不是 root。
             wbFloat.addView(web, 0, new FrameLayout.LayoutParams(-1, -1));
             applyFloatLayout();
@@ -1272,7 +1276,7 @@ public class MainActivity extends Activity {
                 godotWeb.destroy();
             }
             godotLoaded = false;
-            godotWeb = createWebView();
+            godotWeb = createWebView(false);
             root.addView(godotWeb, 0, new FrameLayout.LayoutParams(-1, -1));
             godotWeb.setVisibility(currentTab == 1 ? View.VISIBLE : View.GONE);
             if (currentTab == 1) {

@@ -184,8 +184,10 @@ addEventListener('unhandledrejection',function(e){r({rejection:String((e.reason&
 function patchJs(s, canvasId) {
     s = s.replace(/fonts\.googleapis\.com/g, '');
     if (canvasId) {
+        // 打包后上游常用模板字符串 getElementById(`c`)，漏掉会让 renderer 拿到 null。
         s = s.replaceAll(`getElementById("${canvasId}")`, 'getElementById("canvas")')
              .replaceAll(`getElementById('${canvasId}')`, "getElementById('canvas')")
+             .replaceAll(`getElementById(\`${canvasId}\`)`, 'getElementById(`canvas`)')
              .replaceAll(`$('${canvasId}')`, "$('canvas')").replaceAll(`$("${canvasId}")`, '$("canvas")')
              .replaceAll(`querySelector("#${canvasId}")`, 'querySelector("#canvas")')
              .replaceAll(`#${canvasId}{`, '#canvas{').replaceAll(`#${canvasId} `, '#canvas ');
