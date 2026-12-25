@@ -92,12 +92,11 @@ jobs:
           # 用已有的 aarch64 工具拼出 ANDROID_HOME，AGP 统一编译 AAR 资源并生成 R
           export ANDROID_HOME="$PWD/dl/android-sdk"
           mkdir -p "$ANDROID_HOME/platforms/android-30" "$ANDROID_HOME/build-tools/34.0.0/lib"
-          cp dl/platform30/android-11/android.jar "$ANDROID_HOME/platforms/android-30/android.jar"
+          cp -r dl/platform30/android-11/. "$ANDROID_HOME/platforms/android-30/"
           cp dl/sdktools/build-tools/aapt2 "$ANDROID_HOME/build-tools/34.0.0/aapt2"
           cp dl/sdktools/build-tools/zipalign "$ANDROID_HOME/build-tools/34.0.0/zipalign"
           cp -r dl/bt/android-14/lib/. "$ANDROID_HOME/build-tools/34.0.0/lib/"
           echo "Pkg.Revision=34.0.0" > "$ANDROID_HOME/build-tools/34.0.0/source.properties"
-          echo "AndroidVersion.ApiLevel=30" > "$ANDROID_HOME/platforms/android-30/source.properties"
           # AGP 会检查 SDK license；手写两个标准 hash 免掉 sdkmanager
           mkdir -p "$ANDROID_HOME/licenses"
           echo '8933bad161af4178b1185d1a37fbf41ea5269c55' > "$ANDROID_HOME/licenses/android-sdk-license"
