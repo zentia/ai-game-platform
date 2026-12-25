@@ -15,6 +15,11 @@ const REPO_ROOT = path.resolve(ROOT, '..', '..');
 const OUT = path.resolve(process.argv[2] || path.join(ROOT, 'dist'));
 const BUNDLE = path.join(ROOT, 'bundle');
 const PUBLIC = path.join(REPO_ROOT, 'dl', 'unsung-vale', 'public');
+const MARKER = path.join(PUBLIC, 'world', 'world.json');
+const REPO = 'Leonxlnx/unsung-vale';
+const BRANCH = 'main';
+const RAW = `https://raw.githubusercontent.com/${REPO}/${BRANCH}/`;
+
 
 if (!fs.existsSync(path.join(PUBLIC, 'world', 'world.json'))) {
     throw new Error('缺少上游公开素材，请先运行 node scripts/stage-unsung-vale.mjs');
@@ -35,6 +40,36 @@ function sync(srcDir, destDir) {
     }
 }
 
+async function ensurePublic() {
+    if (fs.existsSync(MARKER)) return;
+    let headers = { 'User-Agent': 'workbuddy-godot', Accept: 'application/vnd.github+json' };
+    try {
+        const tok = fs.readFileSync(path.join(REPO_ROOT, '.github-token'), 'utf8').trim();
+        if (tok) headers.Authorization = 'Bearer ' + tok;
+    } catch {}
+    const r = await fetch(`https://api.github.com/repos/${REPO}/git/trees/${BRANCH}?recursive=1`,
+        { headers, signal: AbortSignal.timeout(30000) });
+    if (!r.ok) throw new Error('GitHub tree API HTTP ' + r.status);
+    const files = (await r.json()).tree
+        .filter((e) => e.type === 'blob' && e.path.startsWith('public/'));
+    let done = 0;
+    for (let i = 0; i < files.length; i += 8) {
+        await Promise.all(files.slice(i, i + 8).map(async (e) => {
+            const rel = e.path.slice('public/'.length);
+            const dest = path.join(PUBLIC, rel);
+            try { if (fs.existsSync(dest) && fs.statSync(dest).size === e.size) return; } catch {}
+            const rr = await fetch(RAW + e.path, { signal: AbortSignal.timeout(120000) });
+            if (!rr.ok) throw new Error('素材下载失败 ' + e.path + ' HTTP ' + rr.status);
+            fs.mkdirSync(path.dirname(dest), { recursive: true });
+            fs.writeFileSync(dest, Buffer.from(await rr.arrayBuffer()));
+            done++;
+        }));
+    }
+    console.log(`long-wind: fetched ${done}/${files.length} upstream asset(s)`);
+}
+
+
+await ensurePublic();
 sync(BUNDLE, OUT);
 sync(PUBLIC, OUT);
 console.log(`deployed ${copied} file(s) -> ${OUT}`);
