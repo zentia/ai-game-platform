@@ -148,13 +148,6 @@ public class GodotGameActivity extends GodotActivity {
         box.addView(panelButton("退出游戏", new Runnable() {
             @Override public void run() { finish(); }
         }));
-        box.addView(panelButton("重开本游戏", new Runnable() {
-            @Override public void run() {
-                finish();
-                startActivity(new Intent(GodotGameActivity.this, GodotGameActivity.class)
-                        .putExtra("game", getIntent().getStringExtra("game")));
-            }
-        }));
         return box;
     }
 
