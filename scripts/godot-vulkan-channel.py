@@ -75,21 +75,25 @@ def main():
     ap.add_argument('--pck', required=True, help='Godot 导出的 .pck（Web 导出也可）')
     ap.add_argument('--scene', required=True, help='主场景，如 res://pong.tscn')
     ap.add_argument('--tpz', default=TPZ)
+    ap.add_argument('--template', default='', help='直接给 android_release.apk，跳过 1GB tpz')
     ap.add_argument('--out', default=os.path.join(ROOT, 'build', 'godot-vulkan.apk'))
     ap.add_argument('--extra-args', default='', help='附加命令行参数，空格分隔')
     ap.add_argument('--install', action='store_true')
+    ap.add_argument('--keystore', default='', help='复用已有 keystore（签名稳定，便于升级安装）')
+    ap.add_argument('--alias', default='godotvulkan')
     a = ap.parse_args()
 
-    if not os.path.exists(a.tpz):
-        raise SystemExit('缺导出模板包: ' + a.tpz)
     os.makedirs(os.path.dirname(a.out), exist_ok=True)
     os.makedirs(DL, exist_ok=True)
-
-    with zipfile.ZipFile(a.tpz) as z:
-        if not os.path.exists(TEMPLATE):
-            print('提取 android_release.apk ...')
-            open(TEMPLATE, 'wb').write(z.read('templates/android_release.apk'))
-        template = z.read('templates/android_release.apk')
+    if a.template:
+        template = open(a.template, 'rb').read()
+    else:
+        if not os.path.exists(a.tpz):
+            raise SystemExit('缺导出模板包: ' + a.tpz + '（或给 --template）')
+        with zipfile.ZipFile(a.tpz) as z:
+            template = z.read('templates/android_release.apk')
+            if not os.path.exists(TEMPLATE):
+                open(TEMPLATE, 'wb').write(template)
     files = parse_pck(open(a.pck, 'rb').read())
     print('pck 文件数', len(files))
 
@@ -115,8 +119,10 @@ def main():
     if not os.path.exists(APKSIG):
         print('下载 apksig ...')
         run('curl', '-sfL', '--max-time', '120', '-o', APKSIG, APKSIG_URL)
-    if not os.path.exists(KEYSTORE):
-        run('keytool', '-genkeypair', '-keystore', KEYSTORE, '-alias', 'godotvulkan',
+    ks = a.keystore or KEYSTORE
+    alias = a.keystore and 'workbuddy' or a.alias
+    if not os.path.exists(ks):
+        run('keytool', '-genkeypair', '-keystore', ks, '-alias', alias,
             '-keyalg', 'RSA', '-keysize', '2048', '-validity', '10000',
             '-storepass', 'android', '-keypass', 'android', '-dname', 'CN=GodotVulkan, O=DSH, C=CN')
     os.makedirs(SIGN_CLASSES, exist_ok=True)
@@ -125,7 +131,7 @@ def main():
         run('javac', '-cp', APKSIG, '-d', SIGN_CLASSES, SIGN_SRC)
     else:
         cp = APKSIG + os.pathsep + SIGN_CLASSES
-    run('java', '-cp', cp, 'SignV2', KEYSTORE, 'godotvulkan', raw, a.out)
+    run('java', '-cp', cp, 'SignV2', ks, alias, raw, a.out)
     print('已生成', a.out, os.path.getsize(a.out))
     if a.install:
         run('adb', 'install', '-r', a.out)

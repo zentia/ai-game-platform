@@ -58,6 +58,20 @@ jobs:
           echo "versionCode=$VCODE versionName=$VNAME"
           VCODE="$VCODE" VNAME="$VNAME" bash build.sh
 
+      - name: 构建 Godot 4 Vulkan 原生运行时 APK
+        run: |
+          mkdir -p dl/godot-editor build
+          curl -sfL --retry 3 -o dl/godot-editor.zip https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.arm64.zip
+          unzip -q -o dl/godot-editor.zip -d dl/godot-editor
+          chmod +x dl/godot-editor/Godot_v4.3-stable_linux.arm64
+          # 只取 Android 运行时模板（92MB），不用 1GB 的完整 tpz
+          curl -sfL --retry 3 -o dl/godot-vulkan-template.apk https://github.com/zentia/ai-game-platform/releases/latest/download/godot-vulkan-template.apk
+          dl/godot-editor/Godot_v4.3-stable_linux.arm64 --headless --path godot/pong --export-pack "Android" "$PWD/build/pong-android.pck"
+          KSARG=""
+          if [ -f build/workbuddy.jks ]; then KSARG="--keystore build/workbuddy.jks"; fi
+          python3 scripts/godot-vulkan-channel.py --pck build/pong-android.pck --scene res://pong.tscn --template dl/godot-vulkan-template.apk --out build/godot-vulkan.apk $KSARG
+          ls -lh build/godot-vulkan.apk
+
       - name: 校验产物
         run: |
           ls -lh build/workbuddy.apk
@@ -76,6 +90,8 @@ jobs:
 
       - uses: softprops/action-gh-release@v2
         with:
-          files: build/workbuddy.apk
+          files: |
+            build/workbuddy.apk
+            build/godot-vulkan.apk
           body_path: .github/release-notes.md
           fail_on_unmatched_files: true
