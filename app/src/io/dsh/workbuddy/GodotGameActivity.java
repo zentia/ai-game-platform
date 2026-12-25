@@ -1,6 +1,5 @@
 package io.dsh.workbuddy;
 
-import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
@@ -41,8 +40,27 @@ public class GodotGameActivity extends GodotActivity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        installCrashLog();
         super.onCreate(savedInstanceState);
         addOverlay();
+    }
+
+    /** 这台设备拿不到 logcat，把原生层的 Java 崩溃栈落到「下载」目录便于排查。 */
+    private void installCrashLog() {
+        final Thread.UncaughtExceptionHandler prev = Thread.getDefaultUncaughtExceptionHandler();
+        Thread.setDefaultUncaughtExceptionHandler(new Thread.UncaughtExceptionHandler() {
+            @Override public void uncaughtException(Thread t, Throwable e) {
+                try {
+                    java.io.PrintWriter w = new java.io.PrintWriter(
+                            new java.io.FileOutputStream(
+                                    new java.io.File("/sdcard/Download", "workbuddy-native-crash.log"), true), true);
+                    w.println(new java.util.Date().toString() + " thread=" + t.getName());
+                    e.printStackTrace(w);
+                    w.close();
+                } catch (Throwable ignored) {}
+                if (prev != null) prev.uncaughtException(t, e);
+            }
+        });
     }
 
     /** GodotActivity 的 godot_app_layout 是纯 FrameLayout，VkSurfaceView 未调用
@@ -139,9 +157,10 @@ public class GodotGameActivity extends GodotActivity {
 
         box.addView(panelButton("换游戏 / 游戏大厅", new Runnable() {
             @Override public void run() {
-                Intent i = new Intent(GodotGameActivity.this, MainActivity.class);
-                i.putExtra("open_panel", true);
-                startActivity(i);
+                // 只 finish()：MainActivity 就在回退栈下面，Android 自己会恢复它。
+                // 再 startActivity 会因 singleTask 清栈顶，在 Godot 引擎销毁期间重复 finish 本 Activity。
+                getSharedPreferences(FAB_PREFS, MODE_PRIVATE).edit()
+                        .putBoolean("open_panel_on_resume", true).apply();
                 finish();
             }
         }));

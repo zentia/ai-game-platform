@@ -219,7 +219,6 @@ public class MainActivity extends Activity {
 
         waitForServer();
         handleGameIntent(getIntent(), 2500);
-        if (getIntent().getBooleanExtra("open_panel", false)) toggleGamePanel();
     }
 
     /** 调试入口：adb shell am start -n io.dsh.workbuddy/.MainActivity --es game <id>
@@ -228,12 +227,6 @@ public class MainActivity extends Activity {
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
-        // 原生 Godot Activity 的悬浮面板「换游戏」回到这里时，直接把面板展开，
-        // 不走 handleGameIntent（它延迟切游戏时会顺手把面板收掉）。
-        if (intent != null && intent.getBooleanExtra("open_panel", false)) {
-            toggleGamePanel();
-            return;
-        }
         handleGameIntent(intent, 0);
     }
 
@@ -1518,6 +1511,13 @@ public class MainActivity extends Activity {
         if (web != null) web.onResume();
         if (godotWeb != null) godotWeb.onResume();
         applyChrome();
+        // 原生 Godot Activity 用 finish() 回到这里，靠持久化标记请求展开游戏面板：
+        // 不走 startActivity + onNewIntent，避免在 Godot 引擎销毁期间再投递新 Intent。
+        android.content.SharedPreferences p = getSharedPreferences(FAB_PREFS, MODE_PRIVATE);
+        if (p.getBoolean("open_panel_on_resume", false)) {
+            p.edit().remove("open_panel_on_resume").apply();
+            toggleGamePanel();
+        }
         if (wasPaused) {
             wasPaused = false;
             if (loaded) restoreIfNeeded();
