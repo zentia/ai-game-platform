@@ -9,41 +9,14 @@
 (function(){
   window.__gtMark = function(m){ fetch('/__diag?d='+encodeURIComponent(JSON.stringify({gt:m,p:location.pathname,t:Math.round(performance.now())})),{cache:'no-store'}).catch(function(){}) };
   var q = new URLSearchParams(location.search);
-  // 不降画质：静态模式只渲染一帧，把预算全给这一帧（1080p + spp4 + 全后期）。
-  var want = { wbv: '5', w: '1920', h: '1080', smap: '2048',
-    mode: 'still', shot: '0', spp: '4', modules: '', skipfirst: '1' };
+  // 自由旋转相机：上游 dev 模式自带 OrbitControls（触摸旋转/双指缩放/平移），
+  // 实时渲染每帧，不再铺 16 张预渲染视角图。preview 画质 + spp1 控制手机端开销。
+  var want = { wbv: '5', w: '1280', h: '720',
+    mode: 'dev', q: 'preview', spp: '1' };
   var changed = false;
   for (var k in want) if (q.get(k) !== want[k]) { q.set(k, want[k]); changed = true; }
   if (changed) { location.replace(location.pathname + '?' + q + location.hash); return; }
-  window.__installViews = function(){
-    var N = 16, idx = 0, sx = 0, base = 0, pre = [];
-    function pad(i){ return (i < 10 ? '0' : '') + i; }
-    for (var i = 0; i < N; i++) { var im = new Image(); im.src = 'views/v' + pad(i) + '.jpg'; pre.push(im); }
-    var img = document.createElement('img');
-    img.style.cssText = 'position:fixed;left:0;top:0;width:100%;height:100%;object-fit:cover;background:#000;z-index:9;pointer-events:none';
-    img.src = pre[0].src;
-    (document.body || document.documentElement).appendChild(img);
-    var tip = document.createElement('div');
-    tip.style.cssText = 'position:fixed;left:0;right:0;bottom:14px;text-align:center;color:#f3e2c0;font:14px/1.4 ui-monospace,monospace;text-shadow:0 1px 3px #000;z-index:10;pointer-events:none';
-    (document.body || document.documentElement).appendChild(tip);
-    function set(i){
-      i = ((i % N) + N) % N; if (i === idx && img.src) return;
-      idx = i; img.src = pre[i].src;
-      tip.textContent = '拖动环视 · 视角 ' + (i + 1) + ' / ' + N;
-    }
-    document.addEventListener('touchstart', function(e){ sx = e.changedTouches[0].clientX; base = idx; }, { passive: true });
-    document.addEventListener('touchmove', function(e){
-      var dx = e.changedTouches[0].clientX - sx;
-      set(base + Math.round(-dx / Math.max(40, innerWidth / (N / 2))));
-    }, { passive: true });
-    document.addEventListener('click', function(e){ set(idx + (e.clientX > innerWidth / 2 ? 1 : -1)); });
-    tip.textContent = '拖动环视 · 视角 1 / ' + N;
-  };
-  // dev 模式是实时渲染器，不铺预渲染图覆盖层。
-  if (q.get('mode') !== 'dev') {
-    if (document.body) window.__installViews();
-    else document.addEventListener('DOMContentLoaded', function(){ window.__installViews(); });
-  }
+  // dev 模式是实时渲染器；HUD 会显示 "free cam"，拖拽即旋转相机。
   var last = '', done = false, f = 0, f0 = performance.now();
   function fps(){ f++; var n = performance.now();
     if (n - f0 >= 5000) { window.__gtMark('FPS ' + (f * 1000 / (n - f0)).toFixed(1)); f = 0; f0 = n; }
