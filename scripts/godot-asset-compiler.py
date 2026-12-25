@@ -114,9 +114,11 @@ def main():
     st, meta = backup(project, a.platform, a.scene)
     report = {'platform': a.platform, 'project': meta['project'],
               'rendering_method': method, 'texture_conversions': [],
-              'implemented': ['rendering_method', 'texture_import_format', 'reimport', 'export_pack'],
-              'not_implemented': ['lod_chain', 'meshlet_clusters', 'mesh_merge_instancing',
-                                  'lightmap_bake', 'astc_compression', 'pipeline_cache']}
+              'implemented': ['rendering_method', 'texture_import_format', 'reimport', 'export_pack',
+                              'geometry_scan', 'lod_threshold_data', 'instancing_group_data'],
+              'data_only_not_consumed': ['lod_threshold_data', 'instancing_group_data'],
+              'not_implemented': ['meshlet_clusters', 'lightmap_bake', 'astc_compression',
+                                  'pipeline_cache', 'runtime_geometry_consumer']}
 
     try:
         pg = os.path.join(project, 'project.godot')
@@ -149,6 +151,27 @@ def main():
             r = run([a.editor, '--headless', '--path', project, '--editor', '--quit'],
                     capture_output=True, text=True)
             report['reimport_returncode'] = r.returncode
+            # 编译期几何扫描：LOD 阈值与 instancing 分组数据（只读，不改场景）
+            helper = os.path.join(ROOT, 'scripts', 'godot-vulkan', 'asset_compile_geometry.gd')
+            tmp = os.path.join(project, 'asset_compile_geometry.gd')
+            shutil.copy(helper, tmp)
+            try:
+                g = run([a.editor, '--headless', '--path', project,
+                         '--script', 'res://asset_compile_geometry.gd'],
+                        capture_output=True, text=True)
+                report['geometry_scan_returncode'] = g.returncode
+                src = os.path.join(project, '.godot', 'asset_compile_geometry.json')
+                if os.path.exists(src):
+                    data = json.load(open(src, encoding='utf-8'))
+                    dst = os.path.join(ROOT, 'build', 'asset-geometry.json')
+                    shutil.copy(src, dst)
+                    report['geometry'] = {'scenes': data['scenes'],
+                        'mesh_instances': data['mesh_instances'], 'total_tris': data['total_tris'],
+                        'instancing_groups': len(data['instancing_groups']),
+                        'lod_candidates': len(data['lod_candidates']),
+                        'path': 'build/asset-geometry.json'}
+            finally:
+                if os.path.exists(tmp): os.remove(tmp)
         if a.out:
             out = a.out if os.path.isabs(a.out) else os.path.join(ROOT, a.out)
             os.makedirs(os.path.dirname(out), exist_ok=True)

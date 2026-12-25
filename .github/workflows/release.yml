@@ -97,5 +97,6 @@ jobs:
             build/workbuddy.apk
             build/godot-vulkan.apk
             build/asset-compile-report.json
+            build/asset-geometry.json
           body_path: .github/release-notes.md
           fail_on_unmatched_files: true
