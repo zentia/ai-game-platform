@@ -1,5 +1,19 @@
 <script>/* starfall 移动端质量档位：30fps 约束下画质最优（实测见 CREDITS.md） */
 (function(){
+  /* 设备 WebGL2 扩展探测（一次性诊断） */
+  setTimeout(function(){
+    try{
+      var c=document.querySelector('canvas'), gl=c&&c.getContext('webgl2');
+      var ex=gl?gl.getSupportedExtensions()||[]:[];
+      var want=['WEBGL_multi_draw','WEBGL_multi_draw_instanced_base_vertex_base_instance',
+        'EXT_disjoint_timer_query_webgl2','KHR_parallel_shader_compile',
+        'WEBGL_compressed_texture_astc','EXT_texture_filter_anisotropic',
+        'OES_draw_buffers_indexed','WEBGL_draw_instanced_base_vertex_base_instance'];
+      fetch('/__diag?d='+encodeURIComponent(JSON.stringify({p:location.pathname,ext:want.filter(function(x){return ex.indexOf(x)>=0}),
+        noext:want.filter(function(x){return ex.indexOf(x)<0}),maxTex:gl?gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS):0,
+        maxUBO:gl?gl.getParameter(gl.MAX_UNIFORM_BUFFER_BINDINGS):0,renderer:gl?gl.getParameter(gl.RENDERER):''})),{cache:'no-store'}).catch(function(){});
+    }catch(e){}
+  },4000);
   var Q={preset:1,shadows:!1,bloom:!1,motionBlur:!1,volumetrics:!1,ssao:!1,
          antialias:'taa',maxParticles:6000,pixelRatio:.7,lodBias:.6};
   var done=false;
