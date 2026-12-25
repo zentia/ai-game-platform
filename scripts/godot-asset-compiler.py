@@ -115,10 +115,11 @@ def main():
     report = {'platform': a.platform, 'project': meta['project'],
               'rendering_method': method, 'texture_conversions': [],
               'implemented': ['rendering_method', 'texture_import_format', 'reimport', 'export_pack',
-                              'geometry_scan', 'lod_threshold_data', 'instancing_group_data'],
-              'data_only_not_consumed': ['lod_threshold_data', 'instancing_group_data'],
+                              'geometry_scan', 'lod_threshold_data', 'instancing_group_data',
+                              'runtime_lod_consumer'],
+              'data_only_not_consumed': ['instancing_group_data'],
               'not_implemented': ['meshlet_clusters', 'lightmap_bake', 'astc_compression',
-                                  'pipeline_cache', 'runtime_geometry_consumer']}
+                                  'pipeline_cache', 'runtime_instancing_consumer']}
 
     try:
         pg = os.path.join(project, 'project.godot')
@@ -155,6 +156,7 @@ def main():
             helper = os.path.join(ROOT, 'scripts', 'godot-vulkan', 'asset_compile_geometry.gd')
             tmp = os.path.join(project, 'asset_compile_geometry.gd')
             shutil.copy(helper, tmp)
+            consumer = os.path.join(project, 'asset_geometry_consumer.gd')
             try:
                 g = run([a.editor, '--headless', '--path', project,
                          '--script', 'res://asset_compile_geometry.gd'],
@@ -170,13 +172,34 @@ def main():
                         'instancing_groups': len(data['instancing_groups']),
                         'lod_candidates': len(data['lod_candidates']),
                         'path': 'build/asset-geometry.json'}
+                    # 运行时消费器：把编译数据内联进 GDScript 常量，临时 autoload 接线。
+                    tpl = open(os.path.join(ROOT, 'scripts', 'godot-vulkan',
+                        'asset_geometry_consumer.gd'), encoding='utf-8').read()
+                    inline = json.dumps(data, ensure_ascii=False, separators=(',', ':'))
+                    open(consumer, 'w', encoding='utf-8', newline='').write(
+                        tpl.replace('__ASSET_GEOMETRY_DATA__', inline))
+                    pg = os.path.join(project, 'project.godot')
+                    cfg = open(pg, encoding='utf-8').read()
+                    autoload_line = 'AssetGeometry="*res://asset_geometry_consumer.gd"'
+                    if '[autoload]' in cfg and 'AssetGeometry=' not in cfg:
+                        cfg = cfg.replace('[autoload]',
+                            '[autoload]' + chr(10) + autoload_line, 1)
+                    else:
+                        cfg += chr(10) + '[autoload]' + chr(10) + autoload_line + chr(10)
+                    open(pg, 'w', encoding='utf-8', newline='').write(cfg)
+                    report['runtime_consumer'] = {'autoload': True, 'lod_candidates': len(data['lod_candidates'])}
             finally:
                 if os.path.exists(tmp): os.remove(tmp)
+                # consumer 必须留到 --export-pack 之后（见外层 finally）
         if a.out:
             out = a.out if os.path.isabs(a.out) else os.path.join(ROOT, a.out)
             os.makedirs(os.path.dirname(out), exist_ok=True)
             if not a.editor:
                 raise SystemExit('--out 需要 --editor')
+            if report.get('runtime_consumer'):
+                # 消费器脚本是编译期新增的，需再让编辑器扫一次文件系统才会被导出
+                run([a.editor, '--headless', '--path', project, '--editor', '--quit'],
+                    capture_output=True, text=True)
             print('导出 pck ...')
             r = run([a.editor, '--headless', '--path', project,
                      '--export-pack', a.export_preset, out], capture_output=True, text=True)
@@ -188,6 +211,10 @@ def main():
             json.dump(report, fh, ensure_ascii=False, indent=2)
         print(json.dumps(report, ensure_ascii=False, indent=2))
     finally:
+        tmp_gd = os.path.join(project, 'asset_compile_geometry.gd')
+        consumer_gd = os.path.join(project, 'asset_geometry_consumer.gd')
+        for t in (tmp_gd, consumer_gd):
+            if os.path.exists(t): os.remove(t)
         restore(project)
 
 
