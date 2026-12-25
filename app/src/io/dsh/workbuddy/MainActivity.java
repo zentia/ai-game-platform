@@ -219,6 +219,7 @@ public class MainActivity extends Activity {
 
         waitForServer();
         handleGameIntent(getIntent(), 2500);
+        if (getIntent().getBooleanExtra("open_panel", false)) toggleGamePanel();
     }
 
     /** 调试入口：adb shell am start -n io.dsh.workbuddy/.MainActivity --es game <id>
@@ -227,6 +228,12 @@ public class MainActivity extends Activity {
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
+        // 原生 Godot Activity 的悬浮面板「换游戏」回到这里时，直接把面板展开，
+        // 不走 handleGameIntent（它延迟切游戏时会顺手把面板收掉）。
+        if (intent != null && intent.getBooleanExtra("open_panel", false)) {
+            toggleGamePanel();
+            return;
+        }
         handleGameIntent(intent, 0);
     }
 
