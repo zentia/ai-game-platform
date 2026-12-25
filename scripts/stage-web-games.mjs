@@ -131,6 +131,7 @@ const GAMES = [
 </script><script type="module"`),
       desc: '金色时刻的日式寺院建筑群，three.js 纯代码生成（无模型/贴图/HDRI）' },
     { id: 'starfall', repo: 'e01-ai/starfall', branch: 'master', type: 'vite', name: 'Starfall',
+      htmlPatch: (s) => s.replace('</head>', fs.readFileSync(path.join(REPO_ROOT, 'scripts', 'starfall-quality-scan.html'), 'utf8') + '</head>'),
       desc: 'Homeworld 风格宇宙尺度太空 RTS：程序化舰体、星球与特效，TypeScript + Vite' },
     { id: 'pelican', repo: 'ChetasLua/the-last-good-pelican-fable-5.2', type: 'rawhtml', file: 'pelican.html',
       name: 'The Last Good Pelican', desc: '60 秒手绘风动画短片：Canvas 2D 逐帧绘制 + Web Audio 配音，单离线 HTML' },

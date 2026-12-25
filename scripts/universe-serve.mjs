@@ -170,29 +170,6 @@ const FPS_PROBE = `<script>/* fps-probe */
 function t(){f++;var n=performance.now();
  if(n-f0>=3000){fetch('/__diag?d='+encodeURIComponent(JSON.stringify({p:location.pathname,fps:+(f*1000/(n-f0)).toFixed(1),dpr:devicePixelRatio})),{cache:'no-store'}).catch(function(){});f=0;f0=n;}
  requestAnimationFrame(t);}requestAnimationFrame(t);
- /* starfall 质量档位扫描实验：每 15s 切一档，上报 tris/draws/fps */
- if(location.pathname.indexOf('/starfall/')===0){
-  var TIERS=[
-   {preset:3,shadows:!0,shadowResolution:4096,bloom:!0,motionBlur:!1,volumetrics:!0,ssao:!0,antialias:'smaa',maxParticles:24000,pixelRatio:Math.min(devicePixelRatio||1,2),lodBias:1.35},
-   {preset:2,shadows:!0,shadowResolution:2048,bloom:!0,motionBlur:!1,volumetrics:!0,ssao:!0,antialias:'taa',maxParticles:16000,pixelRatio:1,lodBias:1},
-   {preset:1,shadows:!0,shadowResolution:1024,bloom:!1,motionBlur:!1,volumetrics:!1,ssao:!1,antialias:'taa',maxParticles:8000,pixelRatio:.8,lodBias:.7},
-   {preset:0,shadows:!1,bloom:!1,motionBlur:!1,volumetrics:!1,ssao:!1,antialias:'taa',maxParticles:4000,pixelRatio:.6,lodBias:.45}
-  ];
-  var tier=0,t0=0,applied=-1;
-  function applyQ(q){var g=window.__starfall;if(!g)return;
-   try{g.quality=q;g.ctx.quality=q;
-    for(var k in g){var o=g[k];if(o&&typeof o.setQuality==='function')try{o.setQuality(q)}catch(e){}}
-   }catch(e){}}
-  setInterval(function(){
-   var g=window.__starfall;if(!g||!window.__starfallReady)return;
-   var n=performance.now();if(!t0)t0=n;
-   var want=Math.min(3,Math.floor((n-t0)/15000));
-   if(want!==applied){applied=want;tier=want;applyQ(TIERS[tier]);}
-   var st=window.__starfallStats||{};
-   fetch('/__diag?d='+encodeURIComponent(JSON.stringify({p:location.pathname,sf:tier,
-    fps:st.fps,tris:st.tris,draws:st.draws,ships:st.ships})),{cache:'no-store'}).catch(function(){});
-  },3000);
- }
 })();
 </script>`;
 function sendFile(res, file) {
