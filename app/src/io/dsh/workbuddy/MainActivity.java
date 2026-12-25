@@ -209,6 +209,30 @@ public class MainActivity extends Activity {
         if (Build.VERSION.SDK_INT >= 26) startForegroundService(svc); else startService(svc);
 
         waitForServer();
+        handleGameIntent(getIntent(), 2500);
+    }
+
+    /** 调试入口：adb shell am start -n io.dsh.workbuddy/.MainActivity --es game <id>
+     *  直接切到指定小游戏（空串回大厅），用于批量测帧率 / 逐个验收，不影响正常使用。 */
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleGameIntent(intent, 0);
+    }
+
+    private void handleGameIntent(Intent intent, long delayMs) {
+        if (intent == null || !intent.hasExtra("game")) return;
+        final String id = intent.getStringExtra("game");
+        if (id == null || !id.matches("[a-z0-9-]*")) return;
+        Runnable go = new Runnable() {
+            @Override public void run() {
+                if (godotWeb == null) { h.postDelayed(this, 500); return; }
+                if (gamePanel != null) gamePanel.setVisibility(View.GONE);
+                switchGame(id);
+            }
+        };
+        if (delayMs > 0) h.postDelayed(go, delayMs); else h.post(go);
     }
 
     /** 启动页：渐变背景 + 图标 + 名称 + 版本徽标 + 进度，替代原来的控制台风格纯文本。 */
