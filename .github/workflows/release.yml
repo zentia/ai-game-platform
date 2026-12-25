@@ -66,7 +66,12 @@ jobs:
           chmod +x dl/godot-editor/Godot_v4.3-stable_linux.arm64
           # 只取 Android 运行时模板（92MB），不用 1GB 的完整 tpz
           curl -sfL --retry 3 -o dl/godot-vulkan-template.apk https://github.com/zentia/ai-game-platform/releases/latest/download/godot-vulkan-template.apk
+          # Web 导出强制 gl_compatibility；原生通道要 Vulkan mobile renderer，
+          # 导出前临时覆盖 project.godot，导出后恢复（Web 版仍走 GLES3）。
+          cp godot/pong/project.godot /tmp/pong-project.godot.bak
+          sed -i 's/rendering_method="gl_compatibility"/rendering_method="mobile"/g; s/rendering_method.mobile="gl_compatibility"/rendering_method.mobile="mobile"/g' godot/pong/project.godot
           dl/godot-editor/Godot_v4.3-stable_linux.arm64 --headless --path godot/pong --export-pack "Android" "$PWD/build/pong-android.pck"
+          cp /tmp/pong-project.godot.bak godot/pong/project.godot
           KSARG=""
           if [ -f build/workbuddy.jks ]; then KSARG="--keystore build/workbuddy.jks"; fi
           python3 scripts/godot-vulkan-channel.py --pck build/pong-android.pck --scene res://pong.tscn --template dl/godot-vulkan-template.apk --out build/godot-vulkan.apk $KSARG
