@@ -112,6 +112,8 @@ jobs:
           # AGP 的 mergeAssets 会解压 .gz（git.tar.gz -> git.tar），Boot 读的是 .tar.gz；
           # 把原始压缩包补回 APK 再重新对齐签名。
           (cd app/assets && zip -q ../../build/workbuddy-gradle.apk git.tar.gz repo.tar.gz git-meta.tar.gz cli.tar.gz)
+          # 删掉 AGP 解压出来的 .tar（Boot 只用 .tar.gz），避免两套资产让 APK 翻倍
+          zip -d build/workbuddy-gradle.apk "assets/*.tar" > /dev/null
           dl/sdktools/build-tools/zipalign -f -p 4 build/workbuddy-gradle.apk build/workbuddy-gradle-aligned.apk
           java -jar dl/bt/android-14/lib/apksigner.jar sign             --ks build/workbuddy.jks --ks-pass pass:android --key-pass pass:android             --min-sdk-version 26 --out build/workbuddy-gradle.apk build/workbuddy-gradle-aligned.apk
           ls -lh build/workbuddy-gradle.apk
