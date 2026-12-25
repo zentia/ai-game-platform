@@ -11,8 +11,9 @@
   var q = new URLSearchParams(location.search);
   // 自由旋转相机：上游 dev 模式自带 OrbitControls（触摸旋转/双指缩放/平移），
   // 实时渲染每帧，不再铺 16 张预渲染视角图。preview 画质 + spp1 控制手机端开销。
-  var want = { wbv: '5', w: '1280', h: '720',
-    mode: 'dev', q: 'preview', spp: '1' };
+  var want = { wbv: '5', w: '960', h: '540',
+    mode: 'dev', q: 'preview', spp: '1',
+    nopc: '1', noav: '1', noenvcap: '1' };
   var changed = false;
   for (var k in want) if (q.get(k) !== want[k]) { q.set(k, want[k]); changed = true; }
   if (changed) { location.replace(location.pathname + '?' + q + location.hash); return; }
