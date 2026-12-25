@@ -109,6 +109,11 @@ jobs:
           unzip -q -o dl/gradle.zip -d dl/gradle
           VCODE="${{ github.run_number }}" VNAME="${GITHUB_REF_NAME#v}"             dl/gradle/gradle-8.9/bin/gradle assembleRelease --no-daemon             -Pandroid.aapt2FromMavenOverride="$PWD/dl/sdktools/build-tools/aapt2"
           cp app/build/outputs/apk/release/app-release.apk build/workbuddy-gradle.apk
+          # AGP 的 mergeAssets 会解压 .gz（git.tar.gz -> git.tar），Boot 读的是 .tar.gz；
+          # 把原始压缩包补回 APK 再重新对齐签名。
+          (cd app/assets && zip -q ../../build/workbuddy-gradle.apk git.tar.gz repo.tar.gz git-meta.tar.gz cli.tar.gz)
+          dl/sdktools/build-tools/zipalign -f -p 4 build/workbuddy-gradle.apk build/workbuddy-gradle-aligned.apk
+          java -jar dl/bt/android-14/lib/apksigner.jar sign             --ks build/workbuddy.jks --ks-pass pass:android --key-pass pass:android             --min-sdk-version 26 --out build/workbuddy-gradle.apk build/workbuddy-gradle-aligned.apk
           ls -lh build/workbuddy-gradle.apk
 
       - name: 校验产物
