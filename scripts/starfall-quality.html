@@ -1,0 +1,17 @@
+<script>/* starfall 移动端质量档位：30fps 约束下画质最优（实测见 CREDITS.md） */
+(function(){
+  var Q={preset:1,shadows:!1,bloom:!1,motionBlur:!1,volumetrics:!1,ssao:!1,
+         antialias:'taa',maxParticles:6000,pixelRatio:.7,lodBias:.6};
+  var done=false;
+  var iv=setInterval(function(){
+    var g=window.__starfall;
+    if(done||!g||!window.__starfallReady)return;
+    done=true;clearInterval(iv);
+    try{
+      g.quality=Q;g.ctx.quality=Q;
+      for(var k in g){var o=g[k];if(o&&typeof o.setQuality==='function')try{o.setQuality(Q)}catch(e){}}
+      window.__starfallQuality=Q;
+    }catch(e){}
+  },300);
+})();
+</script>
