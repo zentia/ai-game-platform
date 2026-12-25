@@ -91,17 +91,28 @@ async function fetchRange(u, start, end, dest, tries = 8) {
   );
   clearInterval(timer);
 
-  const fd = fs.openSync(out, "w");
+  // Android FUSE 会拒绝 open(existing, "w")，哪怕目录可写（旧 APK 由别的进程创建时）。
+  // 先写同目录的临时文件，再 rename 覆盖；覆盖仍失败时保留临时文件而不是丢掉全部下载。
+  const stage = out + ".assembling";
+  const fd = fs.openSync(stage, "w");
   for (let i = 0; i < ranges.length; i++) fs.writeSync(fd, fs.readFileSync(partPath(i)));
   fs.closeSync(fd);
-  fs.rmSync(tmp, { recursive: true, force: true });
 
-  const size = fs.statSync(out).size;
-  console.log(`\n完成: ${out} (${(size / 1048576).toFixed(1)} MB) 用时 ${((Date.now() - t0) / 1000).toFixed(0)}s`);
+  let finalOut = stage;
+  try {
+    fs.renameSync(stage, out);
+    finalOut = out;
+  } catch (e) {
+    console.log(`\n目标不可覆盖 (${e.code})，产物保留为 ${stage}`);
+  }
+
+  const size = fs.statSync(finalOut).size;
   if (size !== total) {
     console.error("大小校验失败");
     process.exit(1);
   }
+  fs.rmSync(tmp, { recursive: true, force: true });
+  console.log(`\n完成: ${finalOut} (${(size / 1048576).toFixed(1)} MB) 用时 ${((Date.now() - t0) / 1000).toFixed(0)}s`);
 })().catch((e) => {
   console.error("\n失败:", e.message);
   process.exit(1);

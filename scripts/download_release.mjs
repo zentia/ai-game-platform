@@ -5,6 +5,7 @@
  *    node scripts/download_release.mjs [--out /sdcard/Download/workbuddy.apk] [--conn 16] [--tag v2.6.3]
  */
 import { spawn } from 'node:child_process';
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -43,7 +44,15 @@ const conn = parseInt(get('--conn', '16'), 10);
     [path.join(REPO_ROOT, 'pdl.js'), a.url, out, String(conn)],
     { cwd: REPO_ROOT, stdio: 'inherit' });
   child.on('exit', (code) => {
-    console.log(JSON.stringify({ status: code === 0 ? 'ok' : 'failed', ...a, out, conn, exitCode: code }, null, 2));
+    // pdl.js 在目标不可覆盖时会把产物保留为 <out>.assembling；汇报真实路径。
+    let finalOut = out;
+    const stage = out + '.assembling';
+    if (fs.existsSync(stage) && (!fs.existsSync(out) || fs.statSync(out).size !== a.size)) {
+      finalOut = stage;
+    }
+    console.log(JSON.stringify({
+      status: code === 0 ? 'ok' : 'failed', ...a, out, finalOut, conn, exitCode: code,
+    }, null, 2));
     process.exit(code === 0 ? 0 : 1);
   });
 })();

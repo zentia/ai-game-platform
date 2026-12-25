@@ -1,11 +1,13 @@
 # 下载与构建产物
 dl/
 build/
+.gradle/
 node_modules/
 
 # 由 scripts/fetch-assets.sh 生成的大文件
 app/assets/*.tgz
 app/assets/*.gz
+app/assets/native.pck
 app/assets/code
 app/assets/proot
 app/assets/loader
