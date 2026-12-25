@@ -20,7 +20,7 @@ echo "$CLI_VER" > dl/CLI_VERSION
 [ -s dl/codebuddy-code.tgz ] || node pdl.js \
   "https://registry.npmjs.org/@tencent-ai/codebuddy-code/-/codebuddy-code-$CLI_VER.tgz" \
   dl/codebuddy-code.tgz "$CONN"
-cp dl/codebuddy-code.tgz app/assets/cli.tar.gz
+cp dl/codebuddy-code.tgz app/assets/cli.tgz
 cp dl/CLI_VERSION app/assets/cli-version.txt
 
 # ---------------------------------------------------------------- Node.js 22
@@ -29,7 +29,7 @@ NODE_FILE=$(curl -fsSL https://nodejs.org/dist/latest-v22.x/ | grep -oE 'node-v2
 [ -s dl/node.tar.xz ] || curl -fsSL -o dl/node.tar.xz "https://nodejs.org/dist/latest-v22.x/$NODE_FILE"
 rm -rf dl/node-unpack && mkdir -p dl/node-unpack/node
 tar -xJf dl/node.tar.xz -C dl/node-unpack/node --strip-components=1
-tar -czf app/assets/node.tar.gz -C dl/node-unpack node
+tar -czf app/assets/node.tgz -C dl/node-unpack node
 
 # ---------------------------------------------------------------- Ubuntu rootfs
 [ -s dl/ubuntu-base.tar.gz ] || node pdl.js \
@@ -42,7 +42,7 @@ mkdir -p dl/rootfs/{opt,root/.codebuddy,root/.copilot,root/workspace,dev/pts,dev
 chmod 1777 dl/rootfs/tmp dl/rootfs/var/tmp
 printf 'nameserver 223.5.5.5\nnameserver 1.1.1.1\n' > dl/rootfs/etc/resolv.conf
 printf '127.0.0.1 localhost\n' > dl/rootfs/etc/hosts
-tar --hard-dereference -czf app/assets/rootfs.tar.gz -C dl/rootfs .
+tar --hard-dereference -czf app/assets/rootfs.tgz -C dl/rootfs .
 
 # ---------------------------------------------------------------- proot
 log "拉取 proot（Termux 构建）"
@@ -70,7 +70,7 @@ cp "$P/libexec/proot/loader32" app/assets/loader32
 cp /etc/ssl/certs/ca-certificates.crt app/assets/ca-certificates.crt
 
 # ---------------------------------------------------------------- 清理旧版残留资产
-rm -f app/assets/vscode.tar.gz app/assets/code app/assets/code.gz app/assets/nls.zh-cn.js
+rm -f app/assets/vscode.tgz app/assets/code app/assets/code.gz app/assets/nls.zh-cn.js
 
 # ---------------------------------------------------------------- 构建工具
 log "拉取 ARM 版 aapt2 / zipalign 与 android.jar"

@@ -6,7 +6,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 A=app/assets
 mkdir -p "$A"
-rm -f "$A/git.tar.gz" "$A/repo.tar.gz" "$A/git-meta.tar.gz"
+rm -f "$A/git.tgz" "$A/repo.tgz" "$A/git-meta.tgz"
 
 # --- git 运行时（当前构建机与 rootfs 同为 aarch64 Ubuntu） ---
 T=$(mktemp -d)
@@ -27,19 +27,19 @@ for bin in /usr/bin/git /usr/lib/git-core/git-remote-https; do
 			&& cp -f "$real" "$T/lib/aarch64-linux-gnu/$(basename "$f")"
 	done
 done
-tar --hard-dereference -czf "$A/git.tar.gz" -C "$T" .
+tar --hard-dereference -czf "$A/git.tgz" -C "$T" .
 rm -rf "$T"
 
 # --- 仓库工作树（只打受版本控制的文件，排除 .git/dl/build/assets） ---
-git ls-files -z | tar --null -T - --hard-dereference -czf "$A/repo.tar.gz" \
+git ls-files -z | tar --null -T - --hard-dereference -czf "$A/repo.tgz" \
 	--transform='s,^,workbuddy-godot/,'
 
 # --- 浅 git 元数据：让新 App 里 git pull / 服务的 /__sync 能自动同步 ---
 M=$(mktemp -d)
 git clone --depth=1 --no-local "file://$PWD" "$M/clone" >/dev/null 2>&1
 sed -i 's|url = .*|url = https://github.com/zentia/ai-game-platform.git|' "$M/clone/.git/config"
-tar --hard-dereference -czf "$A/git-meta.tar.gz" -C "$M/clone/.git" \
+tar --hard-dereference -czf "$A/git-meta.tgz" -C "$M/clone/.git" \
 	--transform='s,^\./,workbuddy-godot/.git/,' .
 rm -rf "$M"
 
-ls -lh "$A/git.tar.gz" "$A/repo.tar.gz" "$A/git-meta.tar.gz"
+ls -lh "$A/git.tgz" "$A/repo.tgz" "$A/git-meta.tgz"

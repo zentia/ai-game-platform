@@ -92,7 +92,7 @@ jobs:
           ls -lh build/workbuddy.apk
           dl/sdktools/build-tools/aapt2 dump badging build/workbuddy.apk | head -3
           # 发布产物里绝不允许出现密钥：查文本资产/源码即可。
-          # 不要 grep 整个 APK：app/assets/cli.tar.gz 等 gzip/二进制会随机命中
+          # 不要 grep 整个 APK：app/assets/cli.tgz 等 gzip/二进制会随机命中
           # sk-[A-Za-z0-9]{20,}，造成与密钥无关的误报（CLI 版本是动态取最新的）。
           KEYHITS=$(grep -rInE "sk-[A-Za-z0-9]{20,}" app/src app/assets \
             --exclude='*.gz' --exclude='*.xz' --exclude='*.zip' --exclude='*.tgz' \

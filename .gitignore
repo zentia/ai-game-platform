@@ -4,7 +4,7 @@ build/
 node_modules/
 
 # 由 scripts/fetch-assets.sh 生成的大文件
-app/assets/*.tar.gz
+app/assets/*.tgz
 app/assets/*.gz
 app/assets/code
 app/assets/proot

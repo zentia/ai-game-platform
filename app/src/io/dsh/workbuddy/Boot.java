@@ -346,22 +346,22 @@ public final class Boot {
             phase(2, "首次启动：解压内置系统 rootfs（约 105MB）");
             log("首次启动：解压 rootfs（105MB）…");
             deleteTree(rootfs);
-            File tar = new File(base, "rootfs.tar.gz");
-            copyAsset(ctx, "rootfs.tar.gz", tar);
+            File tar = new File(base, "rootfs.tgz");
+            copyAsset(ctx, "rootfs.tgz", tar);
             new TarX(LOG).extract(tar, rootfs);
             tar.delete();
 
             phase(3, "解压 WorkBuddy Code CLI（约 300MB）");
             log("解压 WorkBuddy Code CLI（约 300MB）…");
-            File ctar = new File(base, "cli.tar.gz");
-            copyAsset(ctx, "cli.tar.gz", ctar);
+            File ctar = new File(base, "cli.tgz");
+            copyAsset(ctx, "cli.tgz", ctar);
             new TarX(LOG, 1).extract(ctar, new File(rootfs, "opt/workbuddy-cli"));
             ctar.delete();
 
             phase(4, "解压 Node.js（约 100MB）");
             log("解压 Node.js（约 100MB）…");
-            File ntar = new File(base, "node.tar.gz");
-            copyAsset(ctx, "node.tar.gz", ntar);
+            File ntar = new File(base, "node.tgz");
+            copyAsset(ctx, "node.tgz", ntar);
             new TarX(LOG).extract(ntar, new File(rootfs, "opt"));
             ntar.delete();
             chmod(new File(rootfs, "opt/node/bin/node"), 0755);
@@ -401,8 +401,8 @@ public final class Boot {
         // 就不会重解压 rootfs，git-remote-https 的https依赖库修复也就永远落不了地。
         // 这个包只有几 MB，每次启动覆盖一次是幂等且便宜的。
         phase(6, "刷新内置 git 运行时");
-        File gtar = new File(base, "git.tar.gz");
-        copyAsset(ctx, "git.tar.gz", gtar);
+        File gtar = new File(base, "git.tgz");
+        copyAsset(ctx, "git.tgz", gtar);
         new TarX(LOG).extract(gtar, rootfs);
         gtar.delete();
         chmod(new File(rootfs, "usr/bin/git"), 0755);
@@ -414,13 +414,13 @@ public final class Boot {
         if (!new File(repo, "scripts/ensure-universe.mjs").isFile()) {
             phase(7, "恢复内置仓库工作树与 git 元数据（约 16MB）");
             log("首次启动：恢复内置仓库…");
-            File rtar = new File(base, "repo.tar.gz");
-            copyAsset(ctx, "repo.tar.gz", rtar);
+            File rtar = new File(base, "repo.tgz");
+            copyAsset(ctx, "repo.tgz", rtar);
             new TarX(LOG).extract(rtar, hostWorkspace);
             rtar.delete();
             // 浅 git 元数据，origin 指向 HTTPS，git pull 与 /__sync 才可用
-            File mtar = new File(base, "git-meta.tar.gz");
-            copyAsset(ctx, "git-meta.tar.gz", mtar);
+            File mtar = new File(base, "git-meta.tgz");
+            copyAsset(ctx, "git-meta.tgz", mtar);
             new TarX(LOG).extract(mtar, hostWorkspace);
             mtar.delete();
             log("内置仓库恢复完成");
