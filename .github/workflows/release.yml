@@ -45,9 +45,11 @@ jobs:
             echo "已使用仓库提供的签名密钥"
           else
             echo "未提供 KEYSTORE_BASE64，本次将临时生成签名密钥"
+            mkdir -p build
+            keytool -genkeypair -keystore build/workbuddy.jks -alias workbuddy               -keyalg RSA -keysize 2048 -validity 10000               -storepass android -keypass android -dname "CN=WorkBuddy Android, O=DSH, C=CN"
           fi
 
-      - name: 构建 Godot 4 Vulkan 原生运行时 APK
+      - name: 资产编译与原生运行时 pck
         run: |
           mkdir -p dl/godot-editor build
           curl -sfL --retry 3 -o dl/godot-editor.zip https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.arm64.zip
@@ -59,17 +61,6 @@ jobs:
           cat build/asset-compile-report.json
           # 资产编译器产出的 pck 作为主 APK 内置初始包（后续由 auto-sync 热更覆盖）
           cp build/afpc-android.pck app/assets/native.pck
-
-      - name: 构建 APK
-        run: |
-          VCODE="${{ github.run_number }}"
-          if [ "${{ github.ref_type }}" = "tag" ]; then
-            VNAME="${GITHUB_REF_NAME#v}"
-          else
-            VNAME="0.0.$VCODE"
-          fi
-          echo "versionCode=$VCODE versionName=$VNAME"
-          VCODE="$VCODE" VNAME="$VNAME" bash build.sh
 
       - name: Gradle 化构建（统一资源分配）
         run: |
