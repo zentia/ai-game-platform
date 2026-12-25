@@ -92,6 +92,7 @@ public class MainActivity extends Activity {
     private int currentTab = 1; // 主界面就是游戏大厅；WorkBuddy 只以悬浮框出现
     /** 各游戏在 /__games 里声明的方向（portrait/landscape），未声明默认横屏。 */
     private final java.util.Map<String, String> gameOrient = new java.util.HashMap<String, String>();
+    private final java.util.Map<String, String> gameRuntime = new java.util.HashMap<String, String>();
     private boolean wasPaused = false;
     private boolean recreating = false;
     private boolean actionModeActive = false;
@@ -229,6 +230,8 @@ public class MainActivity extends Activity {
             @Override public void run() {
                 if (godotWeb == null) { h.postDelayed(this, 500); return; }
                 if (gamePanel != null) gamePanel.setVisibility(View.GONE);
+                String rt = intent.getStringExtra("runtime");
+                if (rt != null && !id.isEmpty()) gameRuntime.put(id, rt);
                 switchGame(id);
             }
         };
@@ -827,6 +830,21 @@ public class MainActivity extends Activity {
 
     private void switchGame(String id) {
         if (godotWeb == null) return;
+        // 原生 Vulkan 通道：meta.json 声明 runtime=godot-vulkan 且运行时 APK 已安装时，
+        // 交给 Godot 原生 Activity（Vulkan），主 App 保持大厅不动；未安装则回退 WebView。
+        if (!id.isEmpty() && "godot-vulkan".equals(gameRuntime.get(id))) {
+            try {
+                Intent ni = new Intent(Intent.ACTION_MAIN);
+                ni.setComponent(new android.content.ComponentName("com.godot.game", "com.godot.game.GodotApp"));
+                ni.addCategory(Intent.CATEGORY_LAUNCHER);
+                ni.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                if (getPackageManager().resolveActivity(ni, 0) != null) {
+                    gamePanel.setVisibility(View.GONE);
+                    startActivity(ni);
+                    return;
+                }
+            } catch (Throwable ignored) {}
+        }
         currentGameId = id;
         applyGameOrientation(id);
         godotLoaded = true;
@@ -876,11 +894,13 @@ public class MainActivity extends Activity {
             JSONArray a = new JSONObject(json).getJSONArray("games");
             items = new String[a.length()][2];
             gameOrient.clear();
+            gameRuntime.clear();
             for (int i = 0; i < a.length(); i++) {
                 JSONObject o = a.getJSONObject(i);
                 items[i][0] = o.getString("id");
                 items[i][1] = o.optString("name", items[i][0]);
                 gameOrient.put(items[i][0], o.optString("orientation", ""));
+                gameRuntime.put(items[i][0], o.optString("runtime", ""));
             }
         } catch (Throwable t) {
             gamePanelInfo.setText("游戏清单不可用：18082 服务没起来？");
