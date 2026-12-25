@@ -40,6 +40,9 @@ echo "== aapt2 link"
 rm -f build/app-unsigned.apk build/app-aligned.apk build/workbuddy.apk
 RESARG=""; [ -f build/res.zip ] && RESARG="-R build/res.zip"
 [ -f build/godot-res.zip ] && RESARG="$RESARG -R build/godot-res.zip"
+# Godot Java 层 classes2.dex 里的 R 常量是模板 APK 的资源 ID；
+# 用 stable-ids 让 aapt2 分配出同样的 ID，否则 setContentView 会 Resources$NotFoundException
+STABLE=""; [ -f build/stable-ids.txt ] && STABLE="--stable-ids build/stable-ids.txt"
 
 echo "== godot 引擎（so + Java 层 dex）"
 GODOT_TPL=dl/godot-vulkan-template.apk

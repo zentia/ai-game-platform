@@ -35,6 +35,10 @@ jobs:
         run: |
           curl -sfL --retry 3 -o dl/godot-vulkan-template.apk https://github.com/zentia/ai-game-platform/releases/download/v2.6.43/godot-vulkan-template.apk
           ls -lh dl/godot-vulkan-template.apk
+          # 提取模板资源 ID，生成 aapt2 stable-ids（对齐 classes2.dex 里的 R 常量）
+          mkdir -p build
+          dl/sdktools/build-tools/aapt2 dump resources dl/godot-vulkan-template.apk | python3 scripts/godot-stable-ids.py > build/stable-ids.txt
+          wc -l build/stable-ids.txt
 
       - name: 恢复签名密钥（可选）
         env:
