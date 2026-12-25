@@ -203,7 +203,7 @@ func _camera_and_hud() -> void:
 	hud = Label.new()
 	hud.position = Vector2(18, 18)
 	hud.add_theme_font_size_override("font_size", 26)
-	hud.modulate = Color(1, 0.93, 0.78)
+	hud.add_theme_color_override("font_color", Color(0.20, 0.15, 0.09))
 	layer.add_child(hud)
 	_update_cam()
 
