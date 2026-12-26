@@ -8,7 +8,8 @@ extends Node3D
   电影分镜可切换。
 
 纯 GDScript 生成，无外部资源：一个 MultiMesh 承载全部混凝土体块/窗格/柱列，
-另一组承载云板与巨环；全屏 canvas shader 做体积光晕、暗角、颗粒与淡入淡出。
+另一组承载云板与巨环；角色是运行时原语拼的 Node3D 关节层级（含软接触阴影）；
+全屏 canvas shader 做体积光晕、暗角、颗粒与淡入淡出。
 复用 walking-block 原生版的 _emit/_mat/POST_GLSL 与电影分镜骨架。
 """
 
@@ -81,7 +82,6 @@ var yaw: float = PI              # 朝向：PI 表示朝向 −z 的巨构
 var pitch: float = 0.18          # 第三人称相机仰角
 var dist: float = 9.0            # 相机跟在小人身后的距离
 var figure_pos: Vector3
-var figure_base: Vector3
 var figure_halo: Dictionary
 var touches: Dictionary = {}
 var drag_amount: float = 0.0
@@ -98,8 +98,14 @@ var blockers: Array = []          # 贴地实心体的 x/z 矩形，挡住小人
 var frame: int = 0
 var fps_t0: int = 0
 var fps: float = 0.0
-var figure_mm: MultiMesh
-var figure_items: Array = []
+# 角色模型：Node3D 关节层级（pck 只放 GDScript，几何全是运行时原语）
+var figure_root: Node3D          # 位置 = figure_pos，y 旋转 = face_yaw
+var figure_body: Node3D          # 上半身起伏 / 前倾 / 侧摆
+var figure_head: Node3D
+var figure_hip: Array = []       # 左右髋 pivot
+var figure_knee: Array = []      # 左右膝 pivot
+var figure_arm: Array = []       # 左右肩 pivot
+var figure_elbow: Array = []     # 左右肘 pivot
 var cloud_mm: MultiMesh
 var cloud_items: Array = []
 
@@ -395,49 +401,149 @@ func _wall() -> void:
 	_emit(root, items, _unit_box(), _concrete_mat())
 
 # ------------------------------------------------------------------ 尺度标尺：一个人
+# 角色模型不引入 glb/贴图：低分段的圆柱/球/立方原语在 _ready() 里生成一次，实例共享网格。
+# Node3D 关节层级（髋→膝、肩→肘）让四肢绕关节转，而不是像旧版那样整块方块绕中心摆。
+func _char_meshes() -> Dictionary:
+	var cyl := CylinderMesh.new()
+	cyl.top_radius = 0.5
+	cyl.bottom_radius = 0.5
+	cyl.height = 1.0
+	cyl.radial_segments = 8
+	cyl.rings = 1
+	var sph := SphereMesh.new()
+	sph.radius = 0.5
+	sph.radial_segments = 10
+	sph.rings = 6
+	return {"cyl": cyl, "sph": sph, "box": _unit_box()}
+
+func _part(parent: Node, mesh: Mesh, mat: Material, p: Vector3, s: Vector3) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.material_override = mat
+	mi.position = p
+	mi.scale = s
+	parent.add_child(mi)
+	return mi
+
+func _pivot(parent: Node, p: Vector3) -> Node3D:
+	var n := Node3D.new()
+	n.position = p
+	parent.add_child(n)
+	return n
+
+func _char_mat(c: Color, rim: float = 0.0) -> StandardMaterial3D:
+	var m := _mat(c, 0.88)
+	if rim > 0.0:
+		m.rim_enabled = true
+		m.rim = rim
+		m.rim_tint = 0.6
+	return m
+
+# 贴地软接触阴影：程序生成径向 alpha，避免 near-field CSM 的 normal_bias 把 1.8m 小人的影子推开
+func _contact_shadow_mat() -> StandardMaterial3D:
+	const N := 64
+	var img := Image.create(N, N, false, Image.FORMAT_RGBA8)
+	for y in range(N):
+		for x in range(N):
+			var d := Vector2(float(x) + 0.5, float(y) + 0.5) / float(N) * 2.0 - Vector2.ONE
+			var a: float = pow(clampf(1.0 - d.length(), 0.0, 1.0), 1.7)
+			img.set_pixel(x, y, Color(0.02, 0.025, 0.032, a * 0.55))
+	var m := StandardMaterial3D.new()
+	m.albedo_texture = ImageTexture.create_from_image(img)
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	return m
+
 func _figure() -> void:
 	var root := Node3D.new()
 	root.name = "Figure"
 	add_child(root)
-	var items: Array = []
-	var dark := Color(0.030, 0.036, 0.042)
 	var p := Vector3(14.0, 0.0, 42.0)
-	figure_base = p
 	figure_pos = p
-	items.append(_item(p + Vector3(0, 1.02, 0), Vector3(0.45, 0.86, 0.26), dark))     # 躯干
-	items.append(_item(p + Vector3(0, 1.62, 0), Vector3(0.24, 0.24, 0.24), dark))     # 头
-	items.append(_item(p + Vector3(-0.13, 0.30, 0), Vector3(0.16, 0.60, 0.18), dark)) # 左腿
-	items.append(_item(p + Vector3(0.13, 0.30, 0), Vector3(0.16, 0.60, 0.18), dark))  # 右腿
-	items.append(_item(p + Vector3(-0.32, 1.05, 0), Vector3(0.14, 0.72, 0.16), dark)) # 左臂
-	items.append(_item(p + Vector3(0.32, 1.05, 0), Vector3(0.14, 0.72, 0.16), dark))  # 右臂
-	# 一辆同样渺小的车
-	items.append(_item(Vector3(34.0, 0.75, 48.0), Vector3(4.2, 1.5, 1.9), Color(0.055, 0.062, 0.070)))
-	figure_items = items
-	figure_mm = _emit(root, items, _unit_box(), _mat(Color.WHITE, 0.9, 0.0, true))
+	var mm := _char_meshes()
+	var cyl: Mesh = mm.cyl
+	var sph: Mesh = mm.sph
+	var box: Mesh = mm.box
+	# 巨构的冷暗基调 + 一点赭金边缘光：1.8m 的剪影在云海前要读得出轮廓与装备
+	var coat := _char_mat(Color(0.058, 0.070, 0.086), 0.30)
+	var cloth := _char_mat(Color(0.040, 0.048, 0.060), 0.18)
+	var skin := _char_mat(Color(0.46, 0.36, 0.29), 0.22)
+	var pack := _char_mat(Color(0.145, 0.125, 0.105), 0.24)
+	var trim := _char_mat(Color(0.56, 0.37, 0.20), 0.20)
+	var boot := _char_mat(Color(0.028, 0.032, 0.040), 0.12)
 
-# 第三人称下这个 1.8m 的小人既是玩家也是尺度标尺：绕 Y 转到 face_yaw（移动方向），按走速摆腿摆臂。
-# figure_items 存的是初始世界坐标，减去 figure_base 得到局部偏移，再贴回 figure_pos。
+	figure_root = Node3D.new()
+	figure_root.position = p
+	figure_root.rotation.y = face_yaw
+	root.add_child(figure_root)
+
+	var plane := PlaneMesh.new()
+	plane.size = Vector2.ONE
+	var blob := _part(figure_root, plane, _contact_shadow_mat(), Vector3(0, 0.02, 0), Vector3(1.4, 0.9, 1.0))
+	blob.rotation.x = -PI * 0.5
+	blob.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+	figure_body = _pivot(figure_root, Vector3.ZERO)
+	_part(figure_body, cyl, coat, Vector3(0, 1.20, 0), Vector3(0.40, 0.56, 0.25))   # 胸廓
+	_part(figure_body, sph, coat, Vector3(0, 1.44, 0), Vector3(0.42, 0.20, 0.27))   # 肩线
+	_part(figure_body, cyl, cloth, Vector3(0, 1.05, 0), Vector3(0.30, 0.30, 0.22))  # 腰
+	_part(figure_body, sph, cloth, Vector3(0, 0.94, 0), Vector3(0.34, 0.22, 0.24))  # 胯
+	# 背包 / 肩带 / 领口：第三人称看到的是背面，赭金小色块把「人」从方块堆里分出来
+	_part(figure_body, box, pack, Vector3(0, 1.22, -0.19), Vector3(0.34, 0.44, 0.18))
+	_part(figure_body, box, trim, Vector3(-0.14, 1.40, 0.10), Vector3(0.06, 0.30, 0.03))
+	_part(figure_body, box, trim, Vector3(0.14, 1.40, 0.10), Vector3(0.06, 0.30, 0.03))
+	_part(figure_body, sph, trim, Vector3(0, 1.50, 0.02), Vector3(0.30, 0.10, 0.26))
+
+	figure_head = _pivot(figure_body, Vector3(0, 1.63, 0))
+	_part(figure_head, sph, skin, Vector3.ZERO, Vector3(0.22, 0.26, 0.22))
+	_part(figure_head, sph, boot, Vector3(0, 0.09, -0.02), Vector3(0.24, 0.16, 0.24))
+	_part(figure_head, box, boot, Vector3(0, -0.01, 0.115), Vector3(0.13, 0.045, 0.03))
+
+	for k in range(2):
+		var sx := -1.0 if k == 0 else 1.0
+		var arm := _pivot(figure_body, Vector3(sx * 0.235, 1.43, 0))
+		figure_arm.append(arm)
+		_part(arm, sph, coat, Vector3.ZERO, Vector3(0.17, 0.17, 0.17))
+		_part(arm, cyl, coat, Vector3(0, -0.19, 0), Vector3(0.14, 0.38, 0.14))
+		var elbow := _pivot(arm, Vector3(0, -0.38, 0))
+		figure_elbow.append(elbow)
+		_part(elbow, sph, coat, Vector3.ZERO, Vector3(0.13, 0.13, 0.13))
+		_part(elbow, cyl, cloth, Vector3(0, -0.16, 0), Vector3(0.12, 0.32, 0.12))
+		_part(elbow, sph, skin, Vector3(0, -0.33, 0), Vector3(0.11, 0.12, 0.11))
+		var hip := _pivot(figure_body, Vector3(sx * 0.105, 0.90, 0))
+		figure_hip.append(hip)
+		_part(hip, cyl, cloth, Vector3(0, -0.22, 0), Vector3(0.17, 0.46, 0.18))
+		_part(hip, box, coat, Vector3(0, -0.16, -0.10), Vector3(0.20, 0.42, 0.06))   # 大衣后摆
+		var knee := _pivot(hip, Vector3(0, -0.45, 0))
+		figure_knee.append(knee)
+		_part(knee, sph, cloth, Vector3.ZERO, Vector3(0.17, 0.17, 0.17))
+		_part(knee, cyl, cloth, Vector3(0, -0.20, 0), Vector3(0.14, 0.40, 0.15))
+		_part(knee, box, boot, Vector3(0, -0.40, 0.045), Vector3(0.18, 0.13, 0.30))
+
+	# 那辆同样渺小的车仍在原位，_build_blockers() 里的矩形与它对应
+	var car := _pivot(root, Vector3(34.0, 0.0, 48.0))
+	_part(car, box, _char_mat(Color(0.055, 0.062, 0.070)), Vector3(0, 0.75, 0), Vector3(4.2, 1.5, 1.9))
+
+# 第三人称下这个 1.8m 的小人既是玩家也是尺度标尺：根部绕 Y 转到 face_yaw（移动方向），
+# 髋/膝/肩/肘四组关节按步态相位摆动，落脚时上身起伏、侧摆、前倾。
 func _pose_figure() -> void:
-	if figure_mm == null:
+	if figure_root == null:
 		return
+	figure_root.position = figure_pos
+	figure_root.rotation.y = face_yaw
 	var step := sin(t * 2.6)
-	var bob := 0.035 * absf(sin(t * 2.6))
-	var q := Quaternion(Vector3.UP, face_yaw)
-	for i in range(6):
-		var it: Dictionary = figure_items[i]
-		var local: Vector3 = it.p - figure_base
-		local.y += bob
-		var rot := Quaternion.IDENTITY
-		if i == 2:      # 左腿
-			rot = Quaternion(Vector3.RIGHT, 0.34 * step)
-		elif i == 3:    # 右腿
-			rot = Quaternion(Vector3.RIGHT, -0.34 * step)
-		elif i == 4:    # 左臂，与腿反相
-			rot = Quaternion(Vector3.RIGHT, -0.26 * step)
-		elif i == 5:    # 右臂
-			rot = Quaternion(Vector3.RIGHT, 0.26 * step)
-		var b := (Basis(q) * Basis(rot)).scaled(it.s)
-		figure_mm.set_instance_transform(i, Transform3D(b, figure_pos + q * local))
+	figure_body.position.y = 0.035 * absf(step)
+	figure_body.rotation.x = 0.045 - 0.02 * absf(step)
+	figure_body.rotation.z = 0.025 * step
+	figure_head.rotation.x = -0.03 * step
+	for k in range(2):
+		var s := 1.0 if k == 0 else -1.0
+		var swing := 0.42 * step * s
+		figure_hip[k].rotation.x = swing
+		figure_knee[k].rotation.x = 0.10 + 0.62 * maxf(0.0, -swing * 2.4)
+		figure_arm[k].rotation.x = -0.32 * step * s + 0.05
+		figure_elbow[k].rotation.x = 0.16 + 0.14 * maxf(0.0, swing)
 
 # 场景全是 MultiMesh 实例、没有物理碰撞体，所以按贴地实心体的 x/z 矩形做轻量阻挡。
 # 只列挡人的低空部分：巨环整条挂在 170m 以上高空，不列。

@@ -10,7 +10,7 @@
 
 本工程把这套规则写成**程序化几何 + 第三人称漫游**，而不是 AI 出图：所有体块、窗格、柱列、
 巨环、云板与那个 1.8m 的人都在 `native/megastructure.gd` 里由确定性随机生成，无外部资源，
-`native.pck` 只有 43KB（纹理、光照图与立面阴影图都是运行时程序生成的，包里没有贴图资源）。
+`native.pck` 只有 42KB（纹理、光照图、立面阴影图与角色网格都是运行时程序生成的，包里没有贴图资源）。
 
 ## 复用与技术
 
@@ -27,11 +27,12 @@
   （绝大多数是暗洞，约 1.5% 还亮着暖窗）、伸缩缝；底部裙房与扶壁把它压进荒原。
 * **巨环**：半径 980m、环心在画面外的上半段弧，72 段切线体块 + 内侧细肋。
 * **无限墙**：2600m 长墙 + 72 根柱列 + 每隔 6 根一盏极小柱顶灯，也是尺度标尺。
-* **第三人称 / 尺度标尺**：一个 1.8m 的六部件小人（从 14, 0, 42 出发）既是玩家
-  也是尺度标尺，旁边一辆 4.2m 的车留在原地。`_emit()` 返回 `MultiMesh`，
-  `_pose_figure()` 每帧改写 6 个实例变换：把初始世界坐标减去 `figure_base` 得局部偏移，
-  绕 Y 转到 `face_yaw`（移动方向，与相机 `yaw` 分离），按 `t*2.6` 的步态反相摆腿
-  （±0.34rad）与摆臂（±0.26rad）并加 0.035m 起伏，再贴回 `figure_pos`。
+* **第三人称 / 尺度标尺**：一个 1.8m 的程序化人形（从 14, 0, 42 出发）既是玩家
+  也是尺度标尺，旁边一辆 4.2m 的车留在原地。角色不再和建筑共用一个 `MultiMesh`，
+  而是 `Node3D` 关节层级 + 低分段原语网格（详见「角色模型」一节）；
+  `_pose_figure()` 每帧把 `figure_root` 贴到 `figure_pos`、绕 Y 转到 `face_yaw`
+  （移动方向，与相机 `yaw` 分离），再按 `t*2.6` 的步态驱动髋/膝/肩/肘四组关节
+  与 0.035m 起伏。
   `_step_player()` 把左摇杆向量按相机 `yaw` 拆成
   `fwd`/`right`，以 `WALK_SPEED=1.6` m/s（每秒不到一个身高）驱动小人前后左右极慢移动，
   限制在 ±2400m 荒原内；小人的暖色光晕 `figure_halo` 跟着走。
@@ -58,7 +59,7 @@
   逆光光束 `u_shaftcol` 与 `_post()` 的主光晕也改成琥珀色，冷色只保留巨构顶部的小灯。
   于是 `f_void` 是冷天顶 → 赭金地平线，`f_low` / `f_wall` 是青蓝钢灰的阴影巨物，
   分镜之间色温本身也在对冲。
-* **光**：单盏强侧光 `DirectionalLight3D`（能量 1.55、1400m 阴影距离）+ 冷青半球环境光。
+* **光**：单盏强侧光 `DirectionalLight3D`（能量 1.55、近场 90m 级联阴影）+ 冷青半球环境光。
 * **逆光光束**：`_update_halos()` 把逆光光源 `(820, 300, -1500)` 投影到屏幕，写入
   `u_sun` / `u_shafts`；`POST_GLSL` 沿 uv→光源方向做 12 步径向遮挡采样
   （`smoothstep(0.10,0.46,luma)` 提取亮部并逐次衰减），再乘 `exp(-d*1.35)` 与
@@ -161,6 +162,53 @@ XZ 光照图会把贴地遮挡套到整面墙，整屏亮度掉到 21.8（`nonBl
   折成 `mix(0.92,1.14,fsun)` 乘进 ALBEDO，并让 `gi` 的色彩溢出也乘 `fsun`
   （阴影更冷青、亮边更暖赭）。地面与 XZ 光照图不变，两张图共用占位图与
   `_apply_lightmap()` 收口；纹理仍全是运行时生成，pck 不含贴图资源。
+
+## 角色模型（运行时程序化人形 + 关节步态 + 接触阴影）
+
+旧模型是 6 个纯黑 `BoxMesh` 实例：躯干、方头、两条腿、两条臂，外加一辆车，
+全部塞进同一个 `MultiMesh`；`_pose_figure()` 每帧改写前 6 个实例变换，
+四肢只能绕自身中心整体转，没有肘/膝，剪影读起来就是一堆积木。
+
+新模型仍遵守工程约束（**无外部资源、pck 只放 GDScript、单文件热重载**）：
+`dl/` 里虽有 `joe.glb` / `marta.glb` / `hero-tripo.glb` 等人物资产，但它们是
+gitignored 的下载物（单个 4.7–7.8MB），塞进 pck 会让移动端下载体积涨两个数量级，
+也破坏「改一个 .gd 就能热重载」的链路。所以几何全部在 `_ready()` 里生成：
+
+* `_char_meshes()` 造三份**共享**的低分段原语：`CylinderMesh`（`top_radius`/
+  `bottom_radius`=0.5、`height`=1、8 段）、`SphereMesh`（`radius`=0.5、
+  `radial_segments`=10、`rings`=6）与单位 `BoxMesh`；`_part()` 用 `scale`
+  直接当米制尺寸，一个角色 33 个 `MeshInstance3D`，原语网格只占 3 份。
+* `Node3D` 关节层级：`figure_root`（位置=`figure_pos`、y 旋转=`face_yaw`）→
+  `figure_body`（起伏/前倾/侧摆）→ 左右 `figure_arm`（肩）→ `figure_elbow`（肘）
+  与左右 `figure_hip`（髋）→ `figure_knee`（膝）、`figure_head`。
+  头、肩、肘、膝、手用球补圆关节缝，圆柱当四肢，躯干/背包/靴子/衣摆用盒。
+  1.8m 身高对得上 `PLAYER_R=0.8`、相机 `look_at` 的 1.35m 与 2.2m 暖光晕。
+* **步态**：`step = sin(t*2.6)`，髋 ±0.42rad 反相、膝 `0.10+0.62*max(0,-swing*2.4)`
+  只向后弯，肩与髋反相 ±0.32rad、肘 0.16 起弯，上身 0.045rad 前倾、
+  0.025rad 侧摆、0.035m 起伏；落脚压低与头部反向微转让循环不机械。
+* **配色与可读性**：冷暗大衣/裤装（0.058/0.070/0.086、0.040/0.048/0.060）、
+  肤色头手、赭金肩带/领口/背包，走近场才看得出装备；`_char_mat()` 给主要部件
+  开 `rim_enabled`（`rim_tint=0.6`）模拟逆光轮廓光。第三人称看到的是背面，
+  所以背包与两条肩带是识别「人」的关键。
+* **软接触阴影**：`_contact_shadow_mat()` 运行时生成 64² 径向 alpha 图，
+  贴在 `PlaneMesh` 上平放于 y=0.02（unshaded + alpha blend、不投影）。
+  近场 CSM 的 `shadow_normal_bias=0.80` 是按 2600m 墙调的，会推开 1.8m 小人的影子，
+  这层贴地 blob 补上脚底压暗。车仍在原位，`_build_blockers()` 的矩形不用改。
+
+同机位第 16 帧、角色区（x 560…720 / y 360…560）与旧版逐像素对比：
+
+| 指标 | 六方块旧模型 | 程序化人形 |
+| --- | --- | --- |
+| 区域量化色数（f0 / f16 / f31） | 14 / 14 / 15 | 71 / 81 / 72 |
+| 区域亮度标准差 | 9.03 | 13.60 |
+| 区域帧间动作差（f0→f8） | 1.82 | 2.86 |
+| 区域平均亮度 | 26.60 | 27.86 |
+
+区域色数 5 倍、标准差 +51%、动作差 +57%，而平均亮度只 +1.26 ⇒ 多出来的是
+轮廓/装备/步态细节，不是把小人调亮。全屏三套 MMO 自检 base `10.403` /
+left `11.183` / look `37.239` 全 `verdict: ok`（旧版 8.285 / 11.163 / 37.343），
+`--wb-collide` 逐字不变，`--main-pack` pck 渲 24 帧 `9.627 / ok`、
+无 shader 编译报错、只一次冷启动 swap。
 
 ## 第三人称漫游（默认）
 
@@ -302,6 +350,17 @@ node scripts/godot-shot.mjs --project three/megastructure/native --frames 32 --f
 node scripts/png-pixels.mjs /root/workspace/shots-fix-base
 node scripts/png-pixels.mjs /root/workspace/shots-fix2-left
 node scripts/png-pixels.mjs /root/workspace/shots-fix2-look
+
+# 角色模型验收：基线 / 左摇杆 / 右侧拖动，三套都必须 verdict ok
+node scripts/godot-shot.mjs --project three/megastructure/native --frames 32 --fps 4 \
+  --out /root/workspace/shots-char-base
+node scripts/godot-shot.mjs --project three/megastructure/native --frames 32 --fps 4 \
+  --out /root/workspace/shots-char-left --godot-args '--wb-stick=left'
+node scripts/godot-shot.mjs --project three/megastructure/native --frames 32 --fps 4 \
+  --out /root/workspace/shots-char-look --godot-args '--wb-stick=look'
+node scripts/png-pixels.mjs /root/workspace/shots-char-base
+node scripts/png-pixels.mjs /root/workspace/shots-char-left
+node scripts/png-pixels.mjs /root/workspace/shots-char-look
 
 # 立面阴影烘焙 + 近场 CSM 验收：同上三套
 node scripts/godot-shot.mjs --project three/megastructure/native --frames 32 --fps 4 \
@@ -530,11 +589,11 @@ A/B 拆开看：`shadow=1.0` 关掉立面图只留 CSM 收窄时色数 270、std
 f120 429→481）。高度雾仍保持 `fog_height=8` / `fog_height_density=0.0022`：
 试过抬到 14 / 26，画面指标几乎不变，就没有引入无谓的参数改动。
 
-`native.pck` 44080B、md5 `8c6e7a9fbc8272857133d28287b46b5f`（含修好冷启动的 `boot.gdc`
+`native.pck` 42496B、md5 `a1396042090abd229b13bcb80213e558`（含修好冷启动的 `boot.gdc`
 与 MMO 操控 + 自动漫游 + 碰撞 + 混凝土纹理 + 光照图烘焙 + 立面阴影烘焙 +
-近场 CSM 版内置脚本），与 `18082/megastructure/native.pck` 一致；
+近场 CSM + 程序化人形角色版内置脚本），与 `18082/megastructure/native.pck` 一致；
 `18082/megastructure/megastructure.gd` 与本地源码 md5
-`94a25d7b32522506a6fa64333ae6e552` 一致。`three-watch.mjs` 会在源码/导出变化后
+`2b5f45690cae1d4a739d25081eaf6c53` 一致。`three-watch.mjs` 会在源码/导出变化后
 自动部署并 bump `__build`，所以这次阴影改动在手机上也会热重载生效
-（纹理与两张光照图都是运行时生成的，pck 变大只因为多了 shader 字符串与生成代码，
-不含任何贴图资源）。
+（纹理、两张光照图与角色网格都是运行时生成的，pck 体积变化只来自 GDScript 代码
+（含 shader 字符串与生成代码），不含任何贴图资源）。
