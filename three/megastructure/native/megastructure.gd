@@ -415,18 +415,25 @@ func _pose_figure() -> void:
 		var b := (Basis(q) * Basis(rot)).scaled(it.s)
 		figure_mm.set_instance_transform(i, Transform3D(b, figure_pos + q * local))
 
-# 左摇杆驱动小人极慢移动：按 yaw 把摇杆向量拆成 forward / right。
-# 上推前进、右推向右；没有输入就站着不动，暂停时世界时间与移动一起停。
+# 左摇杆接管方向：按相机 yaw 拆成 forward / right（上推前进、右推向右）。
+# 不推时保持原本的极慢自动漫游，继续朝 face_yaw 走 —— 巨构的尺度标尺不能站死。
+# 人物朝移动方向平滑转身，相机 yaw 独立（MMO 手感）；暂停时世界时间与移动一起停。
 func _step_player(delta: float) -> void:
-	if not walking or stick_l.length() <= STICK_DEAD:
+	if not walking:
 		return
 	var v := stick_l
-	var fwd := Vector3(sin(yaw), 0.0, cos(yaw))
-	var right := Vector3(-cos(yaw), 0.0, sin(yaw))
-	var dir := (fwd * (-v.y) + right * v.x).normalized()
-	# 人物朝移动方向平滑转身，相机 yaw 独立（MMO 手感）
+	var dir: Vector3
+	var speed: float
+	if v.length() > STICK_DEAD:
+		var fwd := Vector3(sin(yaw), 0.0, cos(yaw))
+		var right := Vector3(-cos(yaw), 0.0, sin(yaw))
+		dir = (fwd * (-v.y) + right * v.x).normalized()
+		speed = clampf(v.length(), 0.0, 1.0)
+	else:
+		dir = Vector3(sin(face_yaw), 0.0, cos(face_yaw))
+		speed = 1.0
 	face_yaw = lerp_angle(face_yaw, atan2(dir.x, dir.z), clampf(delta * 8.0, 0.0, 1.0))
-	figure_pos += dir * WALK_SPEED * delta * clampf(v.length(), 0.0, 1.0)
+	figure_pos += dir * WALK_SPEED * delta * speed
 	figure_pos.x = clampf(figure_pos.x, -2400.0, 2400.0)
 	figure_pos.z = clampf(figure_pos.z, -2400.0, 2400.0)
 	if figure_halo != null:
@@ -742,17 +749,17 @@ func _ready() -> void:
 	fps_t0 = Time.get_ticks_msec()
 	print("[megastructure-vulkan] ready segs=%d duration=%.0f" % [SEG, DURATION])
 
-# Xvfb 自检没有可用的触摸注入，用 -- --wb-stick=left|look 驱动同一套输入状态：
-# left 把左摇杆推满，look 模拟右半屏持续拖动（像素/秒走 _stick_drag 的同一换算）。
+# Xvfb 自检没有可用的触摸注入，用 -- --wb-stick=left|look 走**完整输入链路**
+# （_stick_press / _apply_stick / _stick_drag），不再直接改 stick_l 绕过输入处理。
 func _selfcheck_stick() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a == "--wb-stick=left":
-			stick_l = Vector2(0.0, -1.0)
-			sticks.knob = stick_l
-			sticks.active = true
+			# 推侧向，好和默认自动前进区分开
+			var p := sticks.base + Vector2(STICK_R, 0.0)
+			_stick_press(-1, p)
+			_stick_drag(-1, p)
 		elif a == "--wb-stick=look":
 			look_auto = 40.0
-	sticks.queue_redraw()
 
 func _process(delta: float) -> void:
 	if walking:
@@ -760,7 +767,11 @@ func _process(delta: float) -> void:
 	if sticks != null and get_viewport().get_visible_rect().size != stick_vp:
 		_restick_bases()
 	if look_auto > 0.0:
-		yaw -= look_auto * LOOK_SENS * delta
+		if look_id == -2:
+			look_id = -1
+			look_last = Vector2(stick_vp.x * 0.8, stick_vp.y * 0.5)
+		# 传「新位置」进去，_stick_drag 内部才会算出非零 rel 并更新 look_last
+		_stick_drag(-1, look_last + Vector2(look_auto * delta, 0.0))
 	_step_player(delta)
 	_apply_camera()
 	_pose_figure()

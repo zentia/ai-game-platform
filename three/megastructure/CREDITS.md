@@ -32,7 +32,8 @@
   （±0.34rad）与摆臂（±0.26rad）并加 0.035m 起伏，再贴回 `figure_pos`。
   `_step_player()` 把左摇杆向量按相机 `yaw` 拆成
   `fwd`/`right`，以 `WALK_SPEED=1.6` m/s（每秒不到一个身高）驱动小人前后左右极慢移动，
-  限制在 ±2400m 荒原内；小人的暖色光晕 `figure_halo` 跟着走。不推摇杆就站定，
+  限制在 ±2400m 荒原内；小人的暖色光晕 `figure_halo` 跟着走。
+  不推摇杆时保持 `face_yaw` 方向的**极慢自动漫游**（尺度标尺不能站死），
   动作越平静，巨物越显得巨大。
 * **荒原云海**：6000×6000 地面 + `CLOUD_BANDS` 三层云带共约 800 个 lobe。
   远带（z −2800…−1500）低而密、顶点色趋近地平线色，被指数雾吃成连续云海地平线；
@@ -78,6 +79,7 @@
 * **左下固定摇杆**：`JoystickLayer` 只画左下角一个底座圆环 + 把头，右半屏保持干净。
   屏幕左侧 `STICK_ZONE=0.4` 归属摇杆，`STICK_R=84` 像素、`STICK_DEAD=0.12` 死区；
   按**固定基座中心**算偏移（`_apply_stick()`），按下点就决定方向，不用去找浮动原点。
+  摇杆只**接管方向**，不决定走不走：松手后回到 `face_yaw` 方向的极慢自动漫游。
 * **右半屏自由拖动转视角**：`look_id` / `look_last` 累计增量，
   `yaw -= rel.x * LOOK_SENS`（`0.005` rad/像素，模板同值）、
   `pitch = clampf(pitch + rel.y * LOOK_PITCH, ...)`。拖多少转多少、即时响应，
@@ -174,16 +176,17 @@ node scripts/godot-shot.mjs --project three/megastructure/native --frames 24 --f
 node scripts/godot-shot.mjs --project three/megastructure/native --frames 64 --fps 2 \
   --out /root/workspace/shots-mega-tp-long
 
-# MMO 操控自检：Xvfb 没有可用触摸注入，用 -- --wb-stick=left|look 驱动同一套输入状态
-# left 把左摇杆推满，look 模拟右半屏持续拖动（像素/秒走 _stick_drag 的同一换算）
+# MMO 操控自检：Xvfb 没有可用触摸注入，用 -- --wb-stick=left|look 走完整输入链路
+# left 模拟按下摇杆并推侧向，look 模拟右半屏持续拖动（走 _stick_drag 同一换算）
 node scripts/godot-shot.mjs --project three/megastructure/native --frames 32 --fps 4 \
-  --out /root/workspace/shots-mmo-base
+  --out /root/workspace/shots-fix-base
 node scripts/godot-shot.mjs --project three/megastructure/native --frames 32 --fps 4 \
-  --out /root/workspace/shots-mmo-left --godot-args '--wb-stick=left'
+  --out /root/workspace/shots-fix2-left --godot-args '--wb-stick=left'
 node scripts/godot-shot.mjs --project three/megastructure/native --frames 32 --fps 4 \
-  --out /root/workspace/shots-mmo-look --godot-args '--wb-stick=look'
-node scripts/png-pixels.mjs /root/workspace/shots-mmo-left
-node scripts/png-pixels.mjs /root/workspace/shots-mmo-look
+  --out /root/workspace/shots-fix2-look --godot-args '--wb-stick=look'
+node scripts/png-pixels.mjs /root/workspace/shots-fix-base
+node scripts/png-pixels.mjs /root/workspace/shots-fix2-left
+node scripts/png-pixels.mjs /root/workspace/shots-fix2-look
 
 # 用导出后的 pck 再渲染一次，确认出包与工程源码一致
 DISPLAY=:99 /root/workspace/.godot-bin/Godot_v4.3-stable_linux.arm64 \
@@ -212,23 +215,31 @@ DISPLAY=:99 /root/workspace/.godot-bin/Godot_v4.3-stable_linux.arm64 \
 `var film: bool = false`，md5 与本地源码一致。
 （以上为补摇杆之前的历史记录：当时不推摇杆小人也会自动朝 `yaw` 前进。）
 
-MMO 操控验收（`shots-mmo-*`，32 帧 @4fps）：
+MMO 操控 + 自动漫游验收（`shots-fix*`，32 帧 @4fps）：
 
 | 渲染 | 结果 |
 | --- | --- |
-| `shots-mmo-base` 不操作 | `diff=0.022`、`verdict: static` —— 人物站定，符合设计 |
-| `shots-mmo-left` 左摇杆上推 | `verdict: ok`、`diff=4.754` |
-| `shots-mmo-look` 右侧持续拖动 | `verdict: ok`、`diff=36.074`、luma 37.52 → 65.03 |
-| `shots-mmo-pck` 导出 pck + 右侧拖动 | `verdict: ok`、`diff=29.685`，且日志出现 `swapped to live script swaps=2` |
+| `shots-fix-base` 不操作（自动漫游） | `verdict: ok`、`diff=4.754`，人物不再站死 |
+| `shots-fix2-left` 摇杆推侧向（完整链路） | `verdict: ok`、`diff=5.395` |
+| `shots-fix2-look` 右侧持续拖动（完整链路） | `verdict: ok`、`diff=35.892`、luma 37.51 → 65.51 |
+| `shots-fix-pck` 导出 pck + 右侧拖动 | `verdict: ok`、`diff=29.155`，且日志出现 `swapped to live script swaps=2` |
+| `shots-fix-pck-base` 导出 pck 无钩子 | `verdict: ok`、`diff=3.612`，内置脚本也有自动漫游 |
+
+`frameDiff` 逐帧对比基线：摇杆侧向与自动前进的差异 `f0=2.136 → f31=7.009`
+随时间累积，证明 `_stick_press`/`_apply_stick`/`_stick_drag` 链路确实接管了方向；
+右侧拖动 `f0=6.084 → f31=36.839`，证明 `_stick_drag` 的 look 分支持续转动视角。
+
+这里补过一次教训：最初把「不推摇杆就站定」当成 MMO 标准写进 `_step_player()`，
+结果手机上人物完全不动；而当时的自检钩子直接给 `stick_l` 赋值、绕过了
+`_input` → `_stick_press` 链路，所以没测出退化。现在钩子改成模拟真实调用
+`_stick_press()` + `_stick_drag()`，并且**基线本身就是必须动的自动漫游**，
+一旦人物站死，`png-pixels` 立刻判 `static` 失败。
+（`look` 钩子还暴露过一个 `rel=0` 的写法错误：先把 `look_last` 加好再传进去，
+等于没有位移；改为传「新位置」让 `_stick_drag` 内部算增量。）
 
 Xvfb 下 xdotool 的鼠标事件到不了输入回调（无窗口管理器、Movie Maker 模式），
-所以自检改用 `OS.get_cmdline_user_args()` 的 `--wb-stick=left|look` 钩子：
-`left` 把 `stick_l` 推满走 `_step_player()` 同一分支，`look` 按 `LOOK_SENS`
-模拟右半屏拖动走 `_stick_drag()` 同一换算。改 `_input` 之后 xdotool 仍被
-Xvfb 的 XTEST 环境挡住，这是自检环境限制，不影响手机触摸。
-
-上一版（对称双摇杆）的 `shots-stick-*` 验收记录已作废：左侧固定摇杆 +
-右侧角速度积分摇杆，手感差，现已按上面的模板替换。
+这是自检环境限制，不影响手机触摸。上一版（对称双摇杆）的 `shots-stick-*` 与
+`shots-mmo-*` 验收记录均已作废。
 
 色彩分级用「亮部均值 (R−B) − 暗部均值 (R−B)」当冷暖分离度，并统计暖像素
 （R−B>12）/ 冷像素（B−R>12）占比与饱和度，全分镜 11 帧抽样（v3 → v4）：
@@ -263,8 +274,8 @@ Xvfb 的 XTEST 环境挡住，这是自检环境限制，不影响手机触摸�
 f120 429→481）。高度雾仍保持 `fog_height=8` / `fog_height_density=0.0022`：
 试过抬到 14 / 26，画面指标几乎不变，就没有引入无谓的参数改动。
 
-`native.pck` 32288B、md5 `a48a80e21b60e79127e7cd799766e8f7`（含修好冷启动的 `boot.gdc`
-与 MMO 操控版内置脚本），与 `18082/megastructure/native.pck` 一致；
+`native.pck` 32560B、md5 `ad36dfdb6675fcb2b3fa26624d183385`（含修好冷启动的 `boot.gdc`
+与 MMO 操控 + 自动漫游版内置脚本），与 `18082/megastructure/native.pck` 一致；
 `18082/megastructure/megastructure.gd` 与本地源码 md5
-`8288844703a00a61fe3b5f5b4b7d8136` 一致。`three-watch.mjs` 会在源码/导出变化后
+`b7dc0ccfa66bae5ddd162a0906af3c2e` 一致。`three-watch.mjs` 会在源码/导出变化后
 自动部署并 bump `__build`，所以这次操控改动在手机上也会热重载生效。
