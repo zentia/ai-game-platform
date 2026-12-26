@@ -23,8 +23,16 @@
   saturation 1.06、暖窗光 `TINTS`；`shots.js` 的 `ref2` 低 3/4 英雄机位；
 * `building.js` —— `BAYS=[4,5,6,5,4]` / `FL=[6,7,5,6,7]` 五段分区、4 座楼梯塔、
   窗/双窗/凹廊/阳台/晾衣/燃气管/女儿墙/屋顶杂物，重复构件走 MultiMesh；
-  亮窗用 emission 让 Environment 的 glow 出光晕。
+  亮窗用 emission 让 Environment 的 glow 出光晕；污渍贴花、悬链线电缆（6 段细杆
+  近似 + Quaternion 变换）、屋檐藤蔓与卫星锅也走 MultiMesh；
+* `shots.js` —— `TIMELINE`/`DURATION=45` 的 9 段电影分镜（f_open → f_away），
+  `evalShot` 的 path frame / `world` 坐标换算：本机场景是 path frame（楼体原地走、
+  湿地滚动），故 `world:true` 的镜头要减去 `P(t)=SPEED*t`，其余直接沿用 path frame 坐标；
+  镜头带 fov、shake、`_drift()` 手持漂移、`_footfall()` 落地冲击，末尾循环播放；
+* `post.js` —— `hint_screen_texture` 的全屏 canvas shader 做 9 个屏幕空间体积暖光晕
+  （`u_halo[9]`/`u_halocol[9]`，由 `_update_halos()` 每帧用 `unproject_position` 投影）、
+  vignette 0.30、grain 0.024、chroma 0.0006、片头片尾 fade 与 letterbox。
 
-交互：拖动转视角、双指/滚轮缩放、轻点暂停。可用
-`node scripts/godot-shot.mjs --project three/walking-block/native` 在 Xvfb 上渲染帧，
-配合 `scripts/png-pixels.mjs` 做黑屏/纯色/卡死自检。
+交互：默认走 9 段电影分镜；拖动/滚轮/双指缩放会切到自由镜头（左下按钮可切回），
+轻点暂停。`node scripts/godot-shot.mjs --project three/walking-block/native --frames 135 --fps 3`
+可在 Xvfb 上跑完 45s 全部分镜，配合 `scripts/png-pixels.mjs` 做黑屏/纯色/卡死自检与逐镜亮度比对。

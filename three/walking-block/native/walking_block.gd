@@ -5,7 +5,8 @@ extends Node3D
   config.js  楼体 88×15、6 层、底盘 4.5、8 条腿的髋/膝/踝尺寸
   gait.js    tetrapod 交替步态 + 解析两骨 IK
   look.js    黄昏天光、雾色、暖窗光与后期参数
-  building.js 五段分区 / 楼梯塔 / 窗-阳台-晾衣 / 屋顶杂物 / 底盘
+  shots.js   9 段 film timeline 镜头、手持漂移、fade / letterbox
+  post.js    体积暖光晕、暗角、颗粒、色差、淡入淡出
 重复构件一律走 MultiMesh；每帧只改 8 条腿的十几节圆柱与镜头。
 """
 
@@ -43,6 +44,7 @@ const KEY_COLOR := Color(0.90, 0.93, 1.0)
 const AMBER := Color(1.0, 0.375, 0.124)
 
 const TILE := 260.0
+const DURATION := 45.0
 
 var cam: Camera3D
 var hud: Label
@@ -59,6 +61,11 @@ var drag_amount: float = 0.0
 var frame: int = 0
 var fps_t0: int = 0
 var fps: float = 0.0
+var film: bool = true
+var shot_name: String = ""
+var shot_btn: Button
+var post_mat: ShaderMaterial
+var halos: Array = []
 
 # ------------------------------------------------------------------- 工具
 func _mat(c: Color, rough: float = 0.85, metal: float = 0.0, colors: bool = false) -> StandardMaterial3D:
@@ -99,8 +106,8 @@ func _cyl(parent: Node, pos: Vector3, r: float, h: float, mat: Material) -> Mesh
 	parent.add_child(mi)
 	return mi
 
-func _item(p: Vector3, s: Vector3, c: Color) -> Dictionary:
-	return {"p": p, "s": s, "c": c}
+func _item(p: Vector3, s: Vector3, c: Color, q: Quaternion = Quaternion.IDENTITY) -> Dictionary:
+	return {"p": p, "s": s, "c": c, "q": q}
 
 func _emit(parent: Node, items: Array, mesh: Mesh, mat: Material) -> void:
 	if items.is_empty():
@@ -116,7 +123,7 @@ func _emit(parent: Node, items: Array, mesh: Mesh, mat: Material) -> void:
 	parent.add_child(mm)
 	for i in range(items.size()):
 		var it: Dictionary = items[i]
-		multi.set_instance_transform(i, Transform3D(Basis.IDENTITY.scaled(it.s), it.p))
+		multi.set_instance_transform(i, Transform3D(Basis(it.q).scaled(it.s), it.p))
 		multi.set_instance_color(i, it.c)
 
 func _unit_box() -> BoxMesh:
@@ -252,6 +259,10 @@ func _build_block() -> void:
 	var cables: Array = []
 	var roofs: Array = []
 	var beacons: Array = []
+	var stains: Array = []
+	var wires: Array = []
+	var vines: Array = []
+	var dishes: Array = []
 
 	var bays: Array[int] = [4, 5, 6, 5, 4]
 	var floors: Array[int] = [6, 7, 5, 6, 7]
@@ -330,6 +341,37 @@ func _build_block() -> void:
 					if cy < roof_y:
 						cables.append(_item(Vector3((x0 + x1) * 0.5, cy, z + side * 0.22),
 							Vector3(x1 - x0 - 0.5, 0.025, 0.025), Color(0.05, 0.05, 0.055)))
+			# 污渍贴花：沿立面流挂的水痕 / 锈斑（building.js addDecal / makeStains）
+			for j in range(7):
+				var du := rng.randf_range(x0 + 0.4, x1 - 1.2)
+				var dy := rng.randf_range(Y0 + 0.4, roof_y - 1.0)
+				var dh := rng.randf_range(0.8, 4.2)
+				stains.append(_item(Vector3(du, dy - dh * 0.5, z + side * 0.19),
+					Vector3(rng.randf_range(0.7, 2.6), dh, 0.02),
+					Color(0.12, 0.11, 0.10) if rng.randf() < 0.65 else Color(0.24, 0.13, 0.07)))
+			# 长垂挂电缆：悬链线用 6 段细杆近似（building.js catenary）
+			for j in range(5):
+				var a := Vector3(rng.randf_range(x0, x1 - 5.0), Y0 + rng.randf_range(1.0, float(n_f)) * FLOOR_H,
+					z + side * 0.26)
+				var b := Vector3(a.x + rng.randf_range(3.0, 11.0), a.y + rng.randf_range(-0.5, 0.5), a.z)
+				var sag := rng.randf_range(0.3, 1.5)
+				var prev := a
+				for q in range(6):
+					var f0 := float(q + 1) / 6.0
+					var nxt := a.lerp(b, f0) + Vector3(0, -sag * sin(PI * f0), 0)
+					var dv := nxt - prev
+					wires.append(_item((prev + nxt) * 0.5, Vector3(0.028, dv.length(), 0.028),
+						Color(0.05, 0.05, 0.055), Quaternion(Vector3.UP, dv.normalized())))
+					prev = nxt
+			# 屋檐藤蔓
+			for j in range(5):
+				var vl := rng.randf_range(0.5, 2.4)
+				vines.append(_item(Vector3(rng.randf_range(x0 + 0.3, x1 - 0.3), roof_y - vl * 0.5,
+					z + side * 0.30), Vector3(1, vl, 1), Color(0.10, 0.16, 0.09)))
+			if rng.randf() < 0.6:
+				var dq := Quaternion(Vector3.UP, Vector3(0, 0, side))
+				dishes.append(_item(Vector3(rng.randf_range(x0 + 1, x1 - 1), roof_y - 2.0,
+					z + side * 0.6), Vector3(0.55, 0.06, 0.55), Color(0.42, 0.42, 0.40), dq))
 			# 女儿墙 / 屋顶杂物
 			roofs.append(_item(Vector3((x0 + x1) * 0.5, roof_y + 0.45, z),
 				Vector3(x1 - x0, 0.9, 0.35), Color(0.38, 0.39, 0.36) * col))
@@ -370,6 +412,18 @@ func _build_block() -> void:
 	_emit(walker, cables, _unit_box(), _mat(Color.WHITE, 0.7, 0.4, true))
 	_emit(walker, roofs, _unit_box(), _mat(Color.WHITE, 0.95, 0.0, true))
 	_emit(walker, beacons, _unit_box(), _glow_mat(Color(1.0, 0.12, 0.08), 2.4))
+	_emit(walker, stains, _unit_box(), _mat(Color.WHITE, 1.0, 0.0, true))
+	_emit(walker, wires, _unit_box(), _mat(Color.WHITE, 0.8, 0.2, true))
+	var vine_mesh := CylinderMesh.new()
+	vine_mesh.top_radius = 0.02
+	vine_mesh.bottom_radius = 0.05
+	vine_mesh.height = 1.0
+	_emit(walker, vines, vine_mesh, _mat(Color.WHITE, 0.95, 0.0, true))
+	var dish_mesh := CylinderMesh.new()
+	dish_mesh.top_radius = 1.0
+	dish_mesh.bottom_radius = 1.0
+	dish_mesh.height = 1.0
+	_emit(walker, dishes, dish_mesh, _mat(Color.WHITE, 0.7, 0.35, true))
 
 	# 屋顶天线与水箱
 	var ant := rust
@@ -460,12 +514,210 @@ func _pose_legs(pose: Dictionary) -> void:
 		l.knee.scale = Vector3(0.95, 0.95, 0.95)
 		l.foot.position = foot + Vector3(0, -0.45, 0)
 
+# ------------------------------------------------------------------ shots.js 分镜
+const TIMELINE := [
+	{"n": "f_open", "s": 0.0, "e": 5.5},
+	{"n": "f_side", "s": 5.5, "e": 11.0},
+	{"n": "f_hero", "s": 11.0, "e": 16.5},
+	{"n": "f_foot", "s": 16.5, "e": 20.5},
+	{"n": "f_belly", "s": 20.5, "e": 26.0},
+	{"n": "f_life", "s": 26.0, "e": 31.5},
+	{"n": "f_knee", "s": 31.5, "e": 35.5},
+	{"n": "f_puddle", "s": 35.5, "e": 40.5},
+	{"n": "f_away", "s": 40.5, "e": 45.0},
+]
+
+func _lerp3(a: Vector3, b: Vector3, k: float) -> Vector3:
+	return a.lerp(b, k)
+
+func _eval_shot(ct: float) -> Dictionary:
+	var seg: Dictionary = TIMELINE[TIMELINE.size() - 1]
+	for g in TIMELINE:
+		var gg: Dictionary = g
+		if ct >= float(gg.s) and ct < float(gg.e):
+			seg = gg
+			break
+	var tl: float = ct - float(seg.s)
+	var P := SPEED * ct
+	var k := 0.0
+	var e := 0.0
+	var p := Vector3.ZERO
+	var tg := Vector3.ZERO
+	var fov := 44.0
+	var shake := 1.0
+	var fade := 1.0
+	var letterbox := 0.0
+	var world := false
+	match String(seg.n):
+		"f_open":
+			k = _ease3(tl / 5.5)
+			p = Vector3(150.0 - 2.0 * k, 0.40 + 0.35 * k, 50.0)
+			tg = Vector3(P + 22.0, 13.0 + 5.0 * k, 2.0)
+			fov = 31.0 - 2.5 * k
+			shake = 1.7
+			fade = _ease3(tl / 1.3)
+			world = true
+		"f_side":
+			k = tl / 5.5
+			p = Vector3(lerpf(-14.0, 6.0, k), 4.2, lerpf(158.0, 146.0, k))
+			tg = Vector3(lerpf(-5.0, 2.0, k), 18.2, 0)
+			fov = 29.0
+			shake = 0.6
+		"f_hero":
+			k = tl / 5.5
+			p = Vector3(lerpf(-84.0, -70.0, k), lerpf(1.7, 2.4, k), lerpf(60.0, 50.0, k))
+			tg = Vector3(lerpf(-8.0, 2.0, k), lerpf(18.5, 20.5, k), 0)
+			fov = lerpf(42.0, 46.0, k)
+			shake = 1.2
+		"f_foot":
+			k = _ease3(tl / 4.0)
+			p = Vector3(86.7 - 1.2 * k, 0.5 + 0.1 * k, 34.0)
+			tg = Vector3(lerpf(72.2, 68.2, k), lerpf(8.5, 12.0, k), lerpf(20.0, 13.0, k))
+			fov = 56.0
+			shake = 2.4
+			world = true
+		"f_belly":
+			k = tl / 5.5
+			p = Vector3(SPEED * 23.2 + 14.0, 1.25, 1.5)
+			tg = Vector3(P - 14.0 + 8.0 * k, 17.0, lerpf(-1.5, 1.0, k))
+			fov = 60.0
+			shake = 1.5
+			world = true
+		"f_life":
+			k = tl / 5.5
+			e = _ease3(k)
+			p = Vector3(lerpf(-27.0, -15.0, k), lerpf(21.0, 30.0, e), lerpf(21.5, 19.5, k))
+			tg = Vector3(lerpf(-22.0, -11.0, k), lerpf(22.0, 29.5, e), 7.5)
+			fov = 33.0
+			shake = 0.35
+		"f_knee":
+			k = tl / 4.0
+			p = Vector3(lerpf(-36.0, -32.0, k), lerpf(9.5, 12.0, k), lerpf(46.0, 42.0, k))
+			tg = Vector3(-15.0, lerpf(11.5, 13.5, k), 21.0)
+			fov = 40.0
+			shake = 1.2
+		"f_puddle":
+			k = tl / 5.0
+			p = Vector3(136.6 - 1.2 * k, 1.25 + 0.25 * k, 43.8)
+			tg = Vector3(lerpf(104.0, 112.0, k), lerpf(8.5, 10.5, k), 0)
+			fov = 56.0
+			shake = 1.4
+			world = true
+		"f_away":
+			k = tl / 4.5
+			e = _ease3(k)
+			p = Vector3(SPEED * 40.5 - 84.0 - 8.0 * k, 5.0 + 24.0 * e, -36.0 + 4.0 * k)
+			tg = Vector3(P - 6.0, 18.5 + 3.0 * e, 0)
+			fov = 36.0
+			shake = 0.8
+			fade = 1.0 - _ease3((tl - 2.9) / 1.55)
+			world = true
+	# shots.js 的非 world 镜头定义在 path frame；world 镜头要减去 P(t) 才是本机坐标。
+	if world:
+		p.x -= P
+		tg.x -= P
+	return {"name": String(seg.n), "pos": p, "tgt": tg, "fov": fov,
+		"shake": shake, "fade": fade, "letterbox": letterbox}
+
+# ------------------------------------------------------------------ post.js 全屏后期
+const POST_GLSL := "shader_type canvas_item;\n" \
+	+ "uniform sampler2D screen_tex : hint_screen_texture, repeat_disable, filter_linear;\n" \
+	+ "uniform vec2 u_res;\n" \
+	+ "uniform float u_frame;\n" \
+	+ "uniform float u_fade;\n" \
+	+ "uniform float u_letterbox;\n" \
+	+ "uniform float u_vignette;\n" \
+	+ "uniform float u_grain;\n" \
+	+ "uniform float u_chroma;\n" \
+	+ "uniform vec4 u_halo[9];\n" \
+	+ "uniform vec3 u_halocol[9];\n" \
+	+ "uniform int u_halon;\n" \
+	+ "float h12(vec2 p){ vec3 q=fract(vec3(p.xyx)*0.1031); q+=dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }\n" \
+	+ "void fragment(){\n" \
+	+ " vec2 uv=SCREEN_UV; vec2 c=uv-0.5; float r2=dot(c,c);\n" \
+	+ " vec2 off=c*r2*u_chroma*8.0; vec3 col;\n" \
+	+ " col.r=texture(screen_tex,uv+off).r; col.g=texture(screen_tex,uv).g; col.b=texture(screen_tex,uv-off).b;\n" \
+	+ " for(int i=0;i<9;i++){ if(i>=u_halon) break;\n" \
+	+ "  vec2 d=(uv-u_halo[i].xy)*vec2(u_res.x/max(u_res.y,1.0),1.0);\n" \
+	+ "  float q=dot(d,d)/max(u_halo[i].z*u_halo[i].z,0.0001);\n" \
+	+ "  col+=u_halocol[i]*u_halo[i].w/(1.0+q*q); }\n" \
+	+ " col*=1.0-u_vignette*smoothstep(0.08,0.72,r2*1.9);\n" \
+	+ " vec2 gq=uv*u_res/1.8+vec2(u_frame*13.7,u_frame*7.3); vec2 gi=floor(gq),gf=fract(gq);\n" \
+	+ " gf=gf*gf*(3.0-2.0*gf); float fo=u_frame*0.61;\n" \
+	+ " float g2=mix(mix(h12(gi+fo),h12(gi+vec2(1,0)+fo),gf.x),mix(h12(gi+vec2(0,1)+fo),h12(gi+vec2(1,1)+fo),gf.x),gf.y)-0.5;\n" \
+	+ " float g1=h12(uv*u_res+u_frame*17.13)-0.5; float lum=dot(col,vec3(0.33));\n" \
+	+ " col+=(g2*1.7+g1*0.35)*u_grain*(0.55+0.9*(1.0-abs(lum*2.0-0.8)));\n" \
+	+ " col*=u_fade; if(abs(c.y)>0.5-u_letterbox) col=vec3(0.0);\n" \
+	+ " COLOR=vec4(col,1.0);\n" \
+	+ "}\n"
+
+func _post() -> void:
+	var layer := CanvasLayer.new()
+	layer.layer = -1              # 压在 3D 之上、HUD 之下
+	add_child(layer)
+	var rect := ColorRect.new()
+	rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+	rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var sh := Shader.new()
+	sh.code = POST_GLSL
+	post_mat = ShaderMaterial.new()
+	post_mat.shader = sh
+	rect.material = post_mat
+	layer.add_child(rect)
+	var vp := get_viewport().get_visible_rect().size
+	post_mat.set_shader_parameter("u_res", vp)
+	post_mat.set_shader_parameter("u_fade", 1.0)
+	post_mat.set_shader_parameter("u_letterbox", 0.0)
+	post_mat.set_shader_parameter("u_vignette", 0.30)
+	post_mat.set_shader_parameter("u_grain", 0.024)
+	post_mat.set_shader_parameter("u_chroma", 0.0006)
+	post_mat.set_shader_parameter("u_halon", 0)
+	var hv := PackedVector4Array(); hv.resize(9)
+	var hc := PackedVector3Array(); hc.resize(9)
+	post_mat.set_shader_parameter("u_halo", hv)
+	post_mat.set_shader_parameter("u_halocol", hc)
+	# main.js addGlow：三段立面各两只暖灯 + 腹部一只，共 9 个体积光晕源
+	for k in range(-1, 2):
+		for zz in [10.0, -10.0]:
+			halos.append({"p": Vector3(float(k) * 28.0, 9.0, zz), "r": 7.0,
+				"c": Color(1.0, 0.55, 0.22)})
+		halos.append({"p": Vector3(float(k) * 28.0, -4.0, 0.0), "r": 5.0,
+			"c": Color(0.8, 0.42, 0.16)})
+
+func _update_halos() -> void:
+	if post_mat == null:
+		return
+	var vp := get_viewport().get_visible_rect().size
+	var hv := PackedVector4Array(); hv.resize(9)
+	var hc := PackedVector3Array(); hc.resize(9)
+	var n := 0
+	for hh in halos:
+		if n >= 9:
+			break
+		var lp: Vector3 = hh.p
+		var wp := walker.to_global(lp)
+		if not cam.is_position_in_frustum(wp):
+			continue
+		var sp := cam.unproject_position(wp)
+		var d := cam.position.distance_to(wp)
+		var rad := clampf(float(hh.r) / maxf(d, 1.0)
+			/ maxf(2.0 * tan(deg_to_rad(cam.fov) * 0.5), 0.01), 0.03, 0.65)
+		hv[n] = Vector4(sp.x / vp.x, sp.y / vp.y, rad, 0.11 * exp(-0.0032 * d))
+		var cc: Color = hh.c
+		hc[n] = Vector3(cc.r, cc.g, cc.b)
+		n += 1
+	post_mat.set_shader_parameter("u_halon", n)
+	post_mat.set_shader_parameter("u_halo", hv)
+	post_mat.set_shader_parameter("u_halocol", hc)
+	post_mat.set_shader_parameter("u_frame", float(frame))
+
 # ------------------------------------------------------------------ 镜头 / HUD
 func _camera_and_hud() -> void:
 	cam = Camera3D.new()
 	cam.fov = 44.0
 	cam.far = 1200.0
 	add_child(cam)
+	_post()
 	var layer := CanvasLayer.new()
 	add_child(layer)
 	hud = Label.new()
@@ -473,31 +725,72 @@ func _camera_and_hud() -> void:
 	hud.add_theme_font_size_override("font_size", 26)
 	hud.add_theme_color_override("font_color", Color(0.90, 0.94, 1.0))
 	layer.add_child(hud)
-	_update_cam()
+	shot_btn = Button.new()
+	shot_btn.add_theme_font_size_override("font_size", 22)
+	var vp := get_viewport().get_visible_rect().size
+	shot_btn.position = Vector2(18, vp.y - 78)
+	shot_btn.size = Vector2(320, 56)
+	shot_btn.pressed.connect(_toggle_film)
+	layer.add_child(shot_btn)
+	_sync_btn()
+	_apply_camera()
+
+func _sync_btn() -> void:
+	if shot_btn != null:
+		shot_btn.text = "镜头：电影（点切自由）" if film else "镜头：自由（点回电影）"
+
+func _toggle_film() -> void:
+	film = not film
+	_sync_btn()
+
+func _free_camera() -> void:
+	if film:
+		film = false
+		_sync_btn()
 
 func _target() -> Vector3:
 	return Vector3(-2.0, 21.0, 0.0)
 
-func _update_cam() -> void:
-	var d := Vector3(sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch))
-	var tgt := _target()
-	cam.position = tgt + d * dist
-	cam.look_at(tgt)
+func _drift() -> Vector3:
+	# shots.js 的 ~0.12° 手持漂移
+	return Vector3((sin(t * 0.83 + 1.3) + 0.5 * sin(t * 2.17 + 0.4)) * 0.16,
+		(sin(t * 1.07 + 2.9) + 0.5 * sin(t * 2.63 + 1.7)) * 0.11, 0.0)
 
-func _handheld() -> void:
-	# shots.js 的 ~0.12° 手持漂移 + gait.shake 的落地抖动
-	var hx := (sin(t * 0.83 + 1.3) + 0.5 * sin(t * 2.17 + 0.4)) * 0.16
-	var hy := (sin(t * 1.07 + 2.9) + 0.5 * sin(t * 2.63 + 1.7)) * 0.11
+func _footfall(pos: Vector3) -> float:
+	# gait.shake：近镜头的落地冲击
 	var sy := 0.0
 	for l in leg_parts:
-		var a := _fract(t / GAIT_T + l.phase) * GAIT_T
+		var u := _fract(t / GAIT_T + l.phase)
+		var a := u * GAIT_T
 		if a > 2.5:
 			continue
-		sy += 0.16 / (1.0 + 60.0 / 14.0) * exp(-a * 2.8) * sin(a * 34.0 + float(l.i))
-	var d := Vector3(sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch))
-	var tgt := _target()
-	cam.position = tgt + d * dist + Vector3(hx, hy + sy, hx * 0.6)
-	cam.look_at(tgt + Vector3(hx * 0.2, hy, 0))
+		var d := absf(pos.x - _foot_x(l, u)) + absf(pos.z - float(l.side) * FOOT_Z) * 0.3
+		sy += 0.16 / (1.0 + d / 14.0) * exp(-a * 2.8) * sin(a * 34.0 + float(l.i))
+	return sy
+
+func _apply_camera() -> void:
+	var dr := _drift()
+	if film:
+		var sh := _eval_shot(fmod(t, DURATION))
+		shot_name = String(sh.name)
+		cam.fov = float(sh.fov)
+		var p: Vector3 = sh.pos
+		var tg: Vector3 = sh.tgt
+		var sy := _footfall(p) * float(sh.shake)
+		cam.position = p + Vector3(dr.x, dr.y + sy, dr.x * 0.6)
+		cam.look_at(tg + Vector3(dr.x * 0.2, dr.y, 0.0))
+		if post_mat != null:
+			post_mat.set_shader_parameter("u_fade", float(sh.fade))
+			post_mat.set_shader_parameter("u_letterbox", float(sh.letterbox))
+	else:
+		cam.fov = 44.0
+		var d := Vector3(sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch))
+		var tgt := _target()
+		cam.position = tgt + d * dist + dr
+		cam.look_at(tgt + Vector3(dr.x * 0.2, dr.y, 0.0))
+		if post_mat != null:
+			post_mat.set_shader_parameter("u_fade", 1.0)
+			post_mat.set_shader_parameter("u_letterbox", 0.0)
 
 # ------------------------------------------------------------------ 生命周期
 func _ready() -> void:
@@ -520,7 +813,8 @@ func _process(delta: float) -> void:
 	walker.rotation = Vector3(pose.roll, pose.yaw, pose.pitch)
 	terrain.position.x = -fmod(SPEED * t, TILE)
 	_pose_legs(pose)
-	_handheld()
+	_apply_camera()
+	_update_halos()
 	frame += 1
 	var now := Time.get_ticks_msec()
 	if now - fps_t0 >= 1000:
@@ -528,7 +822,8 @@ func _process(delta: float) -> void:
 		frame = 0
 		fps_t0 = now
 	if hud != null:
-		hud.text = "行走的楼 · Vulkan · %.0f fps\n拖动转视角 · 双指缩放 · 轻点%s" % [fps, "暂停" if walking else "继续"]
+		hud.text = "行走的楼 · Vulkan · %.0f fps · %s\n拖动转视角 · 双指缩放 · 轻点%s" % [
+			fps, ("电影 " + shot_name) if film else "自由镜头", "暂停" if walking else "继续"]
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch:
@@ -542,6 +837,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			touches.erase(st.index)
 	elif event is InputEventScreenDrag:
 		var sd := event as InputEventScreenDrag
+		_free_camera()
 		drag_amount += sd.relative.length()
 		if touches.size() < 2:
 			yaw -= sd.relative.x * 0.006
@@ -549,14 +845,18 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event is InputEventMouseMotion:
 		if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
 			var mm := event as InputEventMouseMotion
+			_free_camera()
 			yaw -= mm.relative.x * 0.006
 			pitch = clampf(pitch + mm.relative.y * 0.005, -0.45, 1.2)
 	elif event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton
 		if mb.pressed and mb.button_index == MOUSE_BUTTON_WHEEL_UP:
+			_free_camera()
 			dist = clampf(dist - 5.0, 28.0, 260.0)
 		if mb.pressed and mb.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+			_free_camera()
 			dist = clampf(dist + 5.0, 28.0, 260.0)
 	elif event is InputEventMagnifyGesture:
 		var mg := event as InputEventMagnifyGesture
+		_free_camera()
 		dist = clampf(dist / mg.factor, 28.0, 260.0)
