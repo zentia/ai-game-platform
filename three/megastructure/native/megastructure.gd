@@ -4,7 +4,7 @@ extends Node3D
 视觉公式来自「巨构」这一美学类型本身，不复制任何具体作品：
   超尺度混凝土巨物 × 1.8m 的尺度标尺 × 云海荒原 = 尺度震撼；
   不讲故事、刻意留白、文明离场后的空旷；裸混凝土 + 赭金逆光 + 青蓝阴影 + 低饱和；
-  默认第三人称跟随那个 1.8m 的人极慢行走，电影分镜可切换。
+  默认第三人称跟随那个 1.8m 的人极慢行走（左摇杆移动、右摇杆转向），电影分镜可切换。
 
 纯 GDScript 生成，无外部资源：一个 MultiMesh 承载全部混凝土体块/窗格/柱列，
 另一组承载云板与巨环；全屏 canvas shader 做体积光晕、暗角、颗粒与淡入淡出。
@@ -35,6 +35,40 @@ const TAU := PI * 2.0
 const WALK_SPEED := 1.6           # 1.8m 的小人每秒只走不到一个身高，巨物才显得巨大
 const CAM_MIN := 4.0
 const CAM_MAX := 60.0
+const STICK_R := 84.0             # 摇杆把头能推到的最大半径（像素）
+const STICK_DEAD := 0.12          # 死区，避免手指静置时漂移
+const LOOK_SPEED := 1.7           # 右摇杆满推时的角速度 rad/s
+
+# 触屏摇杆的自绘层：左移动 / 右转向，未按下时画两个静态提示圈
+class JoystickLayer extends Control:
+	const R := 84.0
+	var base_l := Vector2.ZERO
+	var base_r := Vector2.ZERO
+	var origin_l := Vector2.ZERO
+	var origin_r := Vector2.ZERO
+	var knob_l := Vector2.ZERO
+	var knob_r := Vector2.ZERO
+	var active_l := false
+	var active_r := false
+
+	func _draw() -> void:
+		_ring(base_l, Color(0.88, 0.92, 0.96, 0.13))
+		_ring(base_r, Color(0.95, 0.72, 0.42, 0.13))
+		if active_l:
+			_stick(origin_l, knob_l, Color(0.88, 0.92, 0.96, 0.42))
+		if active_r:
+			_stick(origin_r, knob_r, Color(0.95, 0.72, 0.42, 0.48))
+
+	func _ring(c: Vector2, col: Color) -> void:
+		if c == Vector2.ZERO:
+			return
+		draw_arc(c, R, 0.0, PI * 2.0, 48, col, 2.0, true)
+		draw_circle(c, 3.0, col)
+
+	func _stick(o: Vector2, k: Vector2, col: Color) -> void:
+		draw_arc(o, R, 0.0, PI * 2.0, 48, col, 3.0, true)
+		draw_circle(o + k * R, R * 0.42, Color(col.r, col.g, col.b, 0.30))
+		draw_arc(o + k * R, R * 0.42, 0.0, PI * 2.0, 32, col, 2.0, true)
 
 var cam: Camera3D
 var hud: Label
@@ -53,6 +87,15 @@ var figure_base: Vector3
 var figure_halo: Dictionary
 var touches: Dictionary = {}
 var drag_amount: float = 0.0
+# 触屏摇杆：左半屏移动、右半屏旋转。按下点作原点，id 为触摸 index，鼠标用 -1。
+var sticks: JoystickLayer
+var stick_l: Vector2 = Vector2.ZERO
+var stick_r: Vector2 = Vector2.ZERO
+var stick_l_id: int = -2
+var stick_r_id: int = -2
+var stick_l_origin: Vector2
+var stick_r_origin: Vector2
+var stick_vp: Vector2 = Vector2.ZERO
 var frame: int = 0
 var fps_t0: int = 0
 var fps: float = 0.0
@@ -382,12 +425,16 @@ func _pose_figure() -> void:
 		var b := (Basis(q) * Basis(rot)).scaled(it.s)
 		figure_mm.set_instance_transform(i, Transform3D(b, figure_pos + q * local))
 
-# 小人朝 yaw 方向极慢前进；暂停时世界时间与移动一起停
+# 左摇杆驱动小人极慢移动：按 yaw 把摇杆向量拆成 forward / right。
+# 上推前进、右推向右；没有输入就站着不动，暂停时世界时间与移动一起停。
 func _step_player(delta: float) -> void:
-	if not walking:
+	if not walking or stick_l.length() <= STICK_DEAD:
 		return
+	var v := stick_l
 	var fwd := Vector3(sin(yaw), 0.0, cos(yaw))
-	figure_pos += fwd * WALK_SPEED * delta
+	var right := Vector3(-cos(yaw), 0.0, sin(yaw))
+	var dir := (fwd * (-v.y) + right * v.x).normalized()
+	figure_pos += dir * WALK_SPEED * delta * clampf(v.length(), 0.0, 1.0)
 	figure_pos.x = clampf(figure_pos.x, -2400.0, 2400.0)
 	figure_pos.z = clampf(figure_pos.z, -2400.0, 2400.0)
 	if figure_halo != null:
@@ -584,7 +631,75 @@ func _camera_and_hud() -> void:
 	shot_btn.pressed.connect(_toggle_film)
 	layer.add_child(shot_btn)
 	_sync_btn()
+	sticks = JoystickLayer.new()
+	sticks.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	sticks.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	layer.add_child(sticks)
+	_restick_bases()
 	_apply_camera()
+
+func _restick_bases() -> void:
+	if sticks == null:
+		return
+	stick_vp = get_viewport().get_visible_rect().size
+	var y := stick_vp.y - STICK_R - 54.0
+	sticks.base_l = Vector2(STICK_R + 54.0, y)
+	sticks.base_r = Vector2(stick_vp.x - STICK_R - 54.0, y)
+	sticks.queue_redraw()
+
+# 按下点作原点，按屏幕 x 半屏归属：左移动、右转向。鼠标用 id=-1 走同一套以便自检。
+func _stick_press(id: int, p: Vector2) -> void:
+	if p.x < stick_vp.x * 0.5:
+		if stick_l_id != -2:
+			return
+		stick_l_id = id
+		stick_l_origin = p
+		stick_l = Vector2.ZERO
+		sticks.origin_l = p
+		sticks.knob_l = Vector2.ZERO
+		sticks.active_l = true
+	else:
+		if stick_r_id != -2:
+			return
+		stick_r_id = id
+		stick_r_origin = p
+		stick_r = Vector2.ZERO
+		sticks.origin_r = p
+		sticks.knob_r = Vector2.ZERO
+		sticks.active_r = true
+	sticks.queue_redraw()
+
+func _stick_drag(id: int, p: Vector2) -> void:
+	var v: Vector2
+	if id == stick_l_id:
+		v = (p - stick_l_origin) / STICK_R
+		if v.length() > 1.0:
+			v = v.normalized()
+		stick_l = v if v.length() > STICK_DEAD else Vector2.ZERO
+		sticks.knob_l = stick_l
+	elif id == stick_r_id:
+		v = (p - stick_r_origin) / STICK_R
+		if v.length() > 1.0:
+			v = v.normalized()
+		stick_r = v if v.length() > STICK_DEAD else Vector2.ZERO
+		sticks.knob_r = stick_r
+	else:
+		return
+	_to_third()
+	sticks.queue_redraw()
+
+func _stick_release(id: int) -> void:
+	if id == stick_l_id:
+		stick_l_id = -2
+		stick_l = Vector2.ZERO
+		sticks.active_l = false
+		sticks.knob_l = Vector2.ZERO
+	if id == stick_r_id:
+		stick_r_id = -2
+		stick_r = Vector2.ZERO
+		sticks.active_r = false
+		sticks.knob_r = Vector2.ZERO
+	sticks.queue_redraw()
 
 func _sync_btn() -> void:
 	if shot_btn != null:
@@ -644,12 +759,33 @@ func _ready() -> void:
 	_wall()
 	_figure()
 	_camera_and_hud()
+	_selfcheck_stick()
 	fps_t0 = Time.get_ticks_msec()
 	print("[megastructure-vulkan] ready segs=%d duration=%.0f" % [SEG, DURATION])
+
+# Xvfb 自检没有可用的触摸注入，用 -- --wb-stick=left|right 直接把摇杆推满，
+# 走的是与触屏完全相同的 stick_l / stick_r 状态，便于 godot-shot 渲染验证。
+func _selfcheck_stick() -> void:
+	for a in OS.get_cmdline_user_args():
+		if a == "--wb-stick=left":
+			stick_l = Vector2(0.0, -1.0)
+			sticks.knob_l = stick_l
+			sticks.active_l = true
+		elif a == "--wb-stick=right":
+			stick_r = Vector2(1.0, 0.0)
+			sticks.knob_r = stick_r
+			sticks.active_r = true
+	sticks.queue_redraw()
 
 func _process(delta: float) -> void:
 	if walking:
 		t += delta
+	if sticks != null and get_viewport().get_visible_rect().size != stick_vp:
+		_restick_bases()
+	# 右摇杆按角速度积分；满推 1.7rad/s，与原拖动转向同号同钳位
+	if stick_r.length() > STICK_DEAD:
+		yaw -= stick_r.x * LOOK_SPEED * delta
+		pitch = clampf(pitch + stick_r.y * LOOK_SPEED * delta, -0.05, 0.80)
 	_step_player(delta)
 	_apply_camera()
 	_pose_figure()
@@ -662,7 +798,7 @@ func _process(delta: float) -> void:
 		frame = 0
 		fps_t0 = now
 	if hud != null:
-		hud.text = "巨构 · 绝对尺度 · %.0f fps · %s\n拖动转向 · 双指缩放跟距 · 轻点%s" % [
+		hud.text = "巨构 · 绝对尺度 · %.0f fps · %s\n左摇杆移动 · 右摇杆转向 · 轻点%s" % [
 			fps, ("电影 " + shot_name) if film else "第三人称", "暂停" if walking else "继续"]
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -671,29 +807,31 @@ func _unhandled_input(event: InputEvent) -> void:
 		if st.pressed:
 			touches[st.index] = st.position
 			drag_amount = 0.0
+			_stick_press(st.index, st.position)
 		else:
 			if touches.size() == 1 and drag_amount < 10.0:
 				walking = not walking
+			_stick_release(st.index)
 			touches.erase(st.index)
 	elif event is InputEventScreenDrag:
 		var sd := event as InputEventScreenDrag
-		_to_third()
 		drag_amount += sd.relative.length()
-		if touches.size() < 2:
-			yaw -= sd.relative.x * 0.004
-			pitch = clampf(pitch + sd.relative.y * 0.003, -0.05, 0.80)
+		_stick_drag(sd.index, sd.position)
 	elif event is InputEventMouseMotion:
 		if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
 			var mm := event as InputEventMouseMotion
-			_to_third()
-			yaw -= mm.relative.x * 0.004
-			pitch = clampf(pitch + mm.relative.y * 0.003, -0.05, 0.80)
+			_stick_drag(-1, mm.position)
 	elif event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton
-		if mb.pressed and mb.button_index == MOUSE_BUTTON_WHEEL_UP:
+		if mb.button_index == MOUSE_BUTTON_LEFT:
+			if mb.pressed:
+				_stick_press(-1, mb.position)
+			else:
+				_stick_release(-1)
+		elif mb.pressed and mb.button_index == MOUSE_BUTTON_WHEEL_UP:
 			_to_third()
 			dist = clampf(dist - 1.5, CAM_MIN, CAM_MAX)
-		if mb.pressed and mb.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+		elif mb.pressed and mb.button_index == MOUSE_BUTTON_WHEEL_DOWN:
 			_to_third()
 			dist = clampf(dist + 1.5, CAM_MIN, CAM_MAX)
 	elif event is InputEventMagnifyGesture:
