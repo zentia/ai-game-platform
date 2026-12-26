@@ -490,47 +490,31 @@ public class MainActivity extends Activity {
         return box;
     }
 
-    /** 四边 + 右下角缩放把手：像 Android 自由窗口一样，拖动时被拖的边移动、对边锚定不动。 */
+    /** 四边拖动缩放：像 Android 自由窗口一样，拖动时被拖的边移动、对边锚定不动。 */
     private void addFloatResizeHandles(FrameLayout box, final float d) {
         final int strip = (int) (8 * d);
-        final int grip = (int) (24 * d);
         final int buttons = (int) (104 * d); // 标题栏右侧「收起/关闭」占的宽度
 
         // 上边贴标题栏顶部（按钮是垂直居中的，顶部 8dp 是空白），避开右侧按钮区。
         FrameLayout.LayoutParams top = new FrameLayout.LayoutParams(-1, strip, Gravity.TOP);
         top.rightMargin = buttons;
-        addFloatHandle(box, EDGE_T, top, d, false);
-        // 下边：留出右下角把手的位置。
-        FrameLayout.LayoutParams bottom = new FrameLayout.LayoutParams(-1, strip, Gravity.BOTTOM);
-        bottom.rightMargin = grip;
-        addFloatHandle(box, EDGE_B, bottom, d, false);
+        addFloatHandle(box, EDGE_T, top, d);
+        // 右下角曾有 24dp 的「◢」把手，正好盖在 WorkBuddy 输入框上挡输入，已去掉；
+        // 四边拖动仍在，下边/左右边直接延伸到角上。
+        addFloatHandle(box, EDGE_B,
+                new FrameLayout.LayoutParams(-1, strip, Gravity.BOTTOM), d);
         // 左右边从标题栏下方开始，避开标题栏的拖动区。
         FrameLayout.LayoutParams left = new FrameLayout.LayoutParams(strip, -1, Gravity.LEFT);
         left.topMargin = wbFloatBarH;
-        left.bottomMargin = grip;
-        addFloatHandle(box, EDGE_L, left, d, false);
+        addFloatHandle(box, EDGE_L, left, d);
         FrameLayout.LayoutParams right = new FrameLayout.LayoutParams(strip, -1, Gravity.RIGHT);
         right.topMargin = wbFloatBarH;
-        right.bottomMargin = grip;
-        addFloatHandle(box, EDGE_R, right, d, false);
-        // 右下角：可见的小把手，同时改宽高，左上角保持不动。
-        addFloatHandle(box, EDGE_R | EDGE_B,
-                new FrameLayout.LayoutParams(grip, grip, Gravity.BOTTOM | Gravity.RIGHT), d, true);
+        addFloatHandle(box, EDGE_R, right, d);
     }
 
     private View addFloatHandle(FrameLayout box, final int edges,
-                                FrameLayout.LayoutParams lp, final float d, boolean grip) {
+                                FrameLayout.LayoutParams lp, final float d) {
         TextView v = new TextView(this);
-        if (grip) {
-            v.setText("◢");
-            v.setTextColor(0xFFBBD0FF);
-            v.setTextSize(16);
-            v.setGravity(Gravity.CENTER);
-            GradientDrawable g = new GradientDrawable();
-            g.setColor(0x66325280);
-            g.setCornerRadius(6 * d);
-            v.setBackground(g);
-        }
         v.setContentDescription("拖动缩放悬浮窗");
         v.setOnTouchListener(new View.OnTouchListener() {
             @Override public boolean onTouch(View view, android.view.MotionEvent e) {

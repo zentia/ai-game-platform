@@ -6,6 +6,7 @@ import android.provider.Settings;
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -30,6 +31,8 @@ import android.widget.Toast;
 import org.godotengine.godot.GodotActivity;
 import org.godotengine.godot.utils.ProcessPhoenix;
 
+import java.net.HttpURLConnection;
+import java.net.URL;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -473,20 +476,71 @@ public class GodotGameActivity extends GodotActivity {
         loadWorkbuddy();
     }
 
-    private void loadWorkbuddy() {
+    /** 服务没起来时给一个可点的重试页，而不是让 WebView 停在连接失败的白屏。 */
+    private static String serviceRetryHtml(int port) {
+        String url = "http://127.0.0.1:" + port + "/";
+        return "<html><body style=\"background:#121C2E;color:#C9D7F0;font:15px sans-serif;"
+                + "padding:32px;text-align:center\">"
+                + "<p>服务（" + port + "）还没起来。</p>"
+                + "<p style=\"font-size:12px;color:#8FA5C0\">首次拉起 proot 需要解压并启动 CLI，请稍等。</p>"
+                + "<p><a style=\"color:#4C8DFF\" href=\"" + url + "\">点此重试</a></p>"
+                + "</body></html>";
+    }
+
+    private static boolean portUp(int port) {
+        HttpURLConnection c = null;
+        try {
+            c = (HttpURLConnection) new URL("http://127.0.0.1:" + port + "/").openConnection();
+            c.setConnectTimeout(1500);
+            c.setReadTimeout(1500);
+            int code = c.getResponseCode();
+            return code >= 200 && code < 400;
+        } catch (Throwable t) {
+            return false;
+        } finally {
+            if (c != null) c.disconnect();
+        }
+    }
+
+    /** 走前台服务拉起 proot：GodotGameActivity 自身不常驻服务，
+     *  只在这里临时 Boot.start 会在切后台/内存紧张时被立刻回收。 */
+    private void startServiceChain() {
+        try {
+            Intent svc = new Intent(getApplicationContext(), ServerService.class);
+            if (Build.VERSION.SDK_INT >= 26) startForegroundService(svc); else startService(svc);
+        } catch (Throwable t) {
+            Boot.start(getApplicationContext());
+        }
+    }
+
+    /** 冷启动链含 git.tgz 解压 + Web UI 补丁 + git pull(最多60s) + CLI 启动，
+     *  原来的 30×700ms≈21s 太短，服务没起来就 loadUrl 会显示「服务没起来」。 */
+    private void loadWhenUp(final WebView target, final String url, final int port) {
+        // proot 整条链断了的标志是 18081 不通；一次 spawn 会同时拉起 18082 的 guard。
+        if (!Boot.isUp()) startServiceChain();
         new Thread(new Runnable() {
             @Override public void run() {
-                if (!Boot.isUp()) Boot.start(getApplicationContext());
-                for (int i = 0; i < 30 && !Boot.isUp(); i++) {
-                    try { Thread.sleep(700); } catch (InterruptedException e) { return; }
+                boolean up = false;
+                for (int i = 0; i < 180; i++) {
+                    if (portUp(port)) { up = true; break; }
+                    try { Thread.sleep(1000); } catch (InterruptedException e) { return; }
                 }
+                final boolean ok = up;
                 h.post(new Runnable() {
                     @Override public void run() {
-                        if (wbWeb != null) wbWeb.loadUrl(Boot.webUiUrl());
+                        // 等待期间用户可能关掉浮窗并再开一个：别往已销毁的 WebView 里加载
+                        if (target != wbWeb && target != hallWeb) return;
+                        if (ok) target.loadUrl(url);
+                        else target.loadDataWithBaseURL(url, serviceRetryHtml(port),
+                                "text/html", "utf-8", null);
                     }
                 });
             }
-        }, "wb-web-ready").start();
+        }, "wb-service-ready").start();
+    }
+
+    private void loadWorkbuddy() {
+        loadWhenUp(wbWeb, Boot.webUiUrl(), Boot.PORT);
     }
 
     private LinearLayout.LayoutParams buttonParams(float d) {
@@ -514,38 +568,24 @@ public class GodotGameActivity extends GodotActivity {
 
     private void addResizeHandles(FrameLayout box, float d) {
         final int strip = (int) (8 * d);
-        final int grip = (int) (24 * d);
         final int buttons = (int) (104 * d);
         FrameLayout.LayoutParams top = new FrameLayout.LayoutParams(-1, strip, Gravity.TOP);
         top.rightMargin = buttons;
-        addResizeHandle(box, EDGE_T, top, false);
-        FrameLayout.LayoutParams bottom = new FrameLayout.LayoutParams(-1, strip, Gravity.BOTTOM);
-        bottom.rightMargin = grip;
-        addResizeHandle(box, EDGE_B, bottom, false);
+        addResizeHandle(box, EDGE_T, top);
+        // 右下角曾有 24dp 的「◢」把手，正好盖在 WorkBuddy 输入框上挡输入，已去掉；
+        // 四边拖动仍在，下边/左右边直接延伸到角上。
+        addResizeHandle(box, EDGE_B,
+                new FrameLayout.LayoutParams(-1, strip, Gravity.BOTTOM));
         FrameLayout.LayoutParams left = new FrameLayout.LayoutParams(strip, -1, Gravity.LEFT);
         left.topMargin = wbBarH;
-        left.bottomMargin = grip;
-        addResizeHandle(box, EDGE_L, left, false);
+        addResizeHandle(box, EDGE_L, left);
         FrameLayout.LayoutParams right = new FrameLayout.LayoutParams(strip, -1, Gravity.RIGHT);
         right.topMargin = wbBarH;
-        right.bottomMargin = grip;
-        addResizeHandle(box, EDGE_R, right, false);
-        addResizeHandle(box, EDGE_R | EDGE_B,
-                new FrameLayout.LayoutParams(grip, grip, Gravity.BOTTOM | Gravity.RIGHT), true);
+        addResizeHandle(box, EDGE_R, right);
     }
 
-    private void addResizeHandle(FrameLayout box, final int edges, FrameLayout.LayoutParams lp, boolean grip) {
+    private void addResizeHandle(FrameLayout box, final int edges, FrameLayout.LayoutParams lp) {
         TextView v = new TextView(this);
-        if (grip) {
-            v.setText("◢");
-            v.setTextColor(0xFFBBD0FF);
-            v.setTextSize(16);
-            v.setGravity(Gravity.CENTER);
-            GradientDrawable g = new GradientDrawable();
-            g.setColor(0x66325280);
-            g.setCornerRadius(6 * density);
-            v.setBackground(g);
-        }
         box.addView(v, lp);
         wbHandles.add(v);
         v.setOnTouchListener(new View.OnTouchListener() {
@@ -693,7 +733,8 @@ public class GodotGameActivity extends GodotActivity {
 
         content().addView(hallBox, new FrameLayout.LayoutParams(-1, -1));
         loadNativeGames();
-        hallWeb.loadUrl(GODOT_URL);
+        // 大厅走 18082：proot 被回收时同样先拉起服务再加载，避免「服务没起来」白屏。
+        loadWhenUp(hallWeb, GODOT_URL, 18082);
         raiseChrome();
     }
 

@@ -168,6 +168,13 @@ public final class Boot {
             + "})();\n"
             + "</script>\n";
 
+    /** 隐藏 Web UI 里那个会眨眼/转头的小猴子（cb-bot-avatar）及其空的头像容器。 */
+    private static final String HIDE_BOT_AVATAR_PATCH =
+            "<style data-workbuddy-hide-bot-avatar=\"1\">\n"
+            + ".cb-bot-avatar{display:none!important}\n"
+            + ".cb-twin-mark .relative.flex.h-12.w-12.items-center.justify-center{display:none!important}\n"
+            + "</style>\n";
+
     private Boot() {}
 
     public static String state() {
@@ -452,13 +459,20 @@ public final class Boot {
         File index = new File(cli, "dist/web-ui/index.html");
         try {
             String s = new String(java.nio.file.Files.readAllBytes(index.toPath()), StandardCharsets.UTF_8);
+            StringBuilder add = new StringBuilder();
             if (!s.contains("workbuddy-webview-clipboard")) {
-                if (!s.contains("</head>")) return;
-                java.nio.file.Files.write(index.toPath(),
-                        s.replace("</head>", CLIPBOARD_PATCH + "</head>").getBytes(StandardCharsets.UTF_8));
+                add.append(CLIPBOARD_PATCH);
                 log("Web UI: 注入剪贴板桥接脚本");
             }
-        } catch (Throwable t) { log("Web UI 剪贴板补丁失败: " + t); }
+            if (!s.contains("data-workbuddy-hide-bot-avatar")) {
+                add.append(HIDE_BOT_AVATAR_PATCH);
+                log("Web UI: 隐藏小猴子头像");
+            }
+            if (add.length() > 0 && s.contains("</head>")) {
+                java.nio.file.Files.write(index.toPath(),
+                        s.replace("</head>", add + "</head>").getBytes(StandardCharsets.UTF_8));
+            }
+        } catch (Throwable t) { log("Web UI 补丁失败: " + t); }
         // sw.js 把 index.html 按内容 md5 预缓存；改了 index.html 必须让 revision 跟着变，
         // 否则 Service Worker 会一直下发旧的缓存首页，刷新也看不到注入的脚本。
         File sw = new File(cli, "dist/web-ui/sw.js");
