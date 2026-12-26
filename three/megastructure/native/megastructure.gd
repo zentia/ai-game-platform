@@ -1,0 +1,559 @@
+extends Node3D
+"""巨构 · 绝对尺度 —— 原创可交互巨构世界（Godot 4.3 程序化生成）。
+
+视觉公式来自「巨构」这一美学类型本身，不复制任何具体作品：
+  超尺度混凝土巨物 × 1.8m 的尺度标尺 × 云海荒原 = 尺度震撼；
+  不讲故事、刻意留白、文明离场后的空旷；裸混凝土 + 强侧光 + 低饱和；
+  镜头极远景 → 低机位仰拍 → 前景遮挡 → 缓慢推进。
+
+纯 GDScript 生成，无外部资源：一个 MultiMesh 承载全部混凝土体块/窗格/柱列，
+另一组承载云板与巨环；全屏 canvas shader 做体积光晕、暗角、颗粒与淡入淡出。
+复用 walking-block 原生版的 _emit/_mat/POST_GLSL 与电影分镜骨架。
+"""
+
+# ------------------------------------------------------------------ 尺度与配色
+const BODY_W := 900.0          # 主巨构：宽到足以成为地貌
+const BODY_H := 430.0
+const BODY_D := 170.0
+const BODY_Z := -260.0         # 巨构中心 z，正面朝 +z
+const SEG := 7
+const SEG_W := BODY_W / float(SEG)
+
+const ZENITH := Color(0.052, 0.075, 0.105)
+const HORIZON := Color(0.175, 0.205, 0.225)
+const GROUND_COL := Color(0.075, 0.085, 0.088)
+const MIST := Color(0.225, 0.245, 0.255)
+const FOG_COLOR := Color(0.155, 0.180, 0.200)
+const HEMI_SKY := Color(0.62, 0.68, 0.74)
+const KEY_COLOR := Color(1.0, 0.90, 0.76)
+const CONCRETE := Color(0.40, 0.415, 0.405)
+
+const DURATION := 64.0
+const TAU := PI * 2.0
+
+var cam: Camera3D
+var hud: Label
+var shot_btn: Button
+var post_mat: ShaderMaterial
+var halos: Array = []
+var t: float = 0.0
+var walking: bool = true
+var film: bool = true
+var shot_name: String = ""
+var yaw: float = -0.35
+var pitch: float = 0.12
+var dist: float = 900.0
+var touches: Dictionary = {}
+var drag_amount: float = 0.0
+var frame: int = 0
+var fps_t0: int = 0
+var fps: float = 0.0
+
+# ------------------------------------------------------------------- 工具
+func _mat(c: Color, rough: float = 0.85, metal: float = 0.0, colors: bool = false) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = c
+	m.roughness = rough
+	m.metallic = metal
+	if colors:
+		m.vertex_color_use_as_albedo = true
+	return m
+
+func _item(p: Vector3, s: Vector3, c: Color, q: Quaternion = Quaternion.IDENTITY) -> Dictionary:
+	return {"p": p, "s": s, "c": c, "q": q}
+
+func _emit(parent: Node, items: Array, mesh: Mesh, mat: Material) -> void:
+	if items.is_empty():
+		return
+	var mm := MultiMeshInstance3D.new()
+	var multi := MultiMesh.new()
+	multi.mesh = mesh
+	multi.transform_format = MultiMesh.TRANSFORM_3D
+	multi.use_colors = true          # 必须早于 instance_count，否则 Godot 报错
+	multi.instance_count = items.size()
+	mm.multimesh = multi
+	mm.material_override = mat
+	parent.add_child(mm)
+	for i in range(items.size()):
+		var it: Dictionary = items[i]
+		multi.set_instance_transform(i, Transform3D(Basis(it.q).scaled(it.s), it.p))
+		multi.set_instance_color(i, it.c)
+
+func _unit_box() -> BoxMesh:
+	var b := BoxMesh.new()
+	b.size = Vector3.ONE
+	return b
+
+func _ease3(k: float) -> float:
+	var v := clampf(k, 0.0, 1.0)
+	return v * v * (3.0 - 2.0 * v)
+
+func _lerp3(a: Vector3, b: Vector3, k: float) -> Vector3:
+	return a.lerp(b, k)
+
+# ------------------------------------------------------------------ 天光 / 雾
+func _world() -> void:
+	var sky := Sky.new()
+	var pm := ProceduralSkyMaterial.new()
+	pm.sky_top_color = ZENITH
+	pm.sky_horizon_color = HORIZON
+	pm.ground_horizon_color = MIST
+	pm.ground_bottom_color = Color(0.055, 0.065, 0.072)
+	sky.sky_material = pm
+
+	var env := Environment.new()
+	env.background_mode = Environment.BG_SKY
+	env.sky = sky
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = HEMI_SKY
+	env.ambient_light_energy = 0.85
+	env.fog_enabled = true
+	env.fog_mode = Environment.FOG_MODE_EXPONENTIAL
+	env.fog_light_color = FOG_COLOR
+	env.fog_density = 0.00105
+	env.fog_sky_affect = 0.28
+	env.fog_height = 8.0            # 贴地雾，让巨构底部融进云海
+	env.fog_height_density = 0.0022
+	env.glow_enabled = true
+	env.glow_intensity = 0.48
+	env.glow_bloom = 0.20
+	env.glow_hdr_threshold = 0.80
+	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SCREEN
+	env.tonemap_mode = Environment.TONE_MAPPER_ACES
+	env.tonemap_exposure = 1.0
+	env.adjustment_enabled = true
+	env.adjustment_contrast = 1.06
+	env.adjustment_saturation = 0.82   # 低饱和
+	var we := WorldEnvironment.new()
+	we.environment = env
+	add_child(we)
+
+	# 强侧光 / 逆光：巨构的尺度靠长阴影与边缘光读出来
+	var key := DirectionalLight3D.new()
+	key.light_color = KEY_COLOR
+	key.light_energy = 1.55
+	key.position = Vector3(0.86, 0.30, -0.42).normalized() * 900.0
+	key.shadow_enabled = true
+	key.directional_shadow_max_distance = 1400.0
+	add_child(key)
+	key.look_at(Vector3(0, 120, BODY_Z))
+
+# ------------------------------------------------------------------ 荒原 / 云海
+func _ground() -> void:
+	var root := Node3D.new()
+	root.name = "Terrain"
+	add_child(root)
+	var mi := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = Vector3(6000, 4, 6000)
+	mi.mesh = bm
+	mi.material_override = _mat(GROUND_COL, 0.98)
+	mi.position = Vector3(0, -2.1, -600)
+	root.add_child(mi)
+
+	# 云板：大片扁平体块浮在荒原上，靠高度雾融成云海，不做透明排序
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 20261226
+	var clouds: Array = []
+	for i in range(170):
+		var x := rng.randf_range(-2600, 2600)
+		var z := rng.randf_range(-3200, 600)
+		var w := rng.randf_range(90, 480)
+		var d := w * rng.randf_range(0.25, 0.8)
+		var y := rng.randf_range(12.0, 95.0)
+		var c := MIST.lerp(FOG_COLOR, rng.randf()) * rng.randf_range(0.75, 1.15)
+		clouds.append(_item(Vector3(x, y, z), Vector3(w, rng.randf_range(1.2, 4.0), d), c))
+	_emit(root, clouds, _unit_box(), _mat(Color.WHITE, 1.0, 0.0, true))
+
+# ------------------------------------------------------------------ 主巨构
+func _megastructure() -> void:
+	var root := Node3D.new()
+	root.name = "Megastructure"
+	add_child(root)
+	var items: Array = []
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7731
+	var front := BODY_Z + BODY_D * 0.5
+
+	for s in range(SEG):
+		var cx := -BODY_W * 0.5 + (float(s) + 0.5) * SEG_W
+		# 中段高、两端低：巨构读作「山」而不是「楼」
+		var hh := BODY_H * (0.52 + 0.48 * sin(PI * (float(s) + 0.5) / float(SEG)))
+		var shade := rng.randf_range(0.82, 1.08)
+		var base := CONCRETE * shade
+		items.append(_item(Vector3(cx, hh * 0.5, BODY_Z),
+			Vector3(SEG_W - 2.0, hh, BODY_D), base))
+		# 退台：逐级收窄的冠部，制造不可能的工程尺度
+		for k in range(3):
+			var ky := hh + (float(k) + 0.5) * 11.0
+			var kw := SEG_W * (0.78 - float(k) * 0.20)
+			var kd := BODY_D * (0.80 - float(k) * 0.16)
+			items.append(_item(Vector3(cx, ky, BODY_Z),
+				Vector3(kw, 11.0, kd), base * (0.90 + 0.04 * float(k))))
+		# 竖向肋：把 430m 高的立面切成能被人眼度量的重复单元
+		var ribs := 18
+		for r in range(ribs):
+			var rx := cx - SEG_W * 0.5 + (float(r) + 0.5) * SEG_W / float(ribs)
+			items.append(_item(Vector3(rx, hh * 0.5, front + 1.2),
+				Vector3(2.6, hh, 5.0), base * 0.80))
+		# 凹廊横带：每 26m 一道水平阴影缝
+		var bands := int(hh / 26.0)
+		for b in range(1, bands):
+			items.append(_item(Vector3(cx, float(b) * 26.0, front + 2.0),
+				Vector3(SEG_W, 2.2, 4.0), base * 0.55))
+		# 窗格矩阵：绝大多数是暗洞，极少数还亮着（文明刚离场）
+		var cols := 22
+		var rows := int(hh / 16.0)
+		for c in range(cols):
+			for r in range(rows):
+				var wx := cx - SEG_W * 0.5 + (float(c) + 0.5) * SEG_W / float(cols)
+				var wy := 9.0 + float(r) * 16.0
+				if wy > hh - 8.0:
+					continue
+				var u := rng.randf()
+				var col := Color(0.035, 0.045, 0.055)
+				if u > 0.985:
+					col = Color(1.35, 0.72, 0.32)   # 暖窗，靠 glow 出光晕
+				elif u > 0.94:
+					col = Color(0.085, 0.095, 0.105)
+				items.append(_item(Vector3(wx, wy, front + 1.5),
+					Vector3(SEG_W / float(cols) * 0.42, 6.4, 1.2), col))
+		# 段间伸缩缝：垂直的暗槽
+		items.append(_item(Vector3(cx + SEG_W * 0.5, hh * 0.5, front + 1.0),
+			Vector3(3.2, hh, 3.0), Color(0.055, 0.062, 0.068)))
+
+	# 底部裙房与扶壁：把巨构压进荒原，避免「悬浮的盒子」
+	for s in range(SEG):
+		var cx := -BODY_W * 0.5 + (float(s) + 0.5) * SEG_W
+		items.append(_item(Vector3(cx, 4.0, front + 34.0),
+			Vector3(SEG_W * 0.92, 8.0, 70.0), CONCRETE * 0.72))
+		for k in range(4):
+			var bx := cx - SEG_W * 0.5 + (float(k) + 0.5) * SEG_W / 4.0
+			items.append(_item(Vector3(bx, 24.0, front + 12.0),
+				Vector3(9.0, 48.0, 24.0), CONCRETE * 0.66))
+	_emit(root, items, _unit_box(), _mat(Color.WHITE, 0.94, 0.0, true))
+
+# ------------------------------------------------------------------ 巨环（巨大沉默物体）
+func _arc() -> void:
+	var root := Node3D.new()
+	root.name = "Arc"
+	add_child(root)
+	var items: Array = []
+	var center := Vector3(220.0, -190.0, -1750.0)
+	var radius := 980.0
+	var n := 72
+	# 只留上半段弧线，环心落在画面外，人眼自己补出不可能的尺度
+	for i in range(n):
+		var a := PI * (0.12 + 0.76 * float(i) / float(n - 1))
+		var p := center + Vector3(cos(a) * radius, sin(a) * radius, 0)
+		var tangent := Vector3(-sin(a), cos(a), 0)
+		var q := Quaternion(Vector3.FORWARD, atan2(tangent.y, tangent.x))
+		var c := Color(0.20, 0.225, 0.235).lerp(Color(0.36, 0.375, 0.38), float(i) / float(n))
+		items.append(_item(p, Vector3(radius * PI * 0.76 / float(n) * 1.06, 26.0, 42.0), c, q))
+		# 内侧细肋，读得出构造而不是一根光带
+		if i % 3 == 0:
+			items.append(_item(p + Vector3(-cos(a), -sin(a), 0) * 30.0,
+				Vector3(4.0, 74.0, 46.0), Color(0.13, 0.15, 0.16), q))
+	_emit(root, items, _unit_box(), _mat(Color.WHITE, 0.88, 0.0, true))
+
+# ------------------------------------------------------------------ 无限墙与柱列
+func _wall() -> void:
+	var root := Node3D.new()
+	root.name = "Wall"
+	add_child(root)
+	var items: Array = []
+	items.append(_item(Vector3(0, 13.0, -70.0), Vector3(2600, 26.0, 14.0), CONCRETE * 0.70))
+	for i in range(72):
+		var x := -1300.0 + float(i) * 36.0
+		items.append(_item(Vector3(x, 16.0, -70.0), Vector3(7.0, 32.0, 20.0), CONCRETE * 0.86))
+		# 柱顶灯：远处一串极小光点，也是尺度标尺
+		if i % 6 == 0:
+			items.append(_item(Vector3(x, 33.5, -70.0), Vector3(2.2, 1.6, 2.2),
+				Color(1.1, 0.72, 0.38)))
+	_emit(root, items, _unit_box(), _mat(Color.WHITE, 0.94, 0.0, true))
+
+# ------------------------------------------------------------------ 尺度标尺：一个人
+func _figure() -> void:
+	var root := Node3D.new()
+	root.name = "Figure"
+	add_child(root)
+	var items: Array = []
+	var dark := Color(0.030, 0.036, 0.042)
+	var p := Vector3(14.0, 0.0, 42.0)
+	items.append(_item(p + Vector3(0, 1.02, 0), Vector3(0.45, 0.86, 0.26), dark))     # 躯干
+	items.append(_item(p + Vector3(0, 1.62, 0), Vector3(0.24, 0.24, 0.24), dark))     # 头
+	items.append(_item(p + Vector3(-0.13, 0.30, 0), Vector3(0.16, 0.60, 0.18), dark)) # 左腿
+	items.append(_item(p + Vector3(0.13, 0.30, 0), Vector3(0.16, 0.60, 0.18), dark))  # 右腿
+	items.append(_item(p + Vector3(-0.32, 1.05, 0), Vector3(0.14, 0.72, 0.16), dark)) # 左臂
+	items.append(_item(p + Vector3(0.32, 1.05, 0), Vector3(0.14, 0.72, 0.16), dark))  # 右臂
+	# 一辆同样渺小的车
+	items.append(_item(Vector3(34.0, 0.75, 48.0), Vector3(4.2, 1.5, 1.9), Color(0.055, 0.062, 0.070)))
+	_emit(root, items, _unit_box(), _mat(Color.WHITE, 0.9, 0.0, true))
+
+# ------------------------------------------------------------------ 全屏后期
+const POST_GLSL := "shader_type canvas_item;\n" \
+	+ "uniform sampler2D screen_tex : hint_screen_texture, repeat_disable, filter_linear;\n" \
+	+ "uniform vec2 u_res;\n" \
+	+ "uniform float u_frame;\n" \
+	+ "uniform float u_fade;\n" \
+	+ "uniform float u_letterbox;\n" \
+	+ "uniform float u_vignette;\n" \
+	+ "uniform float u_grain;\n" \
+	+ "uniform float u_chroma;\n" \
+	+ "uniform vec4 u_halo[9];\n" \
+	+ "uniform vec3 u_halocol[9];\n" \
+	+ "uniform int u_halon;\n" \
+	+ "float h12(vec2 p){ vec3 q=fract(vec3(p.xyx)*0.1031); q+=dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }\n" \
+	+ "void fragment(){\n" \
+	+ " vec2 uv=SCREEN_UV; vec2 c=uv-0.5; float r2=dot(c,c);\n" \
+	+ " vec2 off=c*r2*u_chroma*8.0; vec3 col;\n" \
+	+ " col.r=texture(screen_tex,uv+off).r; col.g=texture(screen_tex,uv).g; col.b=texture(screen_tex,uv-off).b;\n" \
+	+ " for(int i=0;i<9;i++){ if(i>=u_halon) break;\n" \
+	+ "  vec2 d=(uv-u_halo[i].xy)*vec2(u_res.x/max(u_res.y,1.0),1.0);\n" \
+	+ "  float q=dot(d,d)/max(u_halo[i].z*u_halo[i].z,0.0001);\n" \
+	+ "  col+=u_halocol[i]*u_halo[i].w/(1.0+q*q); }\n" \
+	+ " col*=1.0-u_vignette*smoothstep(0.08,0.72,r2*1.9);\n" \
+	+ " vec2 gq=uv*u_res/1.8+vec2(u_frame*13.7,u_frame*7.3); vec2 gi=floor(gq),gf=fract(gq);\n" \
+	+ " gf=gf*gf*(3.0-2.0*gf); float fo=u_frame*0.61;\n" \
+	+ " float g2=mix(mix(h12(gi+fo),h12(gi+vec2(1,0)+fo),gf.x),mix(h12(gi+vec2(0,1)+fo),h12(gi+vec2(1,1)+fo),gf.x),gf.y)-0.5;\n" \
+	+ " float g1=h12(uv*u_res+u_frame*17.13)-0.5; float lum=dot(col,vec3(0.33));\n" \
+	+ " col+=(g2*1.7+g1*0.35)*u_grain*(0.55+0.9*(1.0-abs(lum*2.0-0.8)));\n" \
+	+ " col*=u_fade; if(abs(c.y)>0.5-u_letterbox) col=vec3(0.0);\n" \
+	+ " COLOR=vec4(col,1.0);\n" \
+	+ "}\n"
+
+func _post() -> void:
+	var layer := CanvasLayer.new()
+	layer.layer = -1
+	add_child(layer)
+	var rect := ColorRect.new()
+	rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+	rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var sh := Shader.new()
+	sh.code = POST_GLSL
+	post_mat = ShaderMaterial.new()
+	post_mat.shader = sh
+	rect.material = post_mat
+	layer.add_child(rect)
+	var vp := get_viewport().get_visible_rect().size
+	post_mat.set_shader_parameter("u_res", vp)
+	post_mat.set_shader_parameter("u_fade", 1.0)
+	post_mat.set_shader_parameter("u_letterbox", 0.0)
+	post_mat.set_shader_parameter("u_vignette", 0.34)
+	post_mat.set_shader_parameter("u_grain", 0.022)
+	post_mat.set_shader_parameter("u_chroma", 0.0005)
+	post_mat.set_shader_parameter("u_halon", 0)
+	var hv := PackedVector4Array(); hv.resize(9)
+	var hc := PackedVector3Array(); hc.resize(9)
+	post_mat.set_shader_parameter("u_halo", hv)
+	post_mat.set_shader_parameter("u_halocol", hc)
+	# 逆光侧的天光 + 巨构顶部冷灯 + 荒原上的一点余温
+	halos.append({"p": Vector3(820, 300, -1500), "r": 260.0, "c": Color(0.62, 0.55, 0.42)})
+	for k in range(-1, 2):
+		halos.append({"p": Vector3(float(k) * 260.0, BODY_H + 42.0, BODY_Z),
+			"r": 46.0, "c": Color(0.78, 0.82, 0.90)})
+	halos.append({"p": Vector3(14, 2.2, 42), "r": 2.4, "c": Color(1.0, 0.62, 0.30)})
+
+func _update_halos() -> void:
+	if post_mat == null:
+		return
+	var vp := get_viewport().get_visible_rect().size
+	var hv := PackedVector4Array(); hv.resize(9)
+	var hc := PackedVector3Array(); hc.resize(9)
+	var n := 0
+	for hh in halos:
+		if n >= 9:
+			break
+		var wp: Vector3 = hh.p
+		if not cam.is_position_in_frustum(wp):
+			continue
+		var sp := cam.unproject_position(wp)
+		var d := cam.position.distance_to(wp)
+		var rad := clampf(float(hh.r) / maxf(d, 1.0)
+			/ maxf(2.0 * tan(deg_to_rad(cam.fov) * 0.5), 0.01), 0.03, 0.65)
+		hv[n] = Vector4(sp.x / vp.x, sp.y / vp.y, rad, 0.10 * exp(-0.0009 * d))
+		var cc: Color = hh.c
+		hc[n] = Vector3(cc.r, cc.g, cc.b)
+		n += 1
+	post_mat.set_shader_parameter("u_halon", n)
+	post_mat.set_shader_parameter("u_halo", hv)
+	post_mat.set_shader_parameter("u_halocol", hc)
+	post_mat.set_shader_parameter("u_frame", float(frame))
+
+# ------------------------------------------------------------------ 电影分镜
+const TIMELINE := [
+	{"n": "f_void", "s": 0.0, "e": 9.0, "p": [60, 120, 1500], "g": [0, 190, -260],
+		"fov": 32.0, "push": 90.0, "lb": 0.055},
+	{"n": "f_scale", "s": 9.0, "e": 18.0, "p": [40, 8, 130], "g": [14, 2.2, 42],
+		"fov": 58.0, "push": 22.0, "lb": 0.0},
+	{"n": "f_low", "s": 18.0, "e": 27.0, "p": [10, 1.6, 65], "g": [0, 300, -260],
+		"fov": 42.0, "push": 18.0, "lb": 0.0},
+	{"n": "f_edge", "s": 27.0, "e": 35.0, "p": [-25, 4, 20], "g": [60, 120, -260],
+		"fov": 52.0, "push": 30.0, "lb": 0.0},
+	{"n": "f_arc", "s": 35.0, "e": 43.0, "p": [120, 90, 300], "g": [220, 380, -1750],
+		"fov": 44.0, "push": 60.0, "lb": 0.0},
+	{"n": "f_wall", "s": 43.0, "e": 51.0, "p": [-200, 12, 100], "g": [0, 20, -70],
+		"fov": 36.0, "push": 55.0, "lb": 0.0},
+	{"n": "f_top", "s": 51.0, "e": 58.0, "p": [0, 520, 200], "g": [0, 180, -260],
+		"fov": 50.0, "push": 70.0, "lb": 0.0},
+	{"n": "f_away", "s": 58.0, "e": 64.0, "p": [200, 160, 1200], "g": [0, 160, -260],
+		"fov": 30.0, "push": -140.0, "lb": 0.055},
+]
+
+func _eval_shot(ct: float) -> Dictionary:
+	var seg: Dictionary = TIMELINE[TIMELINE.size() - 1]
+	for g in TIMELINE:
+		var gg: Dictionary = g
+		if ct >= float(gg.s) and ct < float(gg.e):
+			seg = gg
+			break
+	var tl: float = ct - float(seg.s)
+	var span: float = float(seg.e) - float(seg.s)
+	var k := _ease3(tl / span)
+	var pa: Array = seg.p
+	var ga: Array = seg.g
+	var p := Vector3(float(pa[0]), float(pa[1]), float(pa[2]))
+	var tg := Vector3(float(ga[0]), float(ga[1]), float(ga[2]))
+	# 缓慢推进：不剪辑、不疯狂运镜，让观众有时间建立尺度
+	p += (tg - p).normalized() * float(seg.push) * k
+	# 只在片头淡入、片尾淡出；分镜之间不黑场，靠缓慢推进建立尺度
+	var fade := 1.0
+	if String(seg.n) == "f_void":
+		fade = _ease3(clampf((tl - 0.2) / 1.8, 0.0, 1.0))
+	elif String(seg.n) == "f_away":
+		fade = 1.0 - _ease3(clampf((tl - 3.2) / 2.6, 0.0, 1.0))
+	return {"name": String(seg.n), "pos": p, "tgt": tg, "fov": float(seg.fov),
+		"fade": fade, "letterbox": float(seg.lb)}
+
+# ------------------------------------------------------------------ 镜头 / HUD
+func _camera_and_hud() -> void:
+	cam = Camera3D.new()
+	cam.fov = 44.0
+	cam.far = 6500.0
+	add_child(cam)
+	_post()
+	var layer := CanvasLayer.new()
+	add_child(layer)
+	hud = Label.new()
+	hud.position = Vector2(18, 18)
+	hud.add_theme_font_size_override("font_size", 26)
+	hud.add_theme_color_override("font_color", Color(0.88, 0.92, 0.96))
+	layer.add_child(hud)
+	shot_btn = Button.new()
+	shot_btn.add_theme_font_size_override("font_size", 22)
+	var vp := get_viewport().get_visible_rect().size
+	shot_btn.position = Vector2(18, vp.y - 78)
+	shot_btn.size = Vector2(320, 56)
+	shot_btn.pressed.connect(_toggle_film)
+	layer.add_child(shot_btn)
+	_sync_btn()
+	_apply_camera()
+
+func _sync_btn() -> void:
+	if shot_btn != null:
+		shot_btn.text = "镜头：电影（点切自由）" if film else "镜头：自由（点回电影）"
+
+func _toggle_film() -> void:
+	film = not film
+	_sync_btn()
+
+func _free_camera() -> void:
+	if film:
+		film = false
+		_sync_btn()
+
+func _target() -> Vector3:
+	return Vector3(0, 150, BODY_Z)
+
+func _drift(p: Vector3, tg: Vector3) -> Vector3:
+	var hd := p.distance_to(tg) * 0.0016
+	var hx := (sin(t * 0.41 + 1.3) + 0.5 * sin(t * 0.93 + 0.4)) * hd
+	var hy := (sin(t * 0.53 + 2.9) + 0.5 * sin(t * 1.11 + 1.7)) * hd * 0.6
+	return Vector3(hx, hy, hx * 0.5)
+
+func _apply_camera() -> void:
+	if film:
+		var sh := _eval_shot(fmod(t, DURATION))
+		shot_name = String(sh.name)
+		cam.fov = float(sh.fov)
+		var p: Vector3 = sh.pos
+		var tg: Vector3 = sh.tgt
+		cam.position = p
+		cam.position.y = maxf(cam.position.y, 0.6)
+		cam.look_at(tg + _drift(p, tg))
+		if post_mat != null:
+			post_mat.set_shader_parameter("u_fade", float(sh.fade))
+			post_mat.set_shader_parameter("u_letterbox", float(sh.letterbox))
+	else:
+		cam.fov = 46.0
+		var d := Vector3(sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch))
+		var tgt := _target()
+		cam.position = tgt + d * dist
+		cam.position.y = maxf(cam.position.y, 0.8)
+		cam.look_at(tgt)
+		if post_mat != null:
+			post_mat.set_shader_parameter("u_fade", 1.0)
+			post_mat.set_shader_parameter("u_letterbox", 0.0)
+
+# ------------------------------------------------------------------ 生命周期
+func _ready() -> void:
+	_world()
+	_ground()
+	_megastructure()
+	_arc()
+	_wall()
+	_figure()
+	_camera_and_hud()
+	fps_t0 = Time.get_ticks_msec()
+	print("[megastructure-vulkan] ready segs=%d duration=%.0f" % [SEG, DURATION])
+
+func _process(delta: float) -> void:
+	if walking:
+		t += delta
+	_apply_camera()
+	_update_halos()
+	frame += 1
+	var now := Time.get_ticks_msec()
+	if now - fps_t0 >= 1000:
+		fps = float(frame) * 1000.0 / float(now - fps_t0)
+		frame = 0
+		fps_t0 = now
+	if hud != null:
+		hud.text = "巨构 · 绝对尺度 · %.0f fps · %s\n拖动转视角 · 双指缩放 · 轻点%s" % [
+			fps, ("电影 " + shot_name) if film else "自由镜头", "暂停" if walking else "继续"]
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventScreenTouch:
+		var st := event as InputEventScreenTouch
+		if st.pressed:
+			touches[st.index] = st.position
+			drag_amount = 0.0
+		else:
+			if touches.size() == 1 and drag_amount < 10.0:
+				walking = not walking
+			touches.erase(st.index)
+	elif event is InputEventScreenDrag:
+		var sd := event as InputEventScreenDrag
+		_free_camera()
+		drag_amount += sd.relative.length()
+		if touches.size() < 2:
+			yaw -= sd.relative.x * 0.004
+			pitch = clampf(pitch + sd.relative.y * 0.003, -0.35, 1.2)
+	elif event is InputEventMouseMotion:
+		if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+			var mm := event as InputEventMouseMotion
+			_free_camera()
+			yaw -= mm.relative.x * 0.004
+			pitch = clampf(pitch + mm.relative.y * 0.003, -0.35, 1.2)
+	elif event is InputEventMouseButton:
+		var mb := event as InputEventMouseButton
+		if mb.pressed and mb.button_index == MOUSE_BUTTON_WHEEL_UP:
+			_free_camera()
+			dist = clampf(dist - 60.0, 60.0, 3000.0)
+		if mb.pressed and mb.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+			_free_camera()
+			dist = clampf(dist + 60.0, 60.0, 3000.0)
+	elif event is InputEventMagnifyGesture:
+		var mg := event as InputEventMagnifyGesture
+		_free_camera()
+		dist = clampf(dist / mg.factor, 60.0, 3000.0)
