@@ -1,5 +1,6 @@
 package io.dsh.workbuddy;
 
+import android.content.ComponentCallbacks2;
 import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
@@ -108,6 +109,10 @@ public class GodotGameActivity extends GodotActivity {
         density = getResources().getDisplayMetrics().density;
         voice = new VoiceInput(this);
         addOverlay();
+        // 不管 18081 通不通都要重新确认前台服务：proot 子进程可以成为孤儿继续监听端口，
+        // 此时 Boot.isUp() 为真但 ServerService 可能已被回收，进程失去前台保护，
+        // 切后台就会被系统连 Godot 引擎一起杀掉。startForegroundService 对已运行服务是幂等的。
+        startServiceChain();
         markLifecycle("GodotGameActivity.onCreate");
     }
 
@@ -143,10 +148,38 @@ public class GodotGameActivity extends GodotActivity {
     protected void onStop() {
         markLifecycle("onStop begin");
         super.onStop();
-        // 后台时把叠加的 WebView 释放干净，避免内存紧张连 Godot 引擎进程一起被回收。
+        // 不在这一帧 destroy WebView：切后台时 Android 正在销毁 VkSurfaceView 的 surface，
+        // 同一帧再释放一个硬件加速的 WebView surface 容易和 Godot 渲染线程撞上原生崩溃。
+        // 让浮窗留着，回来还能接着用；真正内存吃紧时由 onTrimMemory 释放。
+        markLifecycle("onStop done");
+    }
+
+    @Override
+    public void onTrimMemory(int level) {
+        markLifecycle("onTrimMemory " + level);
+        super.onTrimMemory(level);
+        // 只在系统真的开始回收内存时释放叠加的 WebView：UI_HIDDEN 就是切后台那一刻，
+        // 那时 destroy 等于回到原来的同帧竞争。BACKGROUND 及以上 / RUNNING_CRITICAL
+        // 才是内存吃紧，此时释放能避免连 Godot 引擎进程一起被回收。
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND
+                || level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL) {
+            closeWorkbuddy();
+            closeHall();
+        }
+    }
+
+    @Override
+    public void onLowMemory() {
+        markLifecycle("onLowMemory");
+        super.onLowMemory();
         closeWorkbuddy();
         closeHall();
-        markLifecycle("onStop done");
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle outState) {
+        markLifecycle("onSaveInstanceState");
+        super.onSaveInstanceState(outState);
     }
 
     @Override
@@ -155,7 +188,9 @@ public class GodotGameActivity extends GodotActivity {
         closeWorkbuddy();
         closeHall();
         if (voice != null) voice.destroy();
+        markLifecycle("onDestroy before super");
         super.onDestroy();
+        markLifecycle("onDestroy done");
     }
 
     @Override
@@ -635,8 +670,9 @@ public class GodotGameActivity extends GodotActivity {
     /** 冷启动链含 git.tgz 解压 + Web UI 补丁 + git pull(最多60s) + CLI 启动，
      *  原来的 30×700ms≈21s 太短，服务没起来就 loadUrl 会显示「服务没起来」。 */
     private void loadWhenUp(final WebView target, final String url, final int port) {
-        // proot 整条链断了的标志是 18081 不通；一次 spawn 会同时拉起 18082 的 guard。
-        if (!Boot.isUp()) startServiceChain();
+        // 每次开浮窗都重新确认前台服务；重复 startForegroundService 是幂等的。
+        // 只看 Boot.isUp() 不够：孤儿 proot 进程仍监听 18081 时服务可能已经被回收。
+        startServiceChain();
         new Thread(new Runnable() {
             @Override public void run() {
                 boolean up = false;
