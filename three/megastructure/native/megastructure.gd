@@ -45,6 +45,13 @@ const LOOK_SENS := 0.005          # 右拖动 rad/像素，模板同值
 const LOOK_PITCH := 0.004
 const PLAYER_R := 0.8             # 小人贴地碰撞半径（1.8m 高、肩宽 0.45m）
 
+# 光照图烘焙：把全场静态体块栅格化成 XZ 高度场，再一次性算出天空可见度(AO)
+# 与太阳可见度(接触阴影/反弹)，存进一张运行时生成的 RGBA 光照图。
+const BAKE_N := 256
+const BAKE_EXT := 700.0          # 覆盖 x/z ∈ [−700, 700]，约 5.47m 一个 texel
+const BAKE_H := 512.0            # R 通道高度场归一化上限
+const SUN_DIR := Vector3(0.857, 0.299, -0.419)  # 指向强侧光，与 key.position 一致
+
 # 只画左下固定摇杆：右半屏保持干净，MMO 里靠自由滑动转视角而不是第二个摇杆
 class JoystickLayer extends Control:
 	const R := 84.0
@@ -121,6 +128,10 @@ func _emit(parent: Node, items: Array, mesh: Mesh, mat: Material) -> MultiMesh:
 	mm.multimesh = multi
 	mm.material_override = mat
 	parent.add_child(mm)
+	# 建筑用烘焙材质：顺手收下世界空间 AABB，_ready() 统一栅格化进光照图
+	if mat == concrete_mat:
+		for it in items:
+			bake_boxes.append({"p": it.p, "s": it.s, "q": it.q})
 	for i in range(items.size()):
 		var it: Dictionary = items[i]
 		multi.set_instance_transform(i, Transform3D(Basis(it.q).scaled(it.s), it.p))
@@ -206,7 +217,7 @@ func _ground() -> void:
 	var bm := BoxMesh.new()
 	bm.size = Vector3(6000, 4, 6000)
 	mi.mesh = bm
-	mi.material_override = _mat(GROUND_COL, 0.98)
+	mi.material_override = _ground_mat()
 	mi.position = Vector3(0, -2.1, -600)
 	root.add_child(mi)
 
@@ -484,6 +495,8 @@ const CONCRETE_GLSL := "shader_type spatial;\n" \
 	+ "uniform sampler2D u_concrete : repeat_enable, filter_linear_mipmap;\n" \
 	+ "uniform float u_tile;\n" \
 	+ "uniform float u_macro;\n" \
+	+ "uniform sampler2D u_lightmap : repeat_disable, filter_linear;\n" \
+	+ "uniform float u_bake_ext;\n" \
 	+ "varying vec3 v_world;\n" \
 	+ "varying vec3 v_wn;\n" \
 	+ "vec3 tri(vec3 w, vec2 sc) {\n" \
@@ -504,13 +517,21 @@ const CONCRETE_GLSL := "shader_type spatial;\n" \
 	+ "  float vc = w.x > w.z ? v_world.z : v_world.x;\n" \
 	+ "  float vj = abs(fract(vc / 12.0) - 0.5) * 2.0;\n" \
 	+ "  v -= 0.10 * smoothstep(0.96, 0.999, vj);\n" \
+	+ "  vec2 luv = (v_world.xz + vec2(u_bake_ext)) / (2.0 * u_bake_ext);\n" \
+	+ "  vec3 lm = texture(u_lightmap, luv).rgb;\n" \
+	+ "  float ao = clamp(lm.g, 0.35, 1.0);\n" \
+	+ "  float hmask = 1.0 - smoothstep(20.0, 200.0, v_world.y);\n" \
+	+ "  float baked = mix(1.0, ao, hmask);\n" \
 	+ "  vec3 tint = mix(vec3(0.96, 0.97, 1.0), vec3(1.03, 1.0, 0.96), macro);\n" \
-	+ "  ALBEDO = COLOR.rgb * clamp(v, 0.42, 1.45) * tint;\n" \
+	+ "  vec3 gi = mix(vec3(0.94, 0.98, 1.06), vec3(1.06, 1.01, 0.95), clamp(lm.b * baked, 0.0, 1.0));\n" \
+	+ "  ALBEDO = COLOR.rgb * clamp(v, 0.42, 1.45) * tint * mix(0.78, 1.10, baked) * mix(0.90, 1.06, lm.b) * gi;\n" \
 	+ "  ROUGHNESS = 0.92;\n" \
 	+ "  METALLIC = 0.0;\n" \
 	+ "}\n"
 
 var concrete_mat: ShaderMaterial
+var bake_tex: ImageTexture
+var bake_boxes: Array = []
 
 func _make_concrete() -> ImageTexture:
 	const N := 256
@@ -552,8 +573,146 @@ func _concrete_mat() -> ShaderMaterial:
 	m.set_shader_parameter("u_concrete", tex)
 	m.set_shader_parameter("u_tile", 6.0)    # 细颗粒 / 模板缝
 	m.set_shader_parameter("u_macro", 64.0)  # 大尺度风化与浇筑分层，远景读得出来
+	m.set_shader_parameter("u_bake_ext", BAKE_EXT)
+	m.set_shader_parameter("u_lightmap", _lm_or_placeholder())
 	concrete_mat = m
 	return m
+
+# ------------------------------------------------------------------ 光照图烘焙
+# 场景全是 MultiMesh 且 pck 里只有 GDScript，用不了 Godot 的 LightmapGI
+# （它要 UV2 + LightmapGIData 资源文件）。改成运行时把静态体块栅格化成
+# 256² 的 XZ 高度场，再一次性烘焙：R=顶面高度 / G=天空可见度(AO) /
+# B=沿光方向的太阳可见度；shader 按世界坐标取样，等于一张世界空间光照图。
+const GROUND_GLSL := "shader_type spatial;\n" \
+	+ "uniform sampler2D u_lightmap : repeat_disable, filter_linear;\n" \
+	+ "uniform float u_bake_ext;\n" \
+	+ "uniform vec3 u_ground_col;\n" \
+	+ "varying vec3 v_world;\n" \
+	+ "void vertex() {\n" \
+	+ "  v_world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;\n" \
+	+ "}\n" \
+	+ "void fragment() {\n" \
+	+ "  vec2 luv = (v_world.xz + vec2(u_bake_ext)) / (2.0 * u_bake_ext);\n" \
+	+ "  vec3 lm = texture(u_lightmap, luv).rgb;\n" \
+	+ "  float ao = clamp(lm.g, 0.35, 1.0);\n" \
+	+ "  ALBEDO = u_ground_col * mix(0.45, 1.10, ao) * mix(0.88, 1.06, lm.b);\n" \
+	+ "  ROUGHNESS = 0.98;\n" \
+	+ "}\n"
+
+var ground_mat: ShaderMaterial
+var placeholder_lm: ImageTexture
+
+# 几何先于烘焙完成，先给一张「全天空」的 1×1 占位图，_bake_lightmap() 再换真图。
+func _lm_or_placeholder() -> ImageTexture:
+	if bake_tex != null:
+		return bake_tex
+	if placeholder_lm == null:
+		var img := Image.create(1, 1, false, Image.FORMAT_RGBA8)
+		img.set_pixel(0, 0, Color(0.0, 1.0, 1.0, 1.0))
+		placeholder_lm = ImageTexture.create_from_image(img)
+	return placeholder_lm
+
+func _ground_mat() -> ShaderMaterial:
+	if ground_mat != null:
+		return ground_mat
+	var s := Shader.new()
+	s.code = GROUND_GLSL
+	var m := ShaderMaterial.new()
+	m.shader = s
+	m.set_shader_parameter("u_ground_col", Vector3(GROUND_COL.r, GROUND_COL.g, GROUND_COL.b))
+	m.set_shader_parameter("u_bake_ext", BAKE_EXT)
+	m.set_shader_parameter("u_lightmap", _lm_or_placeholder())
+	ground_mat = m
+	return m
+
+func _apply_lightmap() -> void:
+	if concrete_mat != null:
+		concrete_mat.set_shader_parameter("u_lightmap", bake_tex)
+	if ground_mat != null:
+		ground_mat.set_shader_parameter("u_lightmap", bake_tex)
+
+func _bake_lightmap() -> void:
+	var n := BAKE_N
+	var step := 2.0 * BAKE_EXT / float(n)
+	var height := PackedFloat32Array()
+	height.resize(n * n)
+	# 1) 栅格化：按每个实例的旋转后 AABB 覆盖的 texel 写最大顶面高度
+	for b in bake_boxes:
+		var q: Quaternion = b.q
+		var sz: Vector3 = b.s
+		var basis := Basis(q).scaled(sz)
+		var hx := 0.5 * (absf(basis.x.x) + absf(basis.y.x) + absf(basis.z.x))
+		var hy := 0.5 * (absf(basis.x.y) + absf(basis.y.y) + absf(basis.z.y))
+		var hz := 0.5 * (absf(basis.x.z) + absf(basis.y.z) + absf(basis.z.z))
+		var p: Vector3 = b.p
+		if p.x + hx < -BAKE_EXT or p.x - hx > BAKE_EXT \
+				or p.z + hz < -BAKE_EXT or p.z - hz > BAKE_EXT:
+			continue
+		var top := p.y + hy
+		var ix0 := clampi(int(floor((p.x - hx + BAKE_EXT) / step)), 0, n - 1)
+		var ix1 := clampi(int(floor((p.x + hx + BAKE_EXT) / step)), 0, n - 1)
+		var iz0 := clampi(int(floor((p.z - hz + BAKE_EXT) / step)), 0, n - 1)
+		var iz1 := clampi(int(floor((p.z + hz + BAKE_EXT) / step)), 0, n - 1)
+		for iz in range(iz0, iz1 + 1):
+			var row := iz * n
+			for ix in range(ix0, ix1 + 1):
+				var k := row + ix
+				if top > height[k]:
+					height[k] = top
+	# 2) 地平线遮挡：4 个方向 × 3 个半径取最大仰角正切，得天空可见度
+	var sky := PackedFloat32Array()
+	sky.resize(n * n)
+	var dirs := [Vector2(1.0, 0.0), Vector2(-1.0, 0.0), Vector2(0.0, 1.0), Vector2(0.0, -1.0)]
+	var radii := [1.0, 2.0, 4.0]
+	for iz in range(n):
+		for ix in range(n):
+			var k := iz * n + ix
+			var h0 := height[k]
+			var occ := 0.0
+			for d in dirs:
+				var ma := 0.0
+				for r in radii:
+					var sx := clampi(ix + int(roundf(d.x * r)), 0, n - 1)
+					var sy := clampi(iz + int(roundf(d.y * r)), 0, n - 1)
+					var slope: float = maxf(0.0, height[sy * n + sx] - h0) / (r * step)
+					if slope > ma:
+						ma = slope
+				occ += ma
+			sky[k] = clampf(1.0 - 0.85 * occ / float(dirs.size()), 0.0, 1.0)
+	# 3) 沿 SUN_DIR 在高度场里步进，烘焙贴地阴影 / 太阳可见度
+	var sun := PackedFloat32Array()
+	sun.resize(n * n)
+	for iz in range(n):
+		for ix in range(n):
+			var x := -BAKE_EXT + (float(ix) + 0.5) * step
+			var z := -BAKE_EXT + (float(iz) + 0.5) * step
+			var vis := 1.0
+			for i in range(1, 9):
+				var d := float(i) * 20.0
+				var fx := (x + SUN_DIR.x * d + BAKE_EXT) / step
+				var fz := (z + SUN_DIR.z * d + BAKE_EXT) / step
+				if fx < 0.0 or fx >= float(n) or fz < 0.0 or fz >= float(n):
+					break
+				if height[int(fz) * n + int(fx)] > SUN_DIR.y * d:
+					vis = 0.30
+					break
+			sun[iz * n + ix] = vis
+	var img := Image.create(n, n, false, Image.FORMAT_RGBA8)
+	var sky_sum := 0.0
+	var sun_sum := 0.0
+	var occ_cells := 0
+	for iz in range(n):
+		for ix in range(n):
+			var k := iz * n + ix
+			sky_sum += sky[k]
+			sun_sum += sun[k]
+			if height[k] > 1.0:
+				occ_cells += 1
+			img.set_pixel(ix, iz, Color(clampf(height[k] / BAKE_H, 0.0, 1.0), sky[k], sun[k], 1.0))
+	bake_tex = ImageTexture.create_from_image(img)
+	_apply_lightmap()
+	print("[megastructure-bake] boxes=%d lightmap=%dx%d texel=%.2fm sky=%.3f sun=%.3f occ=%d" % [
+		bake_boxes.size(), n, n, step, sky_sum / float(n * n), sun_sum / float(n * n), occ_cells])
 
 # ------------------------------------------------------------------ 全屏后期
 const POST_GLSL := "shader_type canvas_item;\n" \
@@ -861,6 +1020,7 @@ func _ready() -> void:
 	_wall()
 	_figure()
 	_build_blockers()
+	_bake_lightmap()
 	_camera_and_hud()
 	_selfcheck_stick()
 	fps_t0 = Time.get_ticks_msec()

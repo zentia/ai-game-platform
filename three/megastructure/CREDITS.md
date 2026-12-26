@@ -10,12 +10,13 @@
 
 本工程把这套规则写成**程序化几何 + 第三人称漫游**，而不是 AI 出图：所有体块、窗格、柱列、
 巨环、云板与那个 1.8m 的人都在 `native/megastructure.gd` 里由确定性随机生成，无外部资源，
-`native.pck` 只有 36KB（纹理是运行时程序生成的，包里没有贴图资源）。
+`native.pck` 只有 40KB（纹理与光照图都是运行时程序生成的，包里没有贴图资源）。
 
 ## 复用与技术
 
 沿用 `three/walking-block/native/` 的原生复刻骨架：`_mat()` / `_item()` / `_emit()`
-（一个 `MultiMesh` 承载全部实例，顶点色着色；建筑另叠一层世界坐标三平面 shader）、
+（一个 `MultiMesh` 承载全部实例，顶点色着色；建筑叠世界坐标三平面 shader，
+全场再叠一张运行时烘焙的世界空间光照图）、
 `POST_GLSL` 的 `hint_screen_texture`
 全屏后期（体积暖光晕、逆光光束、暗角、颗粒、色差、片头片尾 fade 与 letterbox）、
 `ProceduralSkyMaterial` + 指数/高度雾 + glow + ACES、`_eval_shot()` 电影分镜，
@@ -93,6 +94,40 @@ shader 用 `MODEL_MATRIX`（对 `MultiMesh` 已含实例变换）算出真正的
 `ALBEDO = COLOR.rgb * clamp(v, 0.42, 1.45) * tint` 保留 `MultiMesh.use_colors`
 的实例色（暗窗洞、暖窗、竖向肋、巨环冷灰→暖赭渐变都还在），
 `ROUGHNESS=0.92` / `METALLIC=0`。
+
+## 光照图烘焙（运行时程序化）
+
+Godot 自带的 `LightmapGI` 用不上：它要网格 UV2 和 `LightmapGIData` 资源文件，
+而这里全是 `MultiMesh` + 单文件热重载、pck 里只有 GDScript。所以自己烘焙一张
+**世界空间光照图**：`_emit()` 在建筑材质分支顺手收下每个实例的 `{p,s,q}`，
+`_ready()` 末尾的 `_bake_lightmap()` 一次性把这些静态体块栅格化成
+256² 的 XZ 高度场（覆盖 ±700m、5.47m/texel，旋转实例取 `Basis(q).scaled(s)`
+的世界 AABB 半长），再算两张可见度图，写进运行时生成的 RGBA `ImageTexture`：
+
+| 通道 | 含义 | 算法 |
+| --- | --- | --- |
+| R | 顶面高度 / `BAKE_H=512` | 按实例 AABB 覆盖的 texel 写最大 `p.y+hy` |
+| G | 天空可见度（AO） | 4 方向 × 半径 1/2/4 texel 取最大仰角正切，`1−0.85·occ/4` |
+| B | 太阳可见度（贴地长阴影 / 间接光） | 沿 `SUN_DIR=(0.857,0.299,−0.419)` 步进 8×20m，高度场高于射线即 `0.30` |
+
+烘焙完 `_apply_lightmap()` 把真图塞回混凝土与地面两个 `ShaderMaterial`；
+几何先于烘焙完成，所以两材质先用 `_lm_or_placeholder()` 的 1×1「全天空」占位图。
+`repeat_disable` + `filter_linear`（不生成 mipmap，保住高度场细节），
+按 `v_world.xz` 取样，等于一张按米对齐、跨实例连续的光照图；
+控制台会打 `[megastructure-bake] boxes=… sky=… sun=… occ=…` 便于核对烘焙结果。
+
+混凝土 shader 把烘焙量折成**局部对比度**而不是全局压暗：
+`hmask = 1-smoothstep(20,200,v_world.y)` 让 AO 只在低空生效
+（2D XZ 光照图分不清 430m 墙的顶和底，不做高度修正会把整面墙压黑），
+`baked = mix(1, ao, hmask)`，再乘 `mix(0.78,1.10,baked)`（接触阴影 / 天光）、
+`mix(0.90,1.06,lm.b)`（太阳可见度）与 `gi` —— 由 `lm.b·baked` 在
+冷青 `(0.94,0.98,1.06)` 与暖赭 `(1.06,1.01,0.95)` 之间插值，
+相当于烘焙的间接光色彩溢出，正好接上「赭金逆光 × 青蓝阴影」的色相分离。
+地面 `GROUND_GLSL` 用同一张图做接触阴影 `mix(0.45,1.10,ao)` 与
+`mix(0.88,1.06,lm.b)`，长阴影落在巨构脚下。
+**没有写 `AO` / `AO_LIGHT_AFFECT`**：试过直接喂给 Godot 的内置 AO，
+XZ 光照图会把贴地遮挡套到整面墙，整屏亮度掉到 21.8（`nonBlackRatio` 0.52），
+高度修正后仍掉到 29.4；改成只对 ALBEDO 做局部调制才有对比度而不掉亮度。
 
 ## 第三人称漫游（默认）
 
@@ -235,6 +270,17 @@ node scripts/png-pixels.mjs /root/workspace/shots-fix-base
 node scripts/png-pixels.mjs /root/workspace/shots-fix2-left
 node scripts/png-pixels.mjs /root/workspace/shots-fix2-look
 
+# 光照图烘焙验收：同上三套，另看控制台 [megastructure-bake] 的 sky/sun/occ
+node scripts/godot-shot.mjs --project three/megastructure/native --frames 32 --fps 4 \
+  --out /root/workspace/shots-lm-final-base
+node scripts/godot-shot.mjs --project three/megastructure/native --frames 32 --fps 4 \
+  --out /root/workspace/shots-lm-final-left --godot-args '--wb-stick=left'
+node scripts/godot-shot.mjs --project three/megastructure/native --frames 32 --fps 4 \
+  --out /root/workspace/shots-lm-final-look --godot-args '--wb-stick=look'
+DISPLAY=:99 /root/workspace/.godot-bin/Godot_v4.3-stable_linux.arm64 \
+  --headless --main-pack three/megastructure/native.pck --quit-after 2 -- --wb-collide
+# 应打印：[megastructure-bake] boxes=3762 lightmap=256x256 texel=5.47m sky=0.929 sun=0.884 occ=8486
+
 # 混凝土纹理验收：基线 / 左摇杆 / 右侧拖动，三套都必须 verdict ok
 node scripts/godot-shot.mjs --project three/megastructure/native --frames 32 --fps 4 \
   --out /root/workspace/shots-tex4-base
@@ -349,6 +395,40 @@ look `36.127`，三套 `verdict: ok`，基线仍在动；
 `--main-pack` 导出的 pck 再渲 24 帧无 shader 编译报错，`diff=4.705 / ok`，
 并出现 `[megastructure-hot] swapped to live script`，热重载链路照常。
 
+光照图烘焙验收用同一机位的第 16 帧对比烘焙前（`shots-tex4-base`）与
+烘焙后（`shots-lm-final-base`）：
+
+| 指标 | 烘焙前 | 烘焙后 |
+| --- | --- | --- |
+| 平均亮度 | 37.06 | 39.00 |
+| 亮度标准差 | 35.39 | 35.39 |
+| 建筑区高频能量 | 2.805 | 2.843 |
+| 全屏量化色数 | 131 | 148 |
+| 非黑像素占比 | 0.813 | 0.860 |
+| 冷像素占比 (B−R>12) | 0.024 | 0.083 |
+| 暖像素占比 (R−B>12) | 0.275 | 0.268 |
+
+亮度结构（`lumaStd`）不变、平均亮度只 +1.94，说明**不是靠整体提亮或压暗**；
+量化色数 +13%、非黑占比 +0.047、冷像素占比 3.5 倍，来自 `gi` 按
+`lm.b·baked` 分配的冷青阴影 / 暖赭反弹，正好是烘焙间接光该带来的色相分离。
+分区看逐像素差值（上 / 中 / 下）：上段 p5 −2.8 / p95 +8.4，
+中段 +0.0 / +7.2，下段 +0.7 / +5.3 —— 阴影与反弹是局部的，不是整屏滤镜。
+
+烘焙调参作废过几版：内置 `AO` 直接吃 XZ 光照图（整屏亮度 21.8）、
+高度修正后仍 29.4、把 AO 做成 ALBEDO 强压暗（25.4）、
+半径 2/5/11 texel 的宽范围 AO 把 430m 墙脚遮挡铺满墙面（31.6）。
+最终把半径收到 1/2/4 texel（5.47m/texel → 5/11/22m 的贴地尺度），
+并把烘焙量改成「均值保持的局部对比度 + 色彩溢出」，才有上面的指标。
+`--wb-collide` 结果与纹理版逐字一致；烘焙只是 `_ready()` 里一次 CPU 预计算
+（3762 个盒子的栅格化 + 786k 次 AO 采样 + 524k 次太阳步进），不进每帧循环。
+烘焙版 MMO 自检 base `3.737` / left `7.011` / look `18.910`，三套 `verdict: ok`；
+`--main-pack` pck 渲 24 帧 `5.032 / ok`，无 shader 编译报错，只发生一次冷启动 swap。
+
+一个自检环境陷阱：`three-watch.mjs` 每轮部署都会 bump 目录级 `__build`，
+`boot.gd` 见到变化就 `_swap()` 重建整个 World（`t` 归零）。所以**跑 pck 渲染时
+不要同时改工程文件**，否则一次渲染里出现 3 次 swap，首末帧几乎相同被判
+`static`（实测 `diff=0.018`）；等 `__build` 稳定后重跑就是 `5.032 / ok`。
+
 色彩分级用「亮部均值 (R−B) − 暗部均值 (R−B)」当冷暖分离度，并统计暖像素
 （R−B>12）/ 冷像素（B−R>12）占比与饱和度，全分镜 11 帧抽样（v3 → v4）：
 
@@ -382,10 +462,11 @@ look `36.127`，三套 `verdict: ok`，基线仍在动；
 f120 429→481）。高度雾仍保持 `fog_height=8` / `fog_height_density=0.0022`：
 试过抬到 14 / 26，画面指标几乎不变，就没有引入无谓的参数改动。
 
-`native.pck` 36416B、md5 `d23a6aef48e89fd7d2a9a186107ed7bb`（含修好冷启动的 `boot.gdc`
-与 MMO 操控 + 自动漫游 + 碰撞 + 混凝土纹理版内置脚本），
+`native.pck` 41360B、md5 `c39d4e2d4486ec90cbb8970c160c4f1b`（含修好冷启动的 `boot.gdc`
+与 MMO 操控 + 自动漫游 + 碰撞 + 混凝土纹理 + 光照图烘焙版内置脚本），
 与 `18082/megastructure/native.pck` 一致；
 `18082/megastructure/megastructure.gd` 与本地源码 md5
-`a6e6b457426e81ed21b802a1ee65a54e` 一致。`three-watch.mjs` 会在源码/导出变化后
-自动部署并 bump `__build`，所以这次纹理改动在手机上也会热重载生效
-（纹理是运行时生成的，pck 变大只因为多了 shader 字符串与生成代码，不含贴图资源）。
+`f6e3e21f9f8acf1654f3f1c3c9afbf6b` 一致。`three-watch.mjs` 会在源码/导出变化后
+自动部署并 bump `__build`，所以这次烘焙改动在手机上也会热重载生效
+（纹理与光照图都是运行时生成的，pck 变大只因为多了 shader 字符串与生成代码，
+不含任何贴图资源）。
