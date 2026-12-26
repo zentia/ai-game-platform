@@ -9,8 +9,10 @@
 > 强侧光/逆光 + 超广角 + 缓慢推进。
 
 本工程把这套规则写成**程序化几何 + 第三人称漫游**，而不是 AI 出图：所有体块、窗格、柱列、
-巨环、云板与那个 1.8m 的人都在 `native/megastructure.gd` 里由确定性随机生成，无外部资源，
-`native.pck` 只有 42KB（纹理、光照图、立面阴影图与角色网格都是运行时程序生成的，包里没有贴图资源）。
+巨环与云板都在 `native/megastructure.gd` 里由确定性随机生成，纹理、光照图、立面阴影图也全是
+运行时生成的。`native.pck` 只有 44KB 且只含 GDScript；第三人称角色是部署目录里单独的一份
+`walker.glb`（现成人物模型裁出来的，运行时 HTTP 拉取 + `GLTFDocument` 解析），**不进 pck、
+也不进仓库**，拉不到就退回程序化人形。
 
 ## 复用与技术
 
@@ -27,12 +29,12 @@
   （绝大多数是暗洞，约 1.5% 还亮着暖窗）、伸缩缝；底部裙房与扶壁把它压进荒原。
 * **巨环**：半径 980m、环心在画面外的上半段弧，72 段切线体块 + 内侧细肋。
 * **无限墙**：2600m 长墙 + 72 根柱列 + 每隔 6 根一盏极小柱顶灯，也是尺度标尺。
-* **第三人称 / 尺度标尺**：一个 1.8m 的程序化人形（从 14, 0, 42 出发）既是玩家
+* **第三人称 / 尺度标尺**：一个 1.8m 的带骨架人物（从 14, 0, 42 出发）既是玩家
   也是尺度标尺，旁边一辆 4.2m 的车留在原地。角色不再和建筑共用一个 `MultiMesh`，
-  而是 `Node3D` 关节层级 + 低分段原语网格（详见「角色模型」一节）；
+  主用 `walker.glb` 的 65 骨骼 + `walk` 动画，离线回落 `Node3D` 关节层级 +
+  低分段原语网格（详见「角色模型」一节）；
   `_pose_figure()` 每帧把 `figure_root` 贴到 `figure_pos`、绕 Y 转到 `face_yaw`
-  （移动方向，与相机 `yaw` 分离），再按 `t*2.6` 的步态驱动髋/膝/肩/肘四组关节
-  与 0.035m 起伏。
+  （移动方向，与相机 `yaw` 分离），并按 `walking` 同步 GLB 动画的 `speed_scale`。
   `_step_player()` 把左摇杆向量按相机 `yaw` 拆成
   `fwd`/`right`，以 `WALK_SPEED=1.6` m/s（每秒不到一个身高）驱动小人前后左右极慢移动，
   限制在 ±2400m 荒原内；小人的暖色光晕 `figure_halo` 跟着走。
@@ -163,52 +165,69 @@ XZ 光照图会把贴地遮挡套到整面墙，整屏亮度掉到 21.8（`nonBl
   （阴影更冷青、亮边更暖赭）。地面与 XZ 光照图不变，两张图共用占位图与
   `_apply_lightmap()` 收口；纹理仍全是运行时生成，pck 不含贴图资源。
 
-## 角色模型（运行时程序化人形 + 关节步态 + 接触阴影）
+## 角色模型（现成人物 GLB + 程序化人形回落）
 
-旧模型是 6 个纯黑 `BoxMesh` 实例：躯干、方头、两条腿、两条臂，外加一辆车，
-全部塞进同一个 `MultiMesh`；`_pose_figure()` 每帧改写前 6 个实例变换，
-四肢只能绕自身中心整体转，没有肘/膝，剪影读起来就是一堆积木。
+角色换过三版：最初是 6 个纯黑 `BoxMesh` 实例（躯干、方头、两腿两臂）塞进
+建筑的 `MultiMesh`，四肢只能绕自身中心整体转；第二版改成运行时 `Node3D` 关节层级 +
+低分段原语（33 个 `MeshInstance3D`、背包/肩带/靴子/边缘光、`sin(t*2.6)` 驱动髋膝肩肘
+四组关节、0.035m 起伏、64² 径向 alpha 软接触阴影），比积木像人，但**依然是一堆原语拼的**，
+观感不合格。第三版不再自己造人，改用仓库里现成的人物模型。
 
-新模型仍遵守工程约束（**无外部资源、pck 只放 GDScript、单文件热重载**）：
-`dl/` 里虽有 `joe.glb` / `marta.glb` / `hero-tripo.glb` 等人物资产，但它们是
-gitignored 的下载物（单个 4.7–7.8MB），塞进 pck 会让移动端下载体积涨两个数量级，
-也破坏「改一个 .gd 就能热重载」的链路。所以几何全部在 `_ready()` 里生成：
+### 资产从哪来、为什么不进仓库
 
-* `_char_meshes()` 造三份**共享**的低分段原语：`CylinderMesh`（`top_radius`/
-  `bottom_radius`=0.5、`height`=1、8 段）、`SphereMesh`（`radius`=0.5、
-  `radial_segments`=10、`rings`=6）与单位 `BoxMesh`；`_part()` 用 `scale`
-  直接当米制尺寸，一个角色 33 个 `MeshInstance3D`，原语网格只占 3 份。
-* `Node3D` 关节层级：`figure_root`（位置=`figure_pos`、y 旋转=`face_yaw`）→
-  `figure_body`（起伏/前倾/侧摆）→ 左右 `figure_arm`（肩）→ `figure_elbow`（肘）
-  与左右 `figure_hip`（髋）→ `figure_knee`（膝）、`figure_head`。
-  头、肩、肘、膝、手用球补圆关节缝，圆柱当四肢，躯干/背包/靴子/衣摆用盒。
-  1.8m 身高对得上 `PLAYER_R=0.8`、相机 `look_at` 的 1.35m 与 2.2m 暖光晕。
-* **步态**：`step = sin(t*2.6)`，髋 ±0.42rad 反相、膝 `0.10+0.62*max(0,-swing*2.4)`
-  只向后弯，肩与髋反相 ±0.32rad、肘 0.16 起弯，上身 0.045rad 前倾、
-  0.025rad 侧摆、0.035m 起伏；落脚压低与头部反向微转让循环不机械。
-* **配色与可读性**：冷暗大衣/裤装（0.058/0.070/0.086、0.040/0.048/0.060）、
-  肤色头手、赭金肩带/领口/背包，走近场才看得出装备；`_char_mat()` 给主要部件
-  开 `rim_enabled`（`rim_tint=0.6`）模拟逆光轮廓光。第三人称看到的是背面，
-  所以背包与两条肩带是识别「人」的关键。
-* **软接触阴影**：`_contact_shadow_mat()` 运行时生成 64² 径向 alpha 图，
-  贴在 `PlaneMesh` 上平放于 y=0.02（unshaded + alpha blend、不投影）。
-  近场 CSM 的 `shadow_normal_bias=0.80` 是按 2600m 墙调的，会推开 1.8m 小人的影子，
-  这层贴地 blob 补上脚底压暗。车仍在原位，`_build_blockers()` 的矩形不用改。
+`dl/long-wind/public/assets/models/enemy-spearman.glb` 是上游 `jbang2004/long-wind`
+作者用 Tripo AI 生成的角色（65 骨骼、1 个蒙皮网格、3 张贴图、7 段动画），
+`three/long-wind/UPSTREAM-CREDITS.md` 明确写它**不受 MIT 覆盖、按 Tripo AI 条款使用，
+请勿单独提取或再分发**。仓库既有做法就是二进制不入库：`three/long-wind/build.mjs`
+在部署时按 GitHub tree/raw 把上游素材拉到 gitignored 的 `dl/`。这里照抄这套：
 
-同机位第 16 帧、角色区（x 560…720 / y 360…560）与旧版逐像素对比：
+* `build.mjs`（本工程）由 `three-watch.mjs` 的 `build()` 每轮部署调用，
+  确认 `dl/` 里源模型在（缺则从上游 raw 拉 6.2MB），调
+  `scripts/stage-megastructure-walker.mjs` 的 `trimWalker()` 裁出 `walker.glb`
+  直接写进部署目录；输出不变就不重写，可重复执行。上游拉不到时只跳过角色资产，
+  **不让整轮部署失败**（否则 `__build` 不 bump、热重载也停了），游戏回落程序化人形。
+* `trimWalker()` 是纯函数：只保留 1 个网格 / 1 副骨架 / 1 张 basecolor /
+  `walk` 动画，丢掉法线、ORM 与另外 6 段动画，重建 glTF JSON + BIN（4 字节对齐），
+  6.2MB → 2,984,388B、md5 `03450573f8f20bcd0e3267612c2dca29`。
+  CLI 也可单独跑 `node scripts/stage-megastructure-walker.mjs [输出路径]` 复现。
+* `.gitignore` 忽略 `three/megastructure/walker.glb`，仓库不含任何 Tripo 二进制；
+  `universe-serve.mjs` 的 `.glb → model/gltf-binary` MIME 已就位。
+* 裁掉 ORM 后必须显式写 `metallicFactor=0.0` / `roughnessFactor=0.92`：
+  glTF 默认金属度 1，在这个没有反射探针的场景里人物漫反射为 0，会变一团黑。
 
-| 指标 | 六方块旧模型 | 程序化人形 |
+### 运行时加载
+
+`_figure()` 末尾调 `_load_character()`，从 `CHAR_URL`（与 `boot.gd` 同一个本地服务目录
+`18082/megastructure/walker.glb`）用 `HTTPRequest` 拉字节，成功则 `GLTFDocument.append_from_buffer()`
++ `generate_scene()` 挂到 `figure_root`，`AnimationPlayer.play("walk")`：
+
+* `req.use_threads = true` 是必须的：默认逐帧轮询一次只收 64KB，软件渲染/低帧率下
+  3MB 要几十帧；线程模式后台一次收完再回调，手机上也能立刻出现角色。
+* `CHAR_SCALE=1.84`：上游绑定姿态 AABB 0.98m，缩放后正好 1.8m
+  （实测 `global_aabb` 高 1.8036m），对得上 `PLAYER_R=0.8`、相机 1.35m `look_at`。
+* `CHAR_FACING=PI`：上游模型正面朝 −z，转 PI 对齐 `figure_root` 的 +z 前方，
+  第三人称相机看到的是**背面**（头部肤色占比 0）。
+* `figure_body.visible=false` 让程序化身体退位，贴地软阴影与那辆车继续用；
+  `_pose_figure()` 仍贴 `figure_root` 到 `figure_pos`/`face_yaw`，并按
+  `walking` 设 `char_ap.speed_scale`，暂停时世界时间与 `walk` 动画一起停。
+* 网络失败 / HTTP 非 200 / glTF 解析失败都打印 `keep procedural` 并保留程序化人形，
+  离线照样能玩；pck 仍只有 GDScript，热重载仍是改一个 `.gd` 就换画面。
+
+同机位角色区（x 560…720 / y 360…560）逐像素对比程序化人形与 GLB：
+
+| 指标（f0 / f16 / f31） | 程序化人形 | GLB 人物 |
 | --- | --- | --- |
-| 区域量化色数（f0 / f16 / f31） | 14 / 14 / 15 | 71 / 81 / 72 |
-| 区域亮度标准差 | 9.03 | 13.60 |
-| 区域帧间动作差（f0→f8） | 1.82 | 2.86 |
-| 区域平均亮度 | 26.60 | 27.86 |
+| 区域量化色数 | 71 / 81 / 72 | 258 / 301 / 307 |
+| 区域亮度标准差 | 13.75 / 13.60 / 13.88 | 28.37 / 33.10 / 35.31 |
+| 区域帧间动作差（f0→f8） | 2.86 | 16.97 |
+| 区域平均亮度 | 28.08 / 27.86 / 27.81 | 36.27 / 40.22 / 42.38 |
 
-区域色数 5 倍、标准差 +51%、动作差 +57%，而平均亮度只 +1.26 ⇒ 多出来的是
-轮廓/装备/步态细节，不是把小人调亮。全屏三套 MMO 自检 base `10.403` /
-left `11.183` / look `37.239` 全 `verdict: ok`（旧版 8.285 / 11.163 / 37.343），
-`--wb-collide` 逐字不变，`--main-pack` pck 渲 24 帧 `9.627 / ok`、
-无 shader 编译报错、只一次冷启动 swap。
+色数约 3.7 倍、标准差约 2.4 倍、步态动作差近 6 倍，不再是低分段原语的平滑色块，
+而是有贴图、装备与骨骼动画的真人剪影。全屏三套 MMO 自检 base `11.176` /
+left `11.709` / look `37.241` 全 `verdict: ok`，`--wb-collide` 逐字不变，
+`--main-pack` pck 渲 24 帧 `10.374 / ok`、无 shader 编译报错、只一次冷启动 swap，
+日志两次（内置脚本 + 冷启动 swap 后）都出现
+`[megastructure-char] loaded bytes=2984388 bones=65 walk=2.33333325386047`。
 
 ## 第三人称漫游（默认）
 
@@ -361,6 +380,21 @@ node scripts/godot-shot.mjs --project three/megastructure/native --frames 32 --f
 node scripts/png-pixels.mjs /root/workspace/shots-char-base
 node scripts/png-pixels.mjs /root/workspace/shots-char-left
 node scripts/png-pixels.mjs /root/workspace/shots-char-look
+
+# GLB 人物验收：先部署角色资产（build.mjs 也会由 three-watch 自动调用）
+node three/megastructure/build.mjs /root/workspace/godot-web/megastructure
+curl -s -o /dev/null -w 'walker.glb %{http_code} %{size_download}\n' \
+  http://127.0.0.1:18082/megastructure/walker.glb
+node scripts/godot-shot.mjs --project three/megastructure/native --frames 32 --fps 4 \
+  --out /root/workspace/shots-glb-base
+node scripts/godot-shot.mjs --project three/megastructure/native --frames 32 --fps 4 \
+  --out /root/workspace/shots-glb-left --godot-args '--wb-stick=left'
+node scripts/godot-shot.mjs --project three/megastructure/native --frames 32 --fps 4 \
+  --out /root/workspace/shots-glb-look --godot-args '--wb-stick=look'
+node scripts/png-pixels.mjs /root/workspace/shots-glb-base
+node scripts/png-pixels.mjs /root/workspace/shots-glb-left
+node scripts/png-pixels.mjs /root/workspace/shots-glb-look
+# 应打印：[megastructure-char] loaded bytes=2984388 bones=65 walk=2.33333325386047
 
 # 立面阴影烘焙 + 近场 CSM 验收：同上三套
 node scripts/godot-shot.mjs --project three/megastructure/native --frames 32 --fps 4 \
@@ -589,11 +623,12 @@ A/B 拆开看：`shadow=1.0` 关掉立面图只留 CSM 收窄时色数 270、std
 f120 429→481）。高度雾仍保持 `fog_height=8` / `fog_height_density=0.0022`：
 试过抬到 14 / 26，画面指标几乎不变，就没有引入无谓的参数改动。
 
-`native.pck` 42496B、md5 `a1396042090abd229b13bcb80213e558`（含修好冷启动的 `boot.gdc`
+`native.pck` 44256B、md5 `d33a80845030456589af4d07e580ffe6`（含修好冷启动的 `boot.gdc`
 与 MMO 操控 + 自动漫游 + 碰撞 + 混凝土纹理 + 光照图烘焙 + 立面阴影烘焙 +
-近场 CSM + 程序化人形角色版内置脚本），与 `18082/megastructure/native.pck` 一致；
+近场 CSM + GLB 角色加载 + 程序化人形回落版内置脚本），与 `18082/megastructure/native.pck` 一致；
 `18082/megastructure/megastructure.gd` 与本地源码 md5
-`2b5f45690cae1d4a739d25081eaf6c53` 一致。`three-watch.mjs` 会在源码/导出变化后
-自动部署并 bump `__build`，所以这次阴影改动在手机上也会热重载生效
-（纹理、两张光照图与角色网格都是运行时生成的，pck 体积变化只来自 GDScript 代码
-（含 shader 字符串与生成代码），不含任何贴图资源）。
+`10c4dbd6e0c8809da7806ded1f4f829a` 一致。`three-watch.mjs` 会在源码/导出变化后
+自动部署并 bump `__build`，所以这次角色改动在手机上也会热重载生效
+（纹理与两张光照图是运行时生成的，pck 体积变化只来自 GDScript 代码
+（含 shader 字符串与生成代码），不含任何贴图资源；`walker.glb` 由 `build.mjs`
+部署到同一目录，运行时 HTTP 拉取，既不进 pck 也不进仓库）。

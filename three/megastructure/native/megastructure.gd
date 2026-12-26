@@ -45,6 +45,12 @@ const STICK_ZONE := 0.4           # 屏幕左侧 40% 归属移动摇杆（模板
 const LOOK_SENS := 0.005          # 右拖动 rad/像素，模板同值
 const LOOK_PITCH := 0.004
 const PLAYER_R := 0.8             # 小人贴地碰撞半径（1.8m 高、肩宽 0.45m）
+# 角色用现成的人物 GLB：与 boot.gd 同一个本地服务目录，运行时 HTTP 拉字节后
+# 交给 GLTFDocument 解析（设备内嵌的就是完整 Godot，gltf 模块在）。pck 不放二进制，
+# 拉不到就退回程序化人形，离线照样能玩。
+const CHAR_URL := "http://127.0.0.1:18082/megastructure/walker.glb"
+const CHAR_SCALE := 1.84          # 上游模型绑定姿态 0.98m，缩到 1.8m
+const CHAR_FACING := PI          # 上游模型正面为 −z，转 PI 对齐 figure_root 的 +z 前方
 
 # 光照图烘焙：把全场静态体块栅格化成 XZ 高度场，再一次性算出天空可见度(AO)
 # 与太阳可见度(接触阴影/反弹)，存进一张运行时生成的 RGBA 光照图。
@@ -106,6 +112,7 @@ var figure_hip: Array = []       # 左右髋 pivot
 var figure_knee: Array = []      # 左右膝 pivot
 var figure_arm: Array = []       # 左右肩 pivot
 var figure_elbow: Array = []     # 左右肘 pivot
+var char_ap: AnimationPlayer     # GLB 角色的 walk 动画
 var cloud_mm: MultiMesh
 var cloud_items: Array = []
 
@@ -524,14 +531,54 @@ func _figure() -> void:
 	# 那辆同样渺小的车仍在原位，_build_blockers() 里的矩形与它对应
 	var car := _pivot(root, Vector3(34.0, 0.0, 48.0))
 	_part(car, box, _char_mat(Color(0.055, 0.062, 0.070)), Vector3(0, 0.75, 0), Vector3(4.2, 1.5, 1.9))
+	_load_character()
+
+# 现成人物 GLB 异步加载：成功就替换程序化身体，失败/离线保留程序化人形。
+func _load_character() -> void:
+	var req := HTTPRequest.new()
+	req.timeout = 8.0
+	# 默认逐帧轮询一次只收 64KB，软件渲染/低帧率时 3MB 要几十帧；
+	# 线程模式下后台一次收完再回调，手机上也能立刻出现角色。
+	req.use_threads = true
+	add_child(req)
+	req.request_completed.connect(_on_character)
+	if req.request(CHAR_URL) != OK:
+		print("[megastructure-char] request failed, keep procedural figure")
+
+func _on_character(result: int, code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
+	if result != HTTPRequest.RESULT_SUCCESS or code != 200:
+		print("[megastructure-char] http failed result=%d code=%d, keep procedural" % [result, code])
+		return
+	var doc := GLTFDocument.new()
+	var state := GLTFState.new()
+	if doc.append_from_buffer(body, "", state) != OK:
+		print("[megastructure-char] gltf parse failed, keep procedural")
+		return
+	var sc: Node3D = doc.generate_scene(state)
+	if sc == null or figure_root == null or not is_instance_valid(figure_root):
+		return
+	sc.scale = Vector3.ONE * CHAR_SCALE
+	sc.rotation.y = CHAR_FACING
+	figure_root.add_child(sc)
+	figure_body.visible = false     # 程序化身体退位，贴地软阴影继续用
+	char_ap = sc.find_child("AnimationPlayer", true, false) as AnimationPlayer
+	if char_ap != null:
+		char_ap.play("walk")
+	var sk := sc.find_child("Skeleton3D", true, false) as Skeleton3D
+	print("[megastructure-char] loaded bytes=%d bones=%d walk=%s" % [
+		body.size(), sk.get_bone_count() if sk != null else 0,
+		char_ap.get_animation("walk").length if char_ap != null and char_ap.has_animation("walk") else 0.0])
 
 # 第三人称下这个 1.8m 的小人既是玩家也是尺度标尺：根部绕 Y 转到 face_yaw（移动方向），
-# 髋/膝/肩/肘四组关节按步态相位摆动，落脚时上身起伏、侧摆、前倾。
+# GLB 到位时由骨骼动画走，程序化身体的髋/膝/肩/肘步态只作为离线回落（此时才可见）。
 func _pose_figure() -> void:
 	if figure_root == null:
 		return
 	figure_root.position = figure_pos
 	figure_root.rotation.y = face_yaw
+	# 暂停时世界时间与 GLB 的 walk 动画一起停
+	if char_ap != null:
+		char_ap.speed_scale = 1.0 if walking else 0.0
 	var step := sin(t * 2.6)
 	figure_body.position.y = 0.035 * absf(step)
 	figure_body.rotation.x = 0.045 - 0.02 * absf(step)
