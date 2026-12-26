@@ -196,19 +196,22 @@ public final class Boot {
      *  并用 MutationObserver 防止 PEe() 的 setProperty 把 important 声明降级。
      *  横屏另外清掉浏览器工具栏叠加量和 composer 底部 padding。
      *  实测「输入框下面很大留白」是 .welcome-guide-hero：欢迎页在输入框下方挂了一整块引导卡片
-     *  （横屏 184px / 竖屏 443px），把输入框顶到上半屏，看起来就是一大片空白，直接隐藏。 */
+     *  （横屏 184px / 竖屏 443px），把输入框顶到上半屏，看起来就是一大片空白，直接隐藏。
+     *  隐藏后欢迎态 .skin-chat-workspace 带 justify-center 把 composer 居中，
+     *  剩余空间全落在它下面（实测还差 234px），所以按 data-mod-chat-state=empty 给 composer 加 margin-top:auto（auto margin 优先于 justify-content）把它推到底。 */
     private static final String IME_VIEWPORT_PATCH =
-            "<style data-workbuddy-ime-viewport=\"3\">\n"
+            "<style data-workbuddy-ime-viewport=\"4\">\n"
             + ".app-viewport{height:var(--app-visible-height,100dvh)!important}\n"
             + ":root{--app-visible-height:100lvh!important}\n"
             + ".welcome-guide,.welcome-guide-hero,.welcome-guide-reopen{display:none!important}\n"
+            + ".skin-chat-workspace[data-mod-chat-state=\"empty\"] .composer-stack{margin-top:auto!important}\n"
             + "@media (orientation:landscape){\n"
             + ":root{--app-safe-bottom:0px!important;--browser-toolbar-overlap:0px!important}\n"
             + ".composer-stack,.composer-stack-hero,.channel-composer{padding-bottom:8px!important}\n"
             + ".chat-scroll-to-latest{bottom:16px!important}\n"
             + "}\n"
             + "</style>\n"
-            + "<script data-workbuddy-ime-viewport=\"3\">\n"
+            + "<script data-workbuddy-ime-viewport=\"4\">\n"
             + "(function(){\n"
             + "  var root=document.documentElement,KEY='--app-visible-height',VAL='100lvh';\n"
             + "  function lock(){if(root.style.getPropertyValue(KEY)!==VAL"
@@ -519,7 +522,7 @@ public final class Boot {
             // 补丁带版本号：升级时先剥掉旧版 style/script 块再注入当前版，避免两个版本互相打架；
             // 已是当前版就什么都不做，防止每次启动重复追加把 index.html 撑大。
             boolean avatar = !s.contains("data-workbuddy-hide-bot-avatar=\"3\"");
-            boolean ime = !s.contains("data-workbuddy-ime-viewport=\"3\"");
+            boolean ime = !s.contains("data-workbuddy-ime-viewport=\"4\"");
             if (avatar || ime) {
                 s = stripPatchBlocks(s, "data-workbuddy-hide-bot-avatar");
                 s = stripPatchBlocks(s, "data-workbuddy-ime-viewport");
