@@ -193,7 +193,18 @@ func _world() -> void:
 	key.light_energy = 1.55
 	key.position = Vector3(0.86, 0.30, -0.42).normalized() * 900.0
 	key.shadow_enabled = true
-	key.directional_shadow_max_distance = 1400.0
+	# 手机上的大尺度场景不能让一盏 4-split CSM 从 0.16m 的小人一路管到 2600m 的墙：
+	# 1400m 范围、split 0.1/0.2/0.5 会把 4096² atlas 摊薄到几十 cm/texel，
+	# 再叠默认 2m 的 normal_bias，立面上就是 acne 与脱离的接触阴影。
+	# 所以实时阴影只管近场（小人 / 车 / 脚下的地），远场巨构阴影交给烘焙立面图。
+	key.directional_shadow_max_distance = 90.0
+	key.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+	key.directional_shadow_split_1 = 0.25
+	key.directional_shadow_split_2 = 0.50
+	key.directional_shadow_split_3 = 0.75
+	key.shadow_normal_bias = 0.80
+	key.shadow_bias = 0.05
+	key.shadow_blur = 2.0
 	add_child(key)
 	key.look_at(Vector3(0, 120, BODY_Z))
 
@@ -496,7 +507,9 @@ const CONCRETE_GLSL := "shader_type spatial;\n" \
 	+ "uniform float u_tile;\n" \
 	+ "uniform float u_macro;\n" \
 	+ "uniform sampler2D u_lightmap : repeat_disable, filter_linear;\n" \
+	+ "uniform sampler2D u_facade : repeat_disable, filter_linear;\n" \
 	+ "uniform float u_bake_ext;\n" \
+	+ "uniform float u_facade_h;\n" \
 	+ "varying vec3 v_world;\n" \
 	+ "varying vec3 v_wn;\n" \
 	+ "vec3 tri(vec3 w, vec2 sc) {\n" \
@@ -522,15 +535,22 @@ const CONCRETE_GLSL := "shader_type spatial;\n" \
 	+ "  float ao = clamp(lm.g, 0.35, 1.0);\n" \
 	+ "  float hmask = 1.0 - smoothstep(20.0, 200.0, v_world.y);\n" \
 	+ "  float baked = mix(1.0, ao, hmask);\n" \
+	+ "  float fsun = 1.0;\n" \
+	+ "  if (w.z > 0.40) {\n" \
+	+ "    vec2 fuv = vec2((v_world.x + u_bake_ext) / (2.0 * u_bake_ext), v_world.y / u_facade_h);\n" \
+	+ "    fsun = texture(u_facade, fuv).r;\n" \
+	+ "  }\n" \
+	+ "  float shadow = mix(0.92, 1.14, fsun);\n" \
 	+ "  vec3 tint = mix(vec3(0.96, 0.97, 1.0), vec3(1.03, 1.0, 0.96), macro);\n" \
-	+ "  vec3 gi = mix(vec3(0.94, 0.98, 1.06), vec3(1.06, 1.01, 0.95), clamp(lm.b * baked, 0.0, 1.0));\n" \
-	+ "  ALBEDO = COLOR.rgb * clamp(v, 0.42, 1.45) * tint * mix(0.78, 1.10, baked) * mix(0.90, 1.06, lm.b) * gi;\n" \
+	+ "  vec3 gi = mix(vec3(0.94, 0.98, 1.06), vec3(1.06, 1.01, 0.95), clamp(lm.b * baked * fsun, 0.0, 1.0));\n" \
+	+ "  ALBEDO = COLOR.rgb * clamp(v, 0.42, 1.45) * tint * mix(0.78, 1.10, baked) * mix(0.90, 1.06, lm.b) * gi * shadow;\n" \
 	+ "  ROUGHNESS = 0.92;\n" \
 	+ "  METALLIC = 0.0;\n" \
 	+ "}\n"
 
 var concrete_mat: ShaderMaterial
 var bake_tex: ImageTexture
+var facade_tex: ImageTexture
 var bake_boxes: Array = []
 
 func _make_concrete() -> ImageTexture:
@@ -574,7 +594,9 @@ func _concrete_mat() -> ShaderMaterial:
 	m.set_shader_parameter("u_tile", 6.0)    # 细颗粒 / 模板缝
 	m.set_shader_parameter("u_macro", 64.0)  # 大尺度风化与浇筑分层，远景读得出来
 	m.set_shader_parameter("u_bake_ext", BAKE_EXT)
+	m.set_shader_parameter("u_facade_h", BAKE_H)
 	m.set_shader_parameter("u_lightmap", _lm_or_placeholder())
+	m.set_shader_parameter("u_facade", _lm_or_placeholder())
 	concrete_mat = m
 	return m
 
@@ -608,7 +630,7 @@ func _lm_or_placeholder() -> ImageTexture:
 		return bake_tex
 	if placeholder_lm == null:
 		var img := Image.create(1, 1, false, Image.FORMAT_RGBA8)
-		img.set_pixel(0, 0, Color(0.0, 1.0, 1.0, 1.0))
+		img.set_pixel(0, 0, Color(1.0, 1.0, 1.0, 1.0))
 		placeholder_lm = ImageTexture.create_from_image(img)
 	return placeholder_lm
 
@@ -628,8 +650,81 @@ func _ground_mat() -> ShaderMaterial:
 func _apply_lightmap() -> void:
 	if concrete_mat != null:
 		concrete_mat.set_shader_parameter("u_lightmap", bake_tex)
+		concrete_mat.set_shader_parameter("u_facade", facade_tex)
 	if ground_mat != null:
 		ground_mat.set_shader_parameter("u_lightmap", bake_tex)
+
+# 立面阴影图：XZ 光照图只有「顶面高度」，表达不了垂直立面上谁被谁挡。
+# 再烘一张按 (x,y) 索引的正交立面图，覆盖 x ∈ ±700m、y ∈ [0,512m]：
+# R = 从该立面点沿 SUN_DIR 能否看见太阳（0.30 阴影 / 1.0 亮）。
+# 逆光机位下巨构正面本来就背光，烘焙后主体稳定处于阴影、冠部与 +x 边缘见光，
+# 不再靠 4-split CSM 在 900m 立面上硬算（那正是 acne / 条纹 / 接触阴影脱离的来源）。
+func _bake_facade() -> void:
+	var n := BAKE_N
+	var step := 2.0 * BAKE_EXT / float(n)
+	var dy := BAKE_H / float(n)
+	var depth := PackedFloat32Array()
+	depth.resize(n * n)
+	for k in range(n * n):
+		depth[k] = -10000.0
+	# 1) 栅格化「最靠前的立面表面 z」，只收主巨构立面（排除无限墙与巨环）
+	for b in bake_boxes:
+		var q: Quaternion = b.q
+		var sz: Vector3 = b.s
+		var basis := Basis(q).scaled(sz)
+		var hx := 0.5 * (absf(basis.x.x) + absf(basis.y.x) + absf(basis.z.x))
+		var hy := 0.5 * (absf(basis.x.y) + absf(basis.y.y) + absf(basis.z.y))
+		var hz := 0.5 * (absf(basis.x.z) + absf(basis.y.z) + absf(basis.z.z))
+		var p: Vector3 = b.p
+		var zf := p.z + hz
+		if zf < -400.0 or zf > -100.0:
+			continue
+		if p.x + hx < -BAKE_EXT or p.x - hx > BAKE_EXT \
+				or p.y + hy < 0.0 or p.y - hy > BAKE_H:
+			continue
+		var ix0 := clampi(int(floor((p.x - hx + BAKE_EXT) / step)), 0, n - 1)
+		var ix1 := clampi(int(floor((p.x + hx + BAKE_EXT) / step)), 0, n - 1)
+		var iy0 := clampi(int(floor((p.y - hy) / dy)), 0, n - 1)
+		var iy1 := clampi(int(floor((p.y + hy) / dy)), 0, n - 1)
+		for iy in range(iy0, iy1 + 1):
+			var row := iy * n
+			for ix in range(ix0, ix1 + 1):
+				var k := row + ix
+				if zf > depth[k]:
+					depth[k] = zf
+	# 2) 每个立面 texel 沿 SUN_DIR 步进，与深度图比较得烘焙阴影
+	var img := Image.create(n, n, false, Image.FORMAT_RGBA8)
+	var lit := 0
+	var surf := 0
+	var slit := 0
+	for iy in range(n):
+		var y := (float(iy) + 0.5) * dy
+		for ix in range(n):
+			var x := -BAKE_EXT + (float(ix) + 0.5) * step
+			var z0 := depth[iy * n + ix]
+			var vis := 1.0
+			if z0 > -9000.0:
+				for i in range(1, 13):
+					var d := float(i) * 18.0
+					var qx := x + SUN_DIR.x * d
+					var qy := y + SUN_DIR.y * d
+					var qz := z0 + 1.5 + SUN_DIR.z * d
+					if qx < -BAKE_EXT or qx > BAKE_EXT or qy < 0.0 or qy > BAKE_H:
+						break
+					var jx := clampi(int((qx + BAKE_EXT) / step), 0, n - 1)
+					var jy := clampi(int(qy / dy), 0, n - 1)
+					if depth[jy * n + jx] > qz:
+						vis = 0.30
+						break
+			if z0 > -9000.0:
+				surf += 1
+				if vis > 0.9:
+					slit += 1
+			if vis > 0.9:
+				lit += 1
+			img.set_pixel(ix, iy, Color(vis, vis, vis, 1.0))
+	facade_tex = ImageTexture.create_from_image(img)
+	print("[megastructure-facade] lightmap=%dx%d lit=%d/%d surface=%d lit_surface=%d" % [n, n, lit, n * n, surf, slit])
 
 func _bake_lightmap() -> void:
 	var n := BAKE_N
@@ -1020,6 +1115,7 @@ func _ready() -> void:
 	_wall()
 	_figure()
 	_build_blockers()
+	_bake_facade()
 	_bake_lightmap()
 	_camera_and_hud()
 	_selfcheck_stick()

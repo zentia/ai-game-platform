@@ -10,13 +10,13 @@
 
 本工程把这套规则写成**程序化几何 + 第三人称漫游**，而不是 AI 出图：所有体块、窗格、柱列、
 巨环、云板与那个 1.8m 的人都在 `native/megastructure.gd` 里由确定性随机生成，无外部资源，
-`native.pck` 只有 40KB（纹理与光照图都是运行时程序生成的，包里没有贴图资源）。
+`native.pck` 只有 43KB（纹理、光照图与立面阴影图都是运行时程序生成的，包里没有贴图资源）。
 
 ## 复用与技术
 
 沿用 `three/walking-block/native/` 的原生复刻骨架：`_mat()` / `_item()` / `_emit()`
 （一个 `MultiMesh` 承载全部实例，顶点色着色；建筑叠世界坐标三平面 shader，
-全场再叠一张运行时烘焙的世界空间光照图）、
+全场再叠两张运行时烘焙的世界空间光照图：XZ 天空/太阳可见度 + 正交立面阴影）、
 `POST_GLSL` 的 `hint_screen_texture`
 全屏后期（体积暖光晕、逆光光束、暗角、颗粒、色差、片头片尾 fade 与 letterbox）、
 `ProceduralSkyMaterial` + 指数/高度雾 + glow + ACES、`_eval_shot()` 电影分镜，
@@ -128,6 +128,39 @@ Godot 自带的 `LightmapGI` 用不上：它要网格 UV2 和 `LightmapGIData` �
 **没有写 `AO` / `AO_LIGHT_AFFECT`**：试过直接喂给 Godot 的内置 AO，
 XZ 光照图会把贴地遮挡套到整面墙，整屏亮度掉到 21.8（`nonBlackRatio` 0.52），
 高度修正后仍掉到 29.4；改成只对 ALBEDO 做局部调制才有对比度而不掉亮度。
+
+## 实时阴影收窄 + 立面阴影烘焙
+
+**是 CSM**：Godot 4.3 的 `DirectionalLight3D` 默认 `directional_shadow_mode=2`
+即 `SHADOW_PARALLEL_4_SPLITS`（PSSM / 4 级级联阴影），4096² atlas、
+默认 `shadow_bias=0.1` / `shadow_normal_bias=2.0` / `shadow_blur=1.0`。
+原来把 `directional_shadow_max_distance` 拉到 1400m、split 用 0.1/0.2/0.5，
+等于让同一套级联从 0.16m 的小人腿一路管到 2600m 的无限墙和 430m 的立面：
+近处 split 140m、最远 split 700m，2048² 每级摊到几十 cm/texel，
+2m 的 normal_bias 又让接触阴影整体脱离物体，斜向 `look_at` 的光源方向
+在正交投影下最容易出 acne 与条纹 —— 这就是「阴影质量很差」的来源。
+
+按手机上大尺度场景的常规做法改成**近场 CSM + 远场烘焙**：
+
+* 实时阴影只留 `directional_shadow_max_distance=90.0`，split 均分成
+  0.25/0.50/0.75（22.5 / 45 / 67.5 / 90m），服务 1.8m 小人、车与脚下荒原；
+  `shadow_normal_bias=0.80` / `shadow_bias=0.05` / `shadow_blur=2.0`。
+  0.35 太小写实但会出 acne（实测全屏高频能量 7.289、非黑占比掉到 0.7485），
+  2.0 又太保守（41.87 / 0.8702），0.80 是两者之间。
+* 远场巨构的立面阴影独立烘焙成第二张图 `_bake_facade()`：
+  按 `(x,y)` 索引的 256² 正交立面图，覆盖 x ∈ ±700m、y ∈ [0,512m]。
+  先把 `bake_boxes` 里 `z_front ∈ [−400,−100]` 的体块（主巨构本体 / 退台 /
+  裙房 / 扶壁 / 肋 / 窗格，排除无限墙与巨环）栅格化成「最靠前的表面 z」深度图，
+  再对每个表面 texel 从表面前 1.5m 沿 `SUN_DIR` 步进 12×18m，
+  与深度图比较得出太阳可见度（0.30 阴影 / 1.0 亮），写进 R 通道。
+  逆光机位下正面本来就背光，烘焙结果 `surface=31373 / lit_surface=1614`
+  （95% 立面在阴影里、只有冠部与 +x 边缘见光），正好是稳定、无锯齿的
+  「暗主体 + 亮轮廓」，而不是 CSM 在 900m 立面上硬算出来的闪烁条纹。
+* 混凝土 shader 对 z 朝向面（`w.z>0.40`）按
+  `(v_world.x+BAKE_EXT)/(2·BAKE_EXT), v_world.y/BAKE_H` 取 `u_facade.r`，
+  折成 `mix(0.92,1.14,fsun)` 乘进 ALBEDO，并让 `gi` 的色彩溢出也乘 `fsun`
+  （阴影更冷青、亮边更暖赭）。地面与 XZ 光照图不变，两张图共用占位图与
+  `_apply_lightmap()` 收口；纹理仍全是运行时生成，pck 不含贴图资源。
 
 ## 第三人称漫游（默认）
 
@@ -269,6 +302,15 @@ node scripts/godot-shot.mjs --project three/megastructure/native --frames 32 --f
 node scripts/png-pixels.mjs /root/workspace/shots-fix-base
 node scripts/png-pixels.mjs /root/workspace/shots-fix2-left
 node scripts/png-pixels.mjs /root/workspace/shots-fix2-look
+
+# 立面阴影烘焙 + 近场 CSM 验收：同上三套
+node scripts/godot-shot.mjs --project three/megastructure/native --frames 32 --fps 4 \
+  --out /root/workspace/shots-fac-final-base
+node scripts/godot-shot.mjs --project three/megastructure/native --frames 32 --fps 4 \
+  --out /root/workspace/shots-fac-final-left --godot-args '--wb-stick=left'
+node scripts/godot-shot.mjs --project three/megastructure/native --frames 32 --fps 4 \
+  --out /root/workspace/shots-fac-final-look --godot-args '--wb-stick=look'
+# 应打印：[megastructure-facade] lightmap=256x256 lit=35777/65536 surface=31373 lit_surface=1614
 
 # 光照图烘焙验收：同上三套，另看控制台 [megastructure-bake] 的 sky/sun/occ
 node scripts/godot-shot.mjs --project three/megastructure/native --frames 32 --fps 4 \
@@ -424,6 +466,32 @@ look `36.127`，三套 `verdict: ok`，基线仍在动；
 烘焙版 MMO 自检 base `3.737` / left `7.011` / look `18.910`，三套 `verdict: ok`；
 `--main-pack` pck 渲 24 帧 `5.032 / ok`，无 shader 编译报错，只发生一次冷启动 swap。
 
+立面阴影 + 近场 CSM 验收用同一机位第 16 帧，对比 `shots-lm-final-base`
+（只有 XZ 光照图、仍是 1400m CSM）与 `shots-fac-final-base`：
+
+| 指标 | 之前 | 立面烘焙 + 近场 CSM |
+| --- | --- | --- |
+| 平均亮度 | 39.00 | 39.65 |
+| 亮度标准差 | 35.39 | 39.86 |
+| 上半屏高频能量 | 3.733 | 4.878 |
+| 全屏量化色数 | 148 | 301 |
+| 非黑像素占比 | 0.860 | 0.820 |
+| 冷像素占比 (B−R>12) | 0.083 | 0.106 |
+| 暖像素占比 (R−B>12) | 0.268 | 0.257 |
+
+平均亮度只 +0.65，而亮度标准差 +12.6%、上半屏高频能量 +30%、量化色数翻倍，
+说明多出来的是**阴影层次与轮廓细节**，不是把画面调亮或调对比度滤镜。
+非黑占比小幅下降（阴影更实）、冷像素占比上升（`gi` 乘了 `fsun`），
+符合逆光巨构该有的暗主体 + 亮轮廓。
+
+A/B 拆开看：`shadow=1.0` 关掉立面图只留 CSM 收窄时色数 270、std 39.30，
+加上立面烘焙才是 301 / 39.86，两者各自都有贡献。
+`shadow_normal_bias` 试过 0.35（acne：高频 7.289、非黑 0.7485）、
+0.80（6.401 / 0.8176）、2.0（6.057 / 0.8702），取 0.80。
+三套操控自检 base `8.285` / left `11.163` / look `37.343` 全 `verdict: ok`，
+`--wb-collide` 逐字不变；`--main-pack` pck 渲 24 帧 `9.614 / ok`、
+无 shader 报错、只一次冷启动 swap。
+
 一个自检环境陷阱：`three-watch.mjs` 每轮部署都会 bump 目录级 `__build`，
 `boot.gd` 见到变化就 `_swap()` 重建整个 World（`t` 归零）。所以**跑 pck 渲染时
 不要同时改工程文件**，否则一次渲染里出现 3 次 swap，首末帧几乎相同被判
@@ -462,11 +530,11 @@ look `36.127`，三套 `verdict: ok`，基线仍在动；
 f120 429→481）。高度雾仍保持 `fog_height=8` / `fog_height_density=0.0022`：
 试过抬到 14 / 26，画面指标几乎不变，就没有引入无谓的参数改动。
 
-`native.pck` 41360B、md5 `c39d4e2d4486ec90cbb8970c160c4f1b`（含修好冷启动的 `boot.gdc`
-与 MMO 操控 + 自动漫游 + 碰撞 + 混凝土纹理 + 光照图烘焙版内置脚本），
-与 `18082/megastructure/native.pck` 一致；
+`native.pck` 44080B、md5 `8c6e7a9fbc8272857133d28287b46b5f`（含修好冷启动的 `boot.gdc`
+与 MMO 操控 + 自动漫游 + 碰撞 + 混凝土纹理 + 光照图烘焙 + 立面阴影烘焙 +
+近场 CSM 版内置脚本），与 `18082/megastructure/native.pck` 一致；
 `18082/megastructure/megastructure.gd` 与本地源码 md5
-`f6e3e21f9f8acf1654f3f1c3c9afbf6b` 一致。`three-watch.mjs` 会在源码/导出变化后
-自动部署并 bump `__build`，所以这次烘焙改动在手机上也会热重载生效
-（纹理与光照图都是运行时生成的，pck 变大只因为多了 shader 字符串与生成代码，
+`94a25d7b32522506a6fa64333ae6e552` 一致。`three-watch.mjs` 会在源码/导出变化后
+自动部署并 bump `__build`，所以这次阴影改动在手机上也会热重载生效
+（纹理与两张光照图都是运行时生成的，pck 变大只因为多了 shader 字符串与生成代码，
 不含任何贴图资源）。
