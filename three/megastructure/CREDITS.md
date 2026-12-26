@@ -5,7 +5,8 @@
 
 > 超尺度混凝土巨物 × 1.8m 的尺度标尺 × 云海荒原 = 尺度震撼；
 > 不讲故事、刻意留白、文明离场后的空旷；把混凝土、高架、体育场、墙、塔这些熟悉元素
-> 的尺度关系全部改变，让建筑变成地貌；低饱和 + 强侧光/逆光 + 超广角 + 缓慢推进。
+> 的尺度关系全部改变，让建筑变成地貌；赭金逆光 × 青蓝阴影的低饱和冷暖对冲 +
+> 强侧光/逆光 + 超广角 + 缓慢推进。
 
 本工程把这套规则写成**程序化几何 + 电影镜头**，而不是 AI 出图：所有体块、窗格、柱列、
 巨环、云板与那个 1.8m 的人都在 `native/megastructure.gd` 里由确定性随机生成，无外部资源，
@@ -37,8 +38,18 @@
   `_emit()` 返回的 `MultiMesh` 交给 `_pose_clouds()` 每帧改写变换，用 `t` 做
   周期数百秒的极慢漂移（x 14m / z 9m / y 2.2m，相位按 lobe 随机），
   比 64s 的镜头推进慢一个量级，才显得巨大而近乎静止。
-* **光**：单盏强侧光 `DirectionalLight3D`（能量 1.55、1400m 阴影距离）+ 冷色半球环境光，
-  `adjustment_saturation=0.82` 压低饱和。
+* **色彩**：不做鲜艳彩色，靠**色相分离**建立巨构感。`ZENITH` / `GROUND_COL` /
+  `HEMI_SKY` 压向冷青钢灰（天顶、荒原、环境补光、阴影），`HORIZON` / `MIST` /
+  `FOG_COLOR` / `CONCRETE` / `KEY_COLOR` 推向赭金琥珀（地平线、云海、大气雾、裸混凝土、
+  强侧光）；巨环顶点色从冷灰渐变到暖赭，暖窗、柱顶灯、光束与逆光光晕统一偏琥珀。
+  `adjustment_saturation=0.94` / `contrast=1.06` 保持低饱和，`ambient_light_energy=0.95`
+  给足环境补光，避免冷阴影糊成死黑。
+* **三段式色彩分级**：`POST_GLSL` 的 `u_shadow_tint` / `u_high_tint` 按
+  `dot(col, luminance)` 加权，给暗部补冷青、亮部补赭金，进一步拉开冷暖对冲而不改明度结构；
+  逆光光束 `u_shaftcol` 与 `_post()` 的主光晕也改成琥珀色，冷色只保留巨构顶部的小灯。
+  于是 `f_void` 是冷天顶 → 赭金地平线，`f_low` / `f_wall` 是青蓝钢灰的阴影巨物，
+  分镜之间色温本身也在对冲。
+* **光**：单盏强侧光 `DirectionalLight3D`（能量 1.55、1400m 阴影距离）+ 冷青半球环境光。
 * **逆光光束**：`_update_halos()` 把逆光光源 `(820, 300, -1500)` 投影到屏幕，写入
   `u_sun` / `u_shafts`；`POST_GLSL` 沿 uv→光源方向做 12 步径向遮挡采样
   （`smoothstep(0.10,0.46,luma)` 提取亮部并逐次衰减），再乘 `exp(-d*1.35)` 与
@@ -72,20 +83,36 @@
 ```
 node scripts/export-native-pck.mjs --only=megastructure
 node scripts/godot-shot.mjs --project three/megastructure/native --frames 128 --fps 2 \
-  --out /root/workspace/shots-mega-v3-final
-node scripts/png-pixels.mjs /root/workspace/shots-mega-v3-final
+  --out /root/workspace/shots-mega-v4-final
+node scripts/png-pixels.mjs /root/workspace/shots-mega-v4-final
 
 # 用导出后的 pck 再渲染一次，确认出包与工程源码一致
 DISPLAY=:99 /root/workspace/.godot-bin/Godot_v4.3-stable_linux.arm64 \
   --display-driver x11 --rendering-driver opengl3 --rendering-method gl_compatibility \
   --main-pack three/megastructure/native.pck --resolution 1280x720 --fixed-fps 4 \
-  --write-movie /root/workspace/shots-mega-pck-v3/frame.png --quit-after 24
+  --write-movie /root/workspace/shots-mega-pck-v4/frame.png --quit-after 24
 ```
 
 128 帧 @2fps 正好跑完 64s 全部分镜；`png-pixels` 的 `verdict: ok` 覆盖黑屏、
-整屏纯色、单色画面与首末帧卡死。v3（云海打磨）全分镜 `diff=1.538`；
-24 帧快渲中工程源码与 `--main-pack` 出包完全一致（`verdict: ok`、`diff=25.409`、
-末帧 luma 29.27 / std 33.74 / 68 色）。
+整屏纯色、单色画面与首末帧卡死。v4（巨构色彩分级）全分镜 `diff=2.69`；
+24 帧快渲中工程源码与 `--main-pack` 出包完全一致（`verdict: ok`、`diff=40.764`、
+末帧 luma 44.63 / std 37.03 / 81 色）。
+
+色彩分级用「亮部均值 (R−B) − 暗部均值 (R−B)」当冷暖分离度，并统计暖像素
+（R−B>12）/ 冷像素（B−R>12）占比与饱和度，全分镜 11 帧抽样（v3 → v4）：
+
+| 指标 | v3 | v4 |
+| --- | --- | --- |
+| 暖像素占比 | 0.029 | 0.188 |
+| 冷像素占比 | 0.266 | 0.174 |
+| 冷暖分离度 / 绝对值 | 6.50 / 7.69 | 18.21 / 20.99 |
+| 平均饱和度 | 0.292 | 0.266 |
+
+即暖色增加了 6 倍、冷暖分离度近 3 倍，而**饱和度反而略降**——靠色相分离而不是
+把画面调鲜艳，符合低饱和的要求。`f_void` f8 亮部 R−B 由 −1.14 变 +37.97、
+暖像素占比 0.0004 → 0.427（冷天顶 → 赭金地平线），`f_low` f40 仍保持 0.52 冷像素
+与 −14.74 亮部 R−B（青蓝钢灰的阴影巨物），分镜之间色温也在对冲。
+全屏量化色数继续上升（f24 668→732、f32 679→746、f80 720→803、f96 539→711）。
 
 云海打磨前后用同一套下半屏（云海/地平线）区域统计对比，确认是「更有层次」而非
 单纯变亮（括号内为 v2 → v3）：
@@ -104,5 +131,5 @@ DISPLAY=:99 /root/workspace/.godot-bin/Godot_v4.3-stable_linux.arm64 \
 f120 429→481）。高度雾仍保持 `fog_height=8` / `fog_height_density=0.0022`：
 试过抬到 14 / 26，画面指标几乎不变，就没有引入无谓的参数改动。
 
-`native.pck` md5 `78cc6a39cdf29b65b1c5eb894fab5fc3`，与
+`native.pck` md5 `ef4312b48e968f0ca68e0794183430f8`，与
 `18082/megastructure/native.pck` 一致；`three-watch.mjs` 会在导出后自动部署。

@@ -3,7 +3,7 @@ extends Node3D
 
 视觉公式来自「巨构」这一美学类型本身，不复制任何具体作品：
   超尺度混凝土巨物 × 1.8m 的尺度标尺 × 云海荒原 = 尺度震撼；
-  不讲故事、刻意留白、文明离场后的空旷；裸混凝土 + 强侧光 + 低饱和；
+  不讲故事、刻意留白、文明离场后的空旷；裸混凝土 + 赭金逆光 + 青蓝阴影 + 低饱和；
   镜头极远景 → 低机位仰拍 → 前景遮挡 → 缓慢推进。
 
 纯 GDScript 生成，无外部资源：一个 MultiMesh 承载全部混凝土体块/窗格/柱列，
@@ -19,14 +19,16 @@ const BODY_Z := -260.0         # 巨构中心 z，正面朝 +z
 const SEG := 7
 const SEG_W := BODY_W / float(SEG)
 
-const ZENITH := Color(0.052, 0.075, 0.105)
-const HORIZON := Color(0.175, 0.205, 0.225)
-const GROUND_COL := Color(0.075, 0.085, 0.088)
-const MIST := Color(0.225, 0.245, 0.255)
-const FOG_COLOR := Color(0.155, 0.180, 0.200)
-const HEMI_SKY := Color(0.62, 0.68, 0.74)
-const KEY_COLOR := Color(1.0, 0.90, 0.76)
-const CONCRETE := Color(0.40, 0.415, 0.405)
+# 巨构式冷暖对冲：天顶/荒原/阴影压向冷青钢灰，地平线/云海/大气雾/裸混凝土
+# 与强侧光推向赭金琥珀。整体仍是低饱和，但色相必须分明，不能糊成一块青灰。
+const ZENITH := Color(0.038, 0.068, 0.105)
+const HORIZON := Color(0.300, 0.240, 0.195)
+const GROUND_COL := Color(0.062, 0.078, 0.088)
+const MIST := Color(0.300, 0.275, 0.245)
+const FOG_COLOR := Color(0.225, 0.212, 0.202)
+const HEMI_SKY := Color(0.56, 0.68, 0.84)
+const KEY_COLOR := Color(1.0, 0.76, 0.48)
+const CONCRETE := Color(0.45, 0.415, 0.365)
 
 const DURATION := 64.0
 const TAU := PI * 2.0
@@ -111,7 +113,7 @@ func _world() -> void:
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = HEMI_SKY
-	env.ambient_light_energy = 0.85
+	env.ambient_light_energy = 0.95
 	env.fog_enabled = true
 	env.fog_mode = Environment.FOG_MODE_EXPONENTIAL
 	env.fog_light_color = FOG_COLOR
@@ -128,7 +130,7 @@ func _world() -> void:
 	env.tonemap_exposure = 1.0
 	env.adjustment_enabled = true
 	env.adjustment_contrast = 1.06
-	env.adjustment_saturation = 0.82   # 低饱和
+	env.adjustment_saturation = 0.94   # 仍属低饱和，但让赭金与青蓝读得出来
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
@@ -270,7 +272,7 @@ func _megastructure() -> void:
 				var u := rng.randf()
 				var col := Color(0.035, 0.045, 0.055)
 				if u > 0.985:
-					col = Color(1.35, 0.72, 0.32)   # 暖窗，靠 glow 出光晕
+					col = Color(1.40, 0.78, 0.36)   # 暖窗，靠 glow 出光晕
 				elif u > 0.94:
 					col = Color(0.085, 0.095, 0.105)
 				items.append(_item(Vector3(wx, wy, front + 1.5),
@@ -305,7 +307,7 @@ func _arc() -> void:
 		var p := center + Vector3(cos(a) * radius, sin(a) * radius, 0)
 		var tangent := Vector3(-sin(a), cos(a), 0)
 		var q := Quaternion(Vector3.FORWARD, atan2(tangent.y, tangent.x))
-		var c := Color(0.20, 0.225, 0.235).lerp(Color(0.36, 0.375, 0.38), float(i) / float(n))
+		var c := Color(0.19, 0.215, 0.240).lerp(Color(0.44, 0.365, 0.285), float(i) / float(n))
 		items.append(_item(p, Vector3(radius * PI * 0.76 / float(n) * 1.06, 26.0, 42.0), c, q))
 		# 内侧细肋，读得出构造而不是一根光带
 		if i % 3 == 0:
@@ -382,6 +384,8 @@ const POST_GLSL := "shader_type canvas_item;\n" \
 	+ "uniform vec2 u_sun;\n" \
 	+ "uniform float u_shafts;\n" \
 	+ "uniform vec3 u_shaftcol;\n" \
+	+ "uniform vec3 u_shadow_tint;\n" \
+	+ "uniform vec3 u_high_tint;\n" \
 	+ "float h12(vec2 p){ vec3 q=fract(vec3(p.xyx)*0.1031); q+=dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }\n" \
 	+ "void fragment(){\n" \
 	+ " vec2 uv=SCREEN_UV; vec2 c=uv-0.5; float r2=dot(c,c);\n" \
@@ -399,6 +403,9 @@ const POST_GLSL := "shader_type canvas_item;\n" \
 	+ "  float d=length((uv-u_sun)*vec2(u_res.x/max(u_res.y,1.0),1.0));\n" \
 	+ "  float beam=acc/max(wsum,0.001)*exp(-d*1.35)*smoothstep(0.0,0.12,d);\n" \
 	+ "  col+=u_shaftcol*beam*u_shafts; }\n" \
+	+ " float gl=dot(col,vec3(0.2126,0.7152,0.0722));\n" \
+	+ " col+=u_shadow_tint*(1.0-smoothstep(0.04,0.34,gl));\n" \
+	+ " col+=u_high_tint*smoothstep(0.18,0.62,gl);\n" \
 	+ " col*=1.0-u_vignette*smoothstep(0.08,0.72,r2*1.9);\n" \
 	+ " vec2 gq=uv*u_res/1.8+vec2(u_frame*13.7,u_frame*7.3); vec2 gi=floor(gq),gf=fract(gq);\n" \
 	+ " gf=gf*gf*(3.0-2.0*gf); float fo=u_frame*0.61;\n" \
@@ -431,14 +438,17 @@ func _post() -> void:
 	post_mat.set_shader_parameter("u_chroma", 0.0005)
 	post_mat.set_shader_parameter("u_sun", Vector2(0.5, 0.5))
 	post_mat.set_shader_parameter("u_shafts", 0.0)
-	post_mat.set_shader_parameter("u_shaftcol", Vector3(0.62, 0.54, 0.40))
+	post_mat.set_shader_parameter("u_shaftcol", Vector3(0.90, 0.60, 0.30))
+	# 三段式色彩分级：暗部补冷青、亮部补赭金，拉开冷暖对冲但不动明度结构
+	post_mat.set_shader_parameter("u_shadow_tint", Vector3(-0.006, 0.002, 0.030))
+	post_mat.set_shader_parameter("u_high_tint", Vector3(0.034, 0.015, -0.006))
 	post_mat.set_shader_parameter("u_halon", 0)
 	var hv := PackedVector4Array(); hv.resize(9)
 	var hc := PackedVector3Array(); hc.resize(9)
 	post_mat.set_shader_parameter("u_halo", hv)
 	post_mat.set_shader_parameter("u_halocol", hc)
 	# 逆光侧的天光 + 巨构顶部冷灯 + 荒原上的一点余温
-	halos.append({"p": Vector3(820, 300, -1500), "r": 260.0, "c": Color(0.62, 0.55, 0.42)})
+	halos.append({"p": Vector3(820, 300, -1500), "r": 260.0, "c": Color(0.95, 0.60, 0.30)})
 	for k in range(-1, 2):
 		halos.append({"p": Vector3(float(k) * 260.0, BODY_H + 42.0, BODY_Z),
 			"r": 46.0, "c": Color(0.78, 0.82, 0.90)})
