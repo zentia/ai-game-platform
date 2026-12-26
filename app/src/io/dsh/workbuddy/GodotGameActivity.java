@@ -2,6 +2,8 @@ package io.dsh.workbuddy;
 
 import android.content.ComponentCallbacks2;
 import android.content.Intent;
+import android.content.pm.ActivityInfo;
+import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
@@ -83,6 +85,8 @@ public class GodotGameActivity extends GodotActivity {
     private boolean wbMin;
     private float dragRawX, dragRawY;
     private int dragStartX, dragStartY, dragStartW, dragStartH;
+    // AI 助手打开时把屏幕锁成竖屏之前记下的游戏方向；MIN_VALUE 表示当前没锁。
+    private int savedGameOrientation = Integer.MIN_VALUE;
 
     // 大厅 WebView：同样是叠在 Godot 上的原生 View，回大厅不销毁 Godot 引擎。
     private FrameLayout hallBox;
@@ -142,6 +146,44 @@ public class GodotGameActivity extends GodotActivity {
         if (wbWeb != null) wbWeb.onResume();
         if (hallWeb != null) hallWeb.onResume();
         markLifecycle("onResume done");
+    }
+
+    /** 横屏/竖屏只看屏幕方向（Configuration.orientation），不看浮窗自身的宽高比。
+     *  屏幕横屏时点开 AI 助手就把整个 Activity 锁成竖屏，让屏幕真的转过来；
+     *  关闭助手再恢复原来的游戏方向。savedGameOrientation 同时避免旋转后的配置变化
+     *  把刚锁上的方向又解掉。 */
+    private void syncAssistantOrientation(boolean assistantOpen) {
+        boolean screenLandscape = getResources().getConfiguration().orientation
+                == Configuration.ORIENTATION_LANDSCAPE;
+        if (assistantOpen && screenLandscape && savedGameOrientation == Integer.MIN_VALUE) {
+            savedGameOrientation = getRequestedOrientation();
+            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT);
+        } else if (!assistantOpen && savedGameOrientation != Integer.MIN_VALUE) {
+            int restore = savedGameOrientation;
+            savedGameOrientation = Integer.MIN_VALUE;
+            setRequestedOrientation(restore);
+        }
+    }
+
+    @Override
+    public void onConfigurationChanged(Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        // configChanges 里声明了 orientation|screenSize，锁方向不会重建 Activity，
+        // 但屏幕尺寸变了，浮窗/☰/面板要按新的屏幕尺寸重新钳位。
+        applyWorkbuddyLayout();
+        int mw = getResources().getDisplayMetrics().widthPixels;
+        int mh = getResources().getDisplayMetrics().heightPixels;
+        if (fab != null) {
+            FrameLayout.LayoutParams fp = (FrameLayout.LayoutParams) fab.getLayoutParams();
+            fp.leftMargin = Math.max(0, Math.min(mw - fab.getWidth(), fp.leftMargin));
+            fp.topMargin = Math.max(0, Math.min(mh - fab.getHeight(), fp.topMargin));
+            fab.requestLayout();
+        }
+        if (panel != null) {
+            FrameLayout.LayoutParams pp = (FrameLayout.LayoutParams) panel.getLayoutParams();
+            pp.height = (int) Math.min(340 * density, mh * 0.8f);
+            panel.requestLayout();
+        }
     }
 
     @Override
@@ -610,6 +652,7 @@ public class GodotGameActivity extends GodotActivity {
         lp.topMargin = wbY;
         content().addView(wbBox, lp);
         applyWorkbuddyLayout();
+        syncAssistantOrientation(true);
         raiseChrome();
         // 为省性能 proot 可能已被回收；用户主动点开 AI 助手时再拉起，等 18081 就绪才加载。
         // Boot.isUp() 是 HTTP 探活，必须在工作线程轮询，别卡主线程 / 触发 NetworkOnMainThread。
@@ -778,14 +821,8 @@ public class GodotGameActivity extends GodotActivity {
         int sh = getResources().getDisplayMetrics().heightPixels;
         wbW = Math.max((int) (240 * d), Math.min(wbW, sw - (int) (12 * d)));
         wbH = Math.max((int) (200 * d), Math.min(wbH, sh - (int) (12 * d)));
-        // 横屏时 AI 助手保持竖屏：窗口按「屏幕转 90°」的比例（宽:高 = sh:sw）收成窄条。
-        // WebView 布局视口 = 窗口尺寸 / z，窗口是竖屏的，Web UI 拿到的就是竖屏手机视口
-        // （width<=640px 的移动端布局：宠物不挂载、输入框贴底），不会再走横屏桌面布局
-        // 而在输入框下面留一大块空白。用户仍可上下/左右拖动缩放，但拉不成横屏矩形。
-        if (sw > sh) {
-            wbW = Math.min(wbW, (int) ((wbH - wbBarH) * (float) sh / sw));
-            wbH = (int) (wbW * (float) sw / sh) + wbBarH;
-        }
+        // AI 助手的竖屏由屏幕方向决定（见 syncAssistantOrientation），不再靠把浮窗
+        // 自身收成 sh:sw 窄条：那只改了浮窗宽高比，屏幕依旧是横屏。
         wbX = Math.max(0, Math.min(wbX, sw - wbW));
         wbY = Math.max(0, Math.min(wbY, sh - (wbMin ? wbBarH : wbH)));
 
@@ -825,6 +862,7 @@ public class GodotGameActivity extends GodotActivity {
         wbTitle = null;
         wbHandles.clear();
         wbMin = false;
+        syncAssistantOrientation(false);
         raiseChrome();
     }
 
