@@ -10,7 +10,7 @@
 
 本工程把这套规则写成**程序化几何 + 电影镜头**，而不是 AI 出图：所有体块、窗格、柱列、
 巨环、云板与那个 1.8m 的人都在 `native/megastructure.gd` 里由确定性随机生成，无外部资源，
-`native.pck` 只有 25KB。
+`native.pck` 只有 28KB。
 
 ## 复用与技术
 
@@ -80,6 +80,37 @@
 下载 pck 交给内嵌 Godot 引擎；`index.html` 只是大厅清单需要的入口占位。
 `scripts/ensure-universe.mjs` 的 guard 会自动发现 `three/<id>/` 并起 `three-watch.mjs` 部署。
 
+### 运行时热重载：改 GDScript 不用重新进游戏
+
+`--main-pack` 在 Godot 引擎启动时固定，pck 里的脚本无法被覆盖，所以 App 侧
+`MainActivity.launchEmbeddedGodotAsync()` 只在进入游戏时下载一次 pck。
+为去掉「每次重新进游戏看效果」，pck 里放了一个极小的 **bootloader**：
+
+* `native/main.tscn` 的根节点挂 `boot.gd`（不再是 `megastructure.gd`）；
+  `boot.gd` 把整个场景放在 `World` 子节点上，脚本用
+  `preload("res://megastructure.gd")` 的 pck 内置版本兜底。
+* `HTTPRequest` 每 1.5s 轮询 `18082/megastructure/__build`（Web 通道同一份构建号），
+  `three-watch.mjs` 的 `deploy()` 会把 `native/*.gd` 以同名文件部署到游戏目录根，
+  且 `snapshot()` 递归覆盖 `native/`，所以改一个 GDScript 就会 bump `__build`。
+* 构建号变化时拉 `megastructure.gd` 源码，`GDScript.new()` → `source_code` →
+  `reload()` 动态编译，用 `can_instantiate()` 校验通过后 `_swap()`：
+  摘掉旧 `World`、`queue_free()`、新建 `Node3D` 挂新脚本再 `add_child()`，
+  触发新脚本的 `_ready()` 整场景重建。网络失败、解析失败一律保留当前画面并回退内置脚本。
+* 于是**改 GDScript 后运行中的游戏直接换画面**：不用重新进游戏、不用重新导出 pck、
+  不需要新 APK（只有第一次拿到带 bootloader 的 pck 需要进一次游戏）。
+  `_swap()` 是整场景重建，新脚本的 `t` 从 0 开始，所以换脚本后镜头时间线回到片头，
+  会经过一帧极短的淡入（`f_void` 的 fade）。
+
+`universe-serve.mjs` 的 MIME 表补了 `.gd → text/plain; charset=utf-8`；
+本机验证脚本仍是 Xvfb 直渲 `native/` 源码工程，从来不需要重启 App。
+
+热重载实测：单次 40 帧 @2fps 渲染**不重启进程**，运行中把部署目录的
+`HORIZON` 改成纯红并 bump `__build`，日志出现
+`[megastructure-hot] swapped to live script swaps=2`，画面从 f12 的
+`rb=14.87 / warm=0.403` 变成 f20 的 `rb=68.37 / warm=0.794`；同一测试在
+`--main-pack` 导出的 pck 上结果一致（f12 `rb=14.87` → f20 `rb=68.37`），
+证明 `.gd.remap` / `.gdc` 的导出脚本动态编译路径也走得通。
+
 ```
 node scripts/export-native-pck.mjs --only=megastructure
 node scripts/godot-shot.mjs --project three/megastructure/native --frames 128 --fps 2 \
@@ -90,7 +121,7 @@ node scripts/png-pixels.mjs /root/workspace/shots-mega-v4-final
 DISPLAY=:99 /root/workspace/.godot-bin/Godot_v4.3-stable_linux.arm64 \
   --display-driver x11 --rendering-driver opengl3 --rendering-method gl_compatibility \
   --main-pack three/megastructure/native.pck --resolution 1280x720 --fixed-fps 4 \
-  --write-movie /root/workspace/shots-mega-pck-v4/frame.png --quit-after 24
+  --write-movie /root/workspace/shots-mega-pck-v5/frame.png --quit-after 24
 ```
 
 128 帧 @2fps 正好跑完 64s 全部分镜；`png-pixels` 的 `verdict: ok` 覆盖黑屏、
@@ -131,5 +162,7 @@ DISPLAY=:99 /root/workspace/.godot-bin/Godot_v4.3-stable_linux.arm64 \
 f120 429→481）。高度雾仍保持 `fog_height=8` / `fog_height_density=0.0022`：
 试过抬到 14 / 26，画面指标几乎不变，就没有引入无谓的参数改动。
 
-`native.pck` md5 `ef4312b48e968f0ca68e0794183430f8`，与
-`18082/megastructure/native.pck` 一致；`three-watch.mjs` 会在导出后自动部署。
+`native.pck` 28528B、md5 `02f9cb11dbfa04de8c81bab656ffba45`（含 `boot.gdc`），与
+`18082/megastructure/native.pck` 一致；`18082/megastructure/megastructure.gd` 与本地源码
+md5 `0ad0192ee81acc55fa6818a4ac3092a9` 一致。`three-watch.mjs` 会在源码/导出变化后
+自动部署并 bump `__build`。

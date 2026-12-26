@@ -121,6 +121,16 @@ function deploy() {
         if (!fs.statSync(src).isFile() || f.startsWith('.') || f === 'build.mjs') continue;
         fs.copyFileSync(src, path.join(DEPLOY, f));
     }
+    // 原生 Godot 通道的热重载：pck 内 boot.gd 会轮询本目录 __build 并动态编译
+    // 这份源码，所以把 native/*.gd 以同名文件部署到根目录，不重新导出 pck 也能换画面。
+    const nativeDir = path.join(PROJECT, 'native');
+    if (fs.existsSync(nativeDir)) {
+        for (const f of fs.readdirSync(nativeDir)) {
+            if (!f.endsWith('.gd')) continue;
+            const src = path.join(nativeDir, f);
+            if (fs.statSync(src).isFile()) fs.copyFileSync(src, path.join(DEPLOY, f));
+        }
+    }
 }
 
 function build() {

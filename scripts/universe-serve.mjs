@@ -97,6 +97,7 @@ const MIME = {
     '.webp': 'image/webp',
     '.json': 'application/json',
     '.css': 'text/css',
+    '.gd': 'text/plain; charset=utf-8',
     '.svg': 'image/svg+xml',
     '.ico': 'image/x-icon',
     '.ogg': 'audio/ogg',
