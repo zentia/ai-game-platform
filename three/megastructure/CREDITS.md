@@ -9,13 +9,13 @@
 
 本工程把这套规则写成**程序化几何 + 电影镜头**，而不是 AI 出图：所有体块、窗格、柱列、
 巨环、云板与那个 1.8m 的人都在 `native/megastructure.gd` 里由确定性随机生成，无外部资源，
-`native.pck` 只有 21KB。
+`native.pck` 只有 23KB。
 
 ## 复用与技术
 
 沿用 `three/walking-block/native/` 的原生复刻骨架：`_mat()` / `_item()` / `_emit()`
 （一个 `MultiMesh` 承载全部实例，顶点色着色）、`POST_GLSL` 的 `hint_screen_texture`
-全屏后期（体积暖光晕、暗角、颗粒、色差、片头片尾 fade 与 letterbox）、
+全屏后期（体积暖光晕、逆光光束、暗角、颗粒、色差、片头片尾 fade 与 letterbox）、
 `ProceduralSkyMaterial` + 指数/高度雾 + glow + ACES、`_eval_shot()` 电影分镜、
 以及电影/自由镜头切换的触摸与鼠标交互。
 
@@ -25,9 +25,16 @@
 * **巨环**：半径 980m、环心在画面外的上半段弧，72 段切线体块 + 内侧细肋。
 * **无限墙**：2600m 长墙 + 72 根柱列 + 每隔 6 根一盏极小柱顶灯，也是尺度标尺。
 * **尺度标尺**：一个 1.8m 的六部件小人（站在 14, 0, 42）和一辆 4.2m 的车。
+  `_emit()` 返回 `MultiMesh`，`_pose_figure()` 每帧改写 6 个实例变换：约 57s 一个来回的
+  极慢横向 sway、轻微腿部交替代步与呼吸起伏；动作越平静，巨物越显得巨大。
 * **荒原云海**：6000×6000 地面 + 170 块扁平云板，靠高度雾融成云海，不做透明排序。
 * **光**：单盏强侧光 `DirectionalLight3D`（能量 1.55、1400m 阴影距离）+ 冷色半球环境光，
   `adjustment_saturation=0.82` 压低饱和。
+* **逆光光束**：`_update_halos()` 把逆光光源 `(820, 300, -1500)` 投影到屏幕，写入
+  `u_sun` / `u_shafts`；`POST_GLSL` 沿 uv→光源方向做 12 步径向遮挡采样
+  （`smoothstep(0.10,0.46,luma)` 提取亮部并逐次衰减），再乘 `exp(-d*1.35)` 与
+  `smoothstep(0.0,0.12,d)` 得到被巨构轮廓切开的放射状体积光束，强度随光源离画面中心
+  的距离自动衰减、出视锥时归零。这是屏幕空间近似，不做真正的体积雾积分。
 
 ## 电影分镜
 
@@ -56,10 +63,21 @@
 ```
 node scripts/export-native-pck.mjs --only=megastructure
 node scripts/godot-shot.mjs --project three/megastructure/native --frames 128 --fps 2 \
-  --out /root/workspace/shots-mega-full
-node scripts/png-pixels.mjs /root/workspace/shots-mega-full
+  --out /root/workspace/shots-mega-v2-full
+node scripts/png-pixels.mjs /root/workspace/shots-mega-v2-full
+
+# 用导出后的 pck 再渲染一次，确认出包与工程源码一致
+DISPLAY=:99 /root/workspace/.godot-bin/Godot_v4.3-stable_linux.arm64 \
+  --display-driver x11 --rendering-driver opengl3 --rendering-method gl_compatibility \
+  --main-pack three/megastructure/native.pck --resolution 1280x720 --fixed-fps 4 \
+  --write-movie /root/workspace/shots-mega-pck-v2/frame.png --quit-after 24
 ```
 
 128 帧 @2fps 正好跑完 64s 全部分镜；`png-pixels` 的 `verdict: ok` 覆盖黑屏、
-整屏纯色、单色画面与首末帧卡死。逐段亮度抽样应在 19–54 之间起伏，
-颜色量化数 60–123，片头片尾接近全黑属预期。
+整屏纯色、单色画面与首末帧卡死。v2（光束 + 小人行走）全分镜 `diff=1.52`，
+逐段亮度抽样 20.5–58.3、颜色量化数 60–127，片头 5.6 / 片尾淡出属预期；
+同一 24 帧快渲里工程源码与 `--main-pack` 出包的 `verdict: ok`、`diff=24.795`
+及首末帧亮度/颜色量化数完全一致（末帧 luma 28.66、74 色）。
+
+`native.pck` md5 `078de21af076b5b51c2e8f51191a9829`，与
+`18082/megastructure/native.pck` 一致；`three-watch.mjs` 会在导出后自动部署。

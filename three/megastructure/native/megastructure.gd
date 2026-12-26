@@ -48,6 +48,8 @@ var drag_amount: float = 0.0
 var frame: int = 0
 var fps_t0: int = 0
 var fps: float = 0.0
+var figure_mm: MultiMesh
+var figure_items: Array = []
 
 # ------------------------------------------------------------------- 工具
 func _mat(c: Color, rough: float = 0.85, metal: float = 0.0, colors: bool = false) -> StandardMaterial3D:
@@ -62,9 +64,9 @@ func _mat(c: Color, rough: float = 0.85, metal: float = 0.0, colors: bool = fals
 func _item(p: Vector3, s: Vector3, c: Color, q: Quaternion = Quaternion.IDENTITY) -> Dictionary:
 	return {"p": p, "s": s, "c": c, "q": q}
 
-func _emit(parent: Node, items: Array, mesh: Mesh, mat: Material) -> void:
+func _emit(parent: Node, items: Array, mesh: Mesh, mat: Material) -> MultiMesh:
 	if items.is_empty():
-		return
+		return null
 	var mm := MultiMeshInstance3D.new()
 	var multi := MultiMesh.new()
 	multi.mesh = mesh
@@ -78,6 +80,7 @@ func _emit(parent: Node, items: Array, mesh: Mesh, mat: Material) -> void:
 		var it: Dictionary = items[i]
 		multi.set_instance_transform(i, Transform3D(Basis(it.q).scaled(it.s), it.p))
 		multi.set_instance_color(i, it.c)
+	return multi
 
 func _unit_box() -> BoxMesh:
 	var b := BoxMesh.new()
@@ -288,7 +291,26 @@ func _figure() -> void:
 	items.append(_item(p + Vector3(0.32, 1.05, 0), Vector3(0.14, 0.72, 0.16), dark))  # 右臂
 	# 一辆同样渺小的车
 	items.append(_item(Vector3(34.0, 0.75, 48.0), Vector3(4.2, 1.5, 1.9), Color(0.055, 0.062, 0.070)))
-	_emit(root, items, _unit_box(), _mat(Color.WHITE, 0.9, 0.0, true))
+	figure_items = items
+	figure_mm = _emit(root, items, _unit_box(), _mat(Color.WHITE, 0.9, 0.0, true))
+
+# 人物越平静，巨物越震撼：只做极慢往返与腿部微摆，不给复杂动作
+func _pose_figure() -> void:
+	if figure_mm == null:
+		return
+	var sway := 1.2 * sin(t * 0.11)       # 约 57s 一个往返
+	var step := sin(t * 1.3)
+	var breathe := 0.012 * absf(sin(t * 0.9))
+	for i in range(6):
+		var it: Dictionary = figure_items[i]
+		var p: Vector3 = it.p
+		p.x += sway
+		if i == 2:
+			p.x += 0.045 * step
+		elif i == 3:
+			p.x -= 0.045 * step
+		p.y += breathe
+		figure_mm.set_instance_transform(i, Transform3D(Basis(it.q).scaled(it.s), p))
 
 # ------------------------------------------------------------------ 全屏后期
 const POST_GLSL := "shader_type canvas_item;\n" \
@@ -303,6 +325,9 @@ const POST_GLSL := "shader_type canvas_item;\n" \
 	+ "uniform vec4 u_halo[9];\n" \
 	+ "uniform vec3 u_halocol[9];\n" \
 	+ "uniform int u_halon;\n" \
+	+ "uniform vec2 u_sun;\n" \
+	+ "uniform float u_shafts;\n" \
+	+ "uniform vec3 u_shaftcol;\n" \
 	+ "float h12(vec2 p){ vec3 q=fract(vec3(p.xyx)*0.1031); q+=dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }\n" \
 	+ "void fragment(){\n" \
 	+ " vec2 uv=SCREEN_UV; vec2 c=uv-0.5; float r2=dot(c,c);\n" \
@@ -312,6 +337,14 @@ const POST_GLSL := "shader_type canvas_item;\n" \
 	+ "  vec2 d=(uv-u_halo[i].xy)*vec2(u_res.x/max(u_res.y,1.0),1.0);\n" \
 	+ "  float q=dot(d,d)/max(u_halo[i].z*u_halo[i].z,0.0001);\n" \
 	+ "  col+=u_halocol[i]*u_halo[i].w/(1.0+q*q); }\n" \
+	+ " if(u_shafts>0.001){\n" \
+	+ "  vec2 dir=(u_sun-uv)/12.0; vec2 p=uv; float acc=0.0,w=1.0,wsum=0.0;\n" \
+	+ "  for(int i=0;i<12;i++){ p+=dir;\n" \
+	+ "   vec3 s=texture(screen_tex,clamp(p,vec2(0.0),vec2(1.0))).rgb;\n" \
+	+ "   acc+=smoothstep(0.10,0.46,dot(s,vec3(0.33)))*w; wsum+=w; w*=0.92; }\n" \
+	+ "  float d=length((uv-u_sun)*vec2(u_res.x/max(u_res.y,1.0),1.0));\n" \
+	+ "  float beam=acc/max(wsum,0.001)*exp(-d*1.35)*smoothstep(0.0,0.12,d);\n" \
+	+ "  col+=u_shaftcol*beam*u_shafts; }\n" \
 	+ " col*=1.0-u_vignette*smoothstep(0.08,0.72,r2*1.9);\n" \
 	+ " vec2 gq=uv*u_res/1.8+vec2(u_frame*13.7,u_frame*7.3); vec2 gi=floor(gq),gf=fract(gq);\n" \
 	+ " gf=gf*gf*(3.0-2.0*gf); float fo=u_frame*0.61;\n" \
@@ -342,6 +375,9 @@ func _post() -> void:
 	post_mat.set_shader_parameter("u_vignette", 0.34)
 	post_mat.set_shader_parameter("u_grain", 0.022)
 	post_mat.set_shader_parameter("u_chroma", 0.0005)
+	post_mat.set_shader_parameter("u_sun", Vector2(0.5, 0.5))
+	post_mat.set_shader_parameter("u_shafts", 0.0)
+	post_mat.set_shader_parameter("u_shaftcol", Vector3(0.62, 0.54, 0.40))
 	post_mat.set_shader_parameter("u_halon", 0)
 	var hv := PackedVector4Array(); hv.resize(9)
 	var hc := PackedVector3Array(); hc.resize(9)
@@ -378,6 +414,17 @@ func _update_halos() -> void:
 	post_mat.set_shader_parameter("u_halon", n)
 	post_mat.set_shader_parameter("u_halo", hv)
 	post_mat.set_shader_parameter("u_halocol", hc)
+	# 逆光光源投影到屏幕：径向遮挡采样会把巨构轮廓切成放射状体积光束
+	var sun := Vector3(820, 300, -1500)
+	var shafts := 0.0
+	if cam.is_position_in_frustum(sun):
+		var ssp := cam.unproject_position(sun)
+		var suv := Vector2(ssp.x / vp.x, ssp.y / vp.y)
+		post_mat.set_shader_parameter("u_sun", suv)
+		shafts = clampf(1.35 - (suv - Vector2(0.5, 0.5)).length() * 1.1, 0.0, 1.35)
+	else:
+		post_mat.set_shader_parameter("u_sun", Vector2(0.5, 0.5))
+	post_mat.set_shader_parameter("u_shafts", shafts)
 	post_mat.set_shader_parameter("u_frame", float(frame))
 
 # ------------------------------------------------------------------ 电影分镜
@@ -511,6 +558,7 @@ func _process(delta: float) -> void:
 	if walking:
 		t += delta
 	_apply_camera()
+	_pose_figure()
 	_update_halos()
 	frame += 1
 	var now := Time.get_ticks_msec()
