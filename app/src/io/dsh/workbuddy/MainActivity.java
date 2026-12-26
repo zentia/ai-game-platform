@@ -71,7 +71,8 @@ public class MainActivity extends Activity {
     private static final String WB_FLOAT_W = "wb_float_w";
     private static final String WB_FLOAT_H = "wb_float_h";
     // 浮窗默认尺寸的版本：v1 的 0.44 屏宽会把 WebView 缩到 z≈0.44，Web UI 图标只有
-    // 正常大小的 44%，极难点；v2 起默认接近整屏竖屏。升级时一次性迁移旧偏好值。
+    // 正常大小的 44%，极难点；v2 默认接近整屏竖屏；v3 起默认半屏（宽高各一半、居中）。
+    // 升级时一次性迁移旧偏好值，用户之后手动四边拖缩放仍照常持久化。
     private static final String WB_FLOAT_V = "wb_float_size_v";
     private FrameLayout wbFloat;
     private LinearLayout wbFloatBar;
@@ -404,19 +405,21 @@ public class MainActivity extends Activity {
         final int sw = getResources().getDisplayMetrics().widthPixels;
         final int sh = getResources().getDisplayMetrics().heightPixels;
         android.content.SharedPreferences p = getSharedPreferences(FAB_PREFS, MODE_PRIVATE);
-        // 接近整屏：WebView 的布局视口放大 1/z 再缩回 z，z≈0.9 时 Web UI 图标按原尺寸
-        // 绘制，不再是被缩到 44% 的小点。用户之后手动四边拖缩放仍会照常持久化。
-        final int defW = sw - (int) (24 * d);
-        final int defH = sh - (int) (24 * d);
-        if (p.getInt(WB_FLOAT_V, 1) < 2) {
+        // 默认半屏：宽高各取屏幕一半并居中。z 下限 0.7 让 Web UI 在半屏窗口里仍按
+        // ≥70% 绘制，不会因窗口变小又退回 44% 的小图标（见 applyFloatLayout）。
+        final int defW = sw / 2;
+        final int defH = sh / 2;
+        final int defX = (sw - defW) / 2;
+        final int defY = (sh - defH) / 2;
+        if (p.getInt(WB_FLOAT_V, 1) < 3) {
             p.edit().putInt(WB_FLOAT_W, defW).putInt(WB_FLOAT_H, defH)
-                    .putInt(WB_FLOAT_X, (int) (12 * d)).putInt(WB_FLOAT_Y, (int) (12 * d))
-                    .putInt(WB_FLOAT_V, 2).apply();
+                    .putInt(WB_FLOAT_X, defX).putInt(WB_FLOAT_Y, defY)
+                    .putInt(WB_FLOAT_V, 3).apply();
         }
         wbFloatW = p.getInt(WB_FLOAT_W, defW);
         wbFloatH = p.getInt(WB_FLOAT_H, defH);
-        wbFloatX = p.getInt(WB_FLOAT_X, (int) (12 * d));
-        wbFloatY = p.getInt(WB_FLOAT_Y, (int) (12 * d));
+        wbFloatX = p.getInt(WB_FLOAT_X, defX);
+        wbFloatY = p.getInt(WB_FLOAT_Y, defY);
 
         FrameLayout box = new FrameLayout(this);
         GradientDrawable bg = new GradientDrawable();
@@ -644,7 +647,8 @@ public class MainActivity extends Activity {
         FrameLayout.LayoutParams wlp = (FrameLayout.LayoutParams) web.getLayoutParams();
         int sw = getResources().getDisplayMetrics().widthPixels;
         int sh = getResources().getDisplayMetrics().heightPixels;
-        float z = floating ? Math.max(0.4f, Math.min(1f, Math.min(
+        // 下限 0.7：半屏窗口若按 0.44 缩放，Web UI 图标会退回原来的小点。
+        float z = floating ? Math.max(0.7f, Math.min(1f, Math.min(
                 (float) wbFloatW / sw, (float) (wbFloatH - wbFloatBarH) / sh))) : 1f;
         // 布局视口放大到 1/z，再用 View 缩放回 z：页面按整页尺寸排版、绘制铺满浮窗。
         wlp.width = floating ? (int) (wbFloatW / z) : -1;

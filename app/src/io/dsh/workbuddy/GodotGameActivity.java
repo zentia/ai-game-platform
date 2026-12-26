@@ -64,7 +64,7 @@ public class GodotGameActivity extends GodotActivity {
     private static final String WB_FLOAT_W = "wb_float_w";
     private static final String WB_FLOAT_H = "wb_float_h";
     // 与 MainActivity 共用同一份偏好：v1 的 0.44 屏宽让 Web UI 图标缩到 44%，
-    // 升级到 v2 的接近整屏竖屏尺寸后不再二次缩放图标。
+    // v2 改成接近整屏竖屏；v3 起默认半屏（宽高各一半、居中），z 下限 0.7 保住图标尺寸。
     private static final String WB_FLOAT_V = "wb_float_size_v";
 
     private static final int EDGE_L = 1, EDGE_T = 2, EDGE_R = 4, EDGE_B = 8;
@@ -564,17 +564,20 @@ public class GodotGameActivity extends GodotActivity {
         int mh = getResources().getDisplayMetrics().heightPixels;
         wbBarH = (int) (48 * d);
         android.content.SharedPreferences p = getSharedPreferences(FAB_PREFS, MODE_PRIVATE);
-        final int defW = mw - (int) (24 * d);
-        final int defH = mh - (int) (24 * d);
-        if (p.getInt(WB_FLOAT_V, 1) < 2) {
+        // 默认半屏：宽高各取屏幕一半并居中；与 MainActivity 的偏好键/迁移版本保持一致。
+        final int defW = mw / 2;
+        final int defH = mh / 2;
+        final int defX = (mw - defW) / 2;
+        final int defY = (mh - defH) / 2;
+        if (p.getInt(WB_FLOAT_V, 1) < 3) {
             p.edit().putInt(WB_FLOAT_W, defW).putInt(WB_FLOAT_H, defH)
-                    .putInt(WB_FLOAT_X, (int) (12 * d)).putInt(WB_FLOAT_Y, (int) (12 * d))
-                    .putInt(WB_FLOAT_V, 2).apply();
+                    .putInt(WB_FLOAT_X, defX).putInt(WB_FLOAT_Y, defY)
+                    .putInt(WB_FLOAT_V, 3).apply();
         }
         wbW = p.getInt(WB_FLOAT_W, defW);
         wbH = p.getInt(WB_FLOAT_H, defH);
-        wbX = p.getInt(WB_FLOAT_X, (int) (12 * d));
-        wbY = p.getInt(WB_FLOAT_Y, (int) (12 * d));
+        wbX = p.getInt(WB_FLOAT_X, defX);
+        wbY = p.getInt(WB_FLOAT_Y, defY);
 
         wbBox = new FrameLayout(this);
         GradientDrawable bg = new GradientDrawable();
@@ -847,7 +850,8 @@ public class GodotGameActivity extends GodotActivity {
         wbTitle.setText(wbMin ? "AI 助手（已收起）" : "AI 助手");
         for (View handle : wbHandles) handle.setVisibility(wbMin ? View.GONE : View.VISIBLE);
 
-        float z = Math.max(0.4f, Math.min(1f, Math.min((float) wbW / sw, (float) (wbH - wbBarH) / sh)));
+        // 下限 0.7 与 MainActivity 一致：半屏窗口不把 Web UI 图标缩回 44%。
+        float z = Math.max(0.7f, Math.min(1f, Math.min((float) wbW / sw, (float) (wbH - wbBarH) / sh)));
         FrameLayout.LayoutParams wlp = (FrameLayout.LayoutParams) wbWeb.getLayoutParams();
         wlp.width = (int) (wbW / z);
         wlp.height = (int) ((wbH - wbBarH) / z);
