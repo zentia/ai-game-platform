@@ -57,16 +57,14 @@ func _on_request(result: int, code: int, _headers: PackedStringArray, body: Pack
 	if mode == 0:
 		if text.is_empty():
 			return
-		if build.is_empty():
+		# 首次启动也要拉一次源码：否则冷启动只会用 pck 内置脚本，
+		# 直到进入游戏之后恰好又有一次 __build 变化才会换画面。
+		if build.is_empty() or text != build:
 			build = text
-			return
-		if text == build:
-			return
-		build = text
-		mode = 1
-		busy = true
-		if req.request(BASE + "megastructure.gd?t=" + str(Time.get_ticks_msec())) != OK:
-			busy = false
+			mode = 1
+			busy = true
+			if req.request(BASE + "megastructure.gd?t=" + str(Time.get_ticks_msec())) != OK:
+				busy = false
 		return
 	var s := GDScript.new()
 	s.source_code = text

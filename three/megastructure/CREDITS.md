@@ -116,7 +116,11 @@
 * `HTTPRequest` 每 1.5s 轮询 `18082/megastructure/__build`（Web 通道同一份构建号），
   `three-watch.mjs` 的 `deploy()` 会把 `native/*.gd` 以同名文件部署到游戏目录根，
   且 `snapshot()` 递归覆盖 `native/`，所以改一个 GDScript 就会 bump `__build`。
-* 构建号变化时拉 `megastructure.gd` 源码，`GDScript.new()` → `source_code` →
+* **首次启动也拉一次源码**（`build.is_empty() or text != build` 都进入拉源码分支），
+  保证冷启动就同步到部署目录的最新版本；之后只在构建号变化时再换。
+  早期版本首次只记录构建号就 return，导致旧 pck 冷启动会一直用内置脚本，
+  必须等进入游戏之后恰好又有一次 `__build` 变化才会换画面。
+* 拉到 `megastructure.gd` 源码后 `GDScript.new()` → `source_code` →
   `reload()` 动态编译，用 `can_instantiate()` 校验通过后 `_swap()`：
   摘掉旧 `World`、`queue_free()`、新建 `Node3D` 挂新脚本再 `add_child()`，
   触发新脚本的 `_ready()` 整场景重建。网络失败、解析失败一律保留当前画面并回退内置脚本。
@@ -134,6 +138,11 @@
 `rb=14.87 / warm=0.403` 变成 f20 的 `rb=68.37 / warm=0.794`；同一测试在
 `--main-pack` 导出的 pck 上结果一致（f12 `rb=14.87` → f20 `rb=68.37`），
 证明 `.gd.remap` / `.gdc` 的导出脚本动态编译路径也走得通。
+
+冷启动热重载实测（`--main-pack` 导出的 pck，不注入任何改动、不 bump `__build`）：
+日志出现 `[megastructure-hot] swapped to live script swaps=2`，`verdict: ok`、
+末帧 luma 35.84 / std 34.13 / 119 色，与工程源码快渲一致。也就是**进入游戏后
+1.5s 内自动换成部署目录的最新脚本**，不再依赖进入之后恰好有一次构建号变化。
 
 ```
 node scripts/export-native-pck.mjs --only=megastructure
@@ -208,7 +217,7 @@ DISPLAY=:99 /root/workspace/.godot-bin/Godot_v4.3-stable_linux.arm64 \
 f120 429→481）。高度雾仍保持 `fog_height=8` / `fog_height_density=0.0022`：
 试过抬到 14 / 26，画面指标几乎不变，就没有引入无谓的参数改动。
 
-`native.pck` 29200B、md5 `374c7fc6144e670bd9df9c55203d2f4e`（含 `boot.gdc`），与
+`native.pck` 29152B、md5 `fcc9f52d9d21175e202a5074a3bab920`（含修好冷启动的 `boot.gdc`），与
 `18082/megastructure/native.pck` 一致；`18082/megastructure/megastructure.gd` 与本地源码
 md5 `8ca6e5a361285f25e1575aada594bb0c` 一致。`three-watch.mjs` 会在源码/导出变化后
 自动部署并 bump `__build`，所以这次第三人称改动在手机上也会热重载生效。
