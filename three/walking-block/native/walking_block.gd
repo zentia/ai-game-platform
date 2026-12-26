@@ -1,13 +1,14 @@
 extends Node3D
 """行走的楼 · Godot 原生复刻。
 
-几何、步态与蓝暮雾全部对齐上游 three/walking-block：
+楼体与底盘是上游 building.js / chassis.js 的几何烘焙结果（见 scripts/capture-walking-block.mjs），
+步态、镜头与蓝暮雾对齐上游 three/walking-block：
   config.js  楼体 88×15、6 层、底盘 4.5、8 条腿的髋/膝/踝尺寸
-  gait.js    tetrapod 交替步态 + 解析两骨 IK
+  gait.js    tetrapod 交替步态 + 解析两骨 IK（腿部几何仍是简化圆柱）
   look.js    黄昏天光、雾色、暖窗光与后期参数
   shots.js   9 段 film timeline 镜头、手持漂移、fade / letterbox
   post.js    体积暖光晕、暗角、颗粒、色差、淡入淡出
-重复构件一律走 MultiMesh；每帧只改 8 条腿的十几节圆柱与镜头。
+静态网格只有 3 个 draw call；每帧只改 8 条腿的十几节圆柱与镜头。
 """
 
 # ------------------------------------------------------------------ config.js
@@ -229,207 +230,31 @@ func _fill_band(band: Node3D, seed: int) -> void:
 	_emit(band, reeds, cm, _mat(Color.WHITE, 0.95, 0.0, true))
 
 # ------------------------------------------------------------------ 楼体 / 底盘 / 屋顶
+# ------------------------------------------------------------------ 楼体 / 底盘（上游几何烘焙）
 func _build_block() -> void:
 	walker = Node3D.new()
 	walker.name = "Walker"
 	add_child(walker)
 
-	var concrete := _mat(Color(0.34, 0.35, 0.33), 0.95)
-	var dark := _mat(Color(0.075, 0.090, 0.105), 0.9)
-	var steel := _mat(Color(0.17, 0.19, 0.21), 0.55, 0.55)
-	var rust := _mat(Color(0.28, 0.17, 0.11), 0.9, 0.2)
-	var glass := _mat(Color.WHITE, 0.25, 0.35, true)
-	var lit := _glow_mat(AMBER, 3.4)
-
-	# 基座与机械底盘（local y in [-CHASSIS_H, 0]）
-	_box(walker, Vector3(0, Y0 - 0.35, 0), Vector3(BODY_LEN + 0.6, 0.7, 17.6), dark)
-	_box(walker, Vector3(0, -CHASSIS_H * 0.5, 0), Vector3(BODY_LEN - 1.0, CHASSIS_H, 17.0), steel)
-	var belly: Array = []
-	for i in range(9):
-		belly.append(_item(Vector3(-38.0 + i * 9.5, -CHASSIS_H - 0.05, 0),
-			Vector3(5.0, 0.12, 15.0), Color(1.0, 0.55, 0.24)))
-	_emit(walker, belly, _unit_box(), _glow_mat(Color(1.0, 0.42, 0.16), 2.4))
-
-	var panels: Array = []
-	var windows: Array = []
-	var lights: Array = []
-	var frames: Array = []
-	var rails: Array = []
-	var laundry: Array = []
-	var cables: Array = []
-	var roofs: Array = []
-	var beacons: Array = []
-	var stains: Array = []
-	var wires: Array = []
-	var vines: Array = []
-	var dishes: Array = []
-
-	var bays: Array[int] = [4, 5, 6, 5, 4]
-	var floors: Array[int] = [6, 7, 5, 6, 7]
-	var zf: Array[float] = [7.5, 7.9, 7.3, 7.9, 7.6]
-	var zb: Array[float] = [7.8, 7.5, 7.9, 7.4, 7.8]
-	var tint: Array[Color] = [Color(1.00, 0.985, 0.95), Color(0.95, 0.99, 0.985),
-		Color(1.0, 1.0, 1.0), Color(1.03, 1.0, 0.94), Color(0.94, 0.97, 1.0)]
-	var bw := (BODY_LEN - 4.0 * TW) / 24.0
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 90210
-	var x := -BODY_LEN * 0.5
-
-	for s in range(5):
-		var x0 := x
-		var x1 := x + bays[s] * bw
-		var n_f: int = floors[s]
-		var roof_y := Y0 + float(n_f) * FLOOR_H
-		var col := tint[s]
-		# 混凝土芯（凹进的走廊后面那层暗墙）
-		_box(walker, Vector3((x0 + x1) * 0.5, (Y0 + roof_y) * 0.5, 0),
-			Vector3(x1 - x0, roof_y - Y0, BODY_DEPTH), dark)
-		for side in [1.0, -1.0]:
-			var raw: float = side
-			var face_z: float = (zf[s] if raw > 0.0 else zb[s])
-			var z: float = raw * face_z
-			for i in range(bays[s]):
-				var u := x0 + (float(i) + 0.5) * bw
-				var typ := rng.randf()
-				for f in range(n_f):
-					var y := Y0 + (float(f) + 0.5) * FLOOR_H
-					var shade: Color = Color(0.37, 0.38, 0.35) * col * rng.randf_range(0.82, 1.12)
-					panels.append(_item(Vector3(u, y, z), Vector3(bw - 0.10, FLOOR_H - 0.10, 0.16), shade))
-					# 窗 / 双窗 / 凹廊
-					var wc := Color(0.055, 0.085, 0.135) * rng.randf_range(0.8, 1.4)
-					var wy := y + 0.10
-					var wx := u
-					var ws := Vector3(1.45, 1.75, 0.10)
-					if typ > 0.82:
-						ws = Vector3(bw - 0.55, 1.75, 0.10)
-					if typ < 0.20:
-						wc = Color(0.035, 0.045, 0.055)     # 凹廊，暗口
-					var p := Vector3(wx, wy, z + side * 0.10)
-					if rng.randf() < 0.22:
-						var warm := Color(1.0, rng.randf_range(0.335, 0.43), rng.randf_range(0.10, 0.16))
-						lights.append(_item(p, ws, warm))
-					else:
-						windows.append(_item(p, ws, wc))
-					# 窗框：上下横 + 左右竖
-					var fr: Color = Color(0.47, 0.48, 0.44) * col
-					frames.append(_item(Vector3(wx, wy + ws.y * 0.5, z + side * 0.17),
-						Vector3(ws.x + 0.22, 0.10, 0.09), fr))
-					frames.append(_item(Vector3(wx, wy - ws.y * 0.5, z + side * 0.17),
-						Vector3(ws.x + 0.22, 0.10, 0.09), fr))
-					frames.append(_item(Vector3(wx - ws.x * 0.5, wy, z + side * 0.17),
-						Vector3(0.10, ws.y, 0.09), fr))
-					frames.append(_item(Vector3(wx + ws.x * 0.5, wy, z + side * 0.17),
-						Vector3(0.10, ws.y, 0.09), fr))
-					# 阳台 / 栏杆（约 1/3 的单元）
-					if typ > 0.34 and typ < 0.68:
-						rails.append(_item(Vector3(u, y - 0.95, z + side * 0.65),
-							Vector3(bw - 0.25, 0.12, 1.25), Color(0.30, 0.24, 0.19)))
-						rails.append(_item(Vector3(u, y - 0.45, z + side * 1.22),
-							Vector3(bw - 0.25, 1.05, 0.09), Color(0.26, 0.29, 0.27)))
-						if rng.randf() < 0.35:
-							var cloths := [Color(0.80, 0.79, 0.75), Color(0.49, 0.13, 0.12),
-								Color(0.20, 0.28, 0.43), Color(0.61, 0.49, 0.19), Color(0.63, 0.65, 0.63)]
-							var cloth: Color = cloths[rng.randi() % 5]
-							laundry.append(_item(Vector3(u + rng.randf_range(-0.7, 0.7), y - 0.15,
-								z + side * 1.30), Vector3(0.75, 1.15, 0.04), cloth))
-				# 沿楼层线的燃气管与电缆束
-				var gy := Y0 + FLOOR_H - 0.22
-				cables.append(_item(Vector3((x0 + x1) * 0.5, gy, z + side * 0.20),
-					Vector3(x1 - x0 - 0.4, 0.09, 0.09), Color(0.42, 0.36, 0.11)))
-				for k in range(3):
-					var cy := Y0 + float(1 + k * 2) * FLOOR_H
-					if cy < roof_y:
-						cables.append(_item(Vector3((x0 + x1) * 0.5, cy, z + side * 0.22),
-							Vector3(x1 - x0 - 0.5, 0.025, 0.025), Color(0.05, 0.05, 0.055)))
-			# 污渍贴花：沿立面流挂的水痕 / 锈斑（building.js addDecal / makeStains）
-			for j in range(7):
-				var du := rng.randf_range(x0 + 0.4, x1 - 1.2)
-				var dy := rng.randf_range(Y0 + 0.4, roof_y - 1.0)
-				var dh := rng.randf_range(0.8, 4.2)
-				stains.append(_item(Vector3(du, dy - dh * 0.5, z + side * 0.19),
-					Vector3(rng.randf_range(0.7, 2.6), dh, 0.02),
-					Color(0.12, 0.11, 0.10) if rng.randf() < 0.65 else Color(0.24, 0.13, 0.07)))
-			# 长垂挂电缆：悬链线用 6 段细杆近似（building.js catenary）
-			for j in range(5):
-				var a := Vector3(rng.randf_range(x0, x1 - 5.0), Y0 + rng.randf_range(1.0, float(n_f)) * FLOOR_H,
-					z + side * 0.26)
-				var b := Vector3(a.x + rng.randf_range(3.0, 11.0), a.y + rng.randf_range(-0.5, 0.5), a.z)
-				var sag := rng.randf_range(0.3, 1.5)
-				var prev := a
-				for q in range(6):
-					var f0 := float(q + 1) / 6.0
-					var nxt := a.lerp(b, f0) + Vector3(0, -sag * sin(PI * f0), 0)
-					var dv := nxt - prev
-					wires.append(_item((prev + nxt) * 0.5, Vector3(0.028, dv.length(), 0.028),
-						Color(0.05, 0.05, 0.055), Quaternion(Vector3.UP, dv.normalized())))
-					prev = nxt
-			# 屋檐藤蔓
-			for j in range(5):
-				var vl := rng.randf_range(0.5, 2.4)
-				vines.append(_item(Vector3(rng.randf_range(x0 + 0.3, x1 - 0.3), roof_y - vl * 0.5,
-					z + side * 0.30), Vector3(1, vl, 1), Color(0.10, 0.16, 0.09)))
-			if rng.randf() < 0.6:
-				var dq := Quaternion(Vector3.UP, Vector3(0, 0, side))
-				dishes.append(_item(Vector3(rng.randf_range(x0 + 1, x1 - 1), roof_y - 2.0,
-					z + side * 0.6), Vector3(0.55, 0.06, 0.55), Color(0.42, 0.42, 0.40), dq))
-			# 女儿墙 / 屋顶杂物
-			roofs.append(_item(Vector3((x0 + x1) * 0.5, roof_y + 0.45, z),
-				Vector3(x1 - x0, 0.9, 0.35), Color(0.38, 0.39, 0.36) * col))
-		roofs.append(_item(Vector3((x0 + x1) * 0.5, roof_y + 0.15, 0),
-			Vector3(x1 - x0, 0.30, BODY_DEPTH + 0.6), concrete.albedo_color))
-		for k in range(3):
-			if rng.randf() < 0.7:
-				roofs.append(_item(Vector3(x0 + rng.randf_range(1.0, x1 - x0 - 1.0),
-					roof_y + 0.8, rng.randf_range(-5, 5)),
-					Vector3(rng.randf_range(1.2, 2.8), rng.randf_range(1.0, 2.2), rng.randf_range(1.0, 2.4)),
-					Color(0.30, 0.22, 0.16)))
-		if s == 1 or s == 3:
-			beacons.append(_item(Vector3(x1 - 1.0, roof_y + 1.4, 0), Vector3(0.35, 0.35, 0.35), Color.RED))
-		x = x1
-		if s < 4:
-			# 楼梯塔：比相邻两段高一层
-			var tf := maxi(floors[s], floors[s + 1]) + 1
-			var ty := Y0 + float(tf) * FLOOR_H
-			_box(walker, Vector3(x + TW * 0.5, (Y0 + ty) * 0.5, 0),
-				Vector3(TW, ty - Y0, 16.5), dark)
-			for f in range(tf):
-				for side in [1.0, -1.0]:
-					var tz: float = side * (8.5 if side > 0.0 else 8.05)
-					panels.append(_item(Vector3(x + TW * 0.5, Y0 + (float(f) + 0.5) * FLOOR_H, tz),
-						Vector3(TW - 0.12, FLOOR_H - 0.12, 0.16), Color(0.40, 0.42, 0.42)))
-					windows.append(_item(Vector3(x + TW * 0.5, Y0 + (float(f) + 0.5) * FLOOR_H + 0.1, tz + side * 0.10),
-						Vector3(0.85, 1.8, 0.10), Color(0.045, 0.06, 0.09)))
-			roofs.append(_item(Vector3(x + TW * 0.5, ty + 0.5, 0),
-				Vector3(TW + 0.4, 1.0, 17.0), Color(0.34, 0.35, 0.33)))
-			x += TW
-
-	_emit(walker, panels, _unit_box(), _mat(Color.WHITE, 0.95, 0.0, true))
-	_emit(walker, windows, _unit_box(), glass)
-	_emit(walker, lights, _unit_box(), lit)
-	_emit(walker, frames, _unit_box(), _mat(Color.WHITE, 0.9, 0.0, true))
-	_emit(walker, rails, _unit_box(), _mat(Color.WHITE, 0.85, 0.1, true))
-	_emit(walker, laundry, _unit_box(), _mat(Color.WHITE, 0.95, 0.0, true))
-	_emit(walker, cables, _unit_box(), _mat(Color.WHITE, 0.7, 0.4, true))
-	_emit(walker, roofs, _unit_box(), _mat(Color.WHITE, 0.95, 0.0, true))
-	_emit(walker, beacons, _unit_box(), _glow_mat(Color(1.0, 0.12, 0.08), 2.4))
-	_emit(walker, stains, _unit_box(), _mat(Color.WHITE, 1.0, 0.0, true))
-	_emit(walker, wires, _unit_box(), _mat(Color.WHITE, 0.8, 0.2, true))
-	var vine_mesh := CylinderMesh.new()
-	vine_mesh.top_radius = 0.02
-	vine_mesh.bottom_radius = 0.05
-	vine_mesh.height = 1.0
-	_emit(walker, vines, vine_mesh, _mat(Color.WHITE, 0.95, 0.0, true))
-	var dish_mesh := CylinderMesh.new()
-	dish_mesh.top_radius = 1.0
-	dish_mesh.bottom_radius = 1.0
-	dish_mesh.height = 1.0
-	_emit(walker, dishes, dish_mesh, _mat(Color.WHITE, 0.7, 0.35, true))
-
-	# 屋顶天线与水箱
-	var ant := rust
-	_cyl(walker, Vector3(-28, Y0 + 7.0 * FLOOR_H + 3.0, -3), 0.09, 6.0, ant)
-	_cyl(walker, Vector3(21, Y0 + 6.0 * FLOOR_H + 4.2, 4), 0.07, 8.0, ant)
-	_box(walker, Vector3(-6, Y0 + 5.0 * FLOOR_H + 1.6, -2), Vector3(3.4, 2.6, 3.0), rust)
+	# scripts/capture-walking-block.mjs 在构建期真正跑一遍上游 building.js / chassis.js
+	# 的 create(ctx)，把几十万三角形的立面、窗、凹廊、屋顶杂物与机械底盘烘焙成 .res。
+	# 手写 GDScript 复刻只能逼近轮廓，这里直接挂上游网格，几何细节与原版一致。
+	var lit := _mat(Color(1.6, 1.6, 1.6), 0.92, 0.06, true)
+	lit.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var plain := _mat(Color.WHITE, 0.25, 0.2, true)
+	plain.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var unlit := _mat(Color.WHITE, 1.0, 0.0, true)
+	unlit.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	unlit.cull_mode = BaseMaterial3D.CULL_DISABLED
+	for pair in [["res://wb_lit.res", lit], ["res://wb_plain.res", plain], ["res://wb_unlit.res", unlit]]:
+		var mesh := load(pair[0])
+		if mesh == null:
+			push_warning("缺少烘焙网格 " + pair[0])
+			continue
+		var mi := MeshInstance3D.new()
+		mi.mesh = mesh
+		mi.material_override = pair[1]
+		walker.add_child(mi)
 
 # ------------------------------------------------------------------ 八条腿
 func _legs() -> void:

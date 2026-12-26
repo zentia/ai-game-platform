@@ -21,6 +21,9 @@ app/assets/cli-version.txt
 # Godot 编辑器生成的缓存
 .godot/
 
+# 由 scripts/capture-walking-block.mjs + wb-import-capture.gd 从上游 JS 烘焙出的中间资源
+three/*/native/wb_*.res
+
 # 本机专用（含密钥，绝不提交）
 local/
 .github-token
