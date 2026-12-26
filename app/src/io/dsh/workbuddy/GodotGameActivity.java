@@ -169,7 +169,9 @@ public class GodotGameActivity extends GodotActivity {
     public void onConfigurationChanged(Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
         // configChanges 里声明了 orientation|screenSize，锁方向不会重建 Activity，
-        // 但屏幕尺寸变了，浮窗/☰/面板要按新的屏幕尺寸重新钳位。
+        // 但屏幕尺寸变了，浮窗/☰/面板要按新的屏幕尺寸重新钳位；
+        // 助手已经开着时用户手动转到横屏，也要在这里补上竖屏锁。
+        syncAssistantOrientation(wbBox != null);
         applyWorkbuddyLayout();
         int mw = getResources().getDisplayMetrics().widthPixels;
         int mh = getResources().getDisplayMetrics().heightPixels;
