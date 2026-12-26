@@ -778,6 +778,14 @@ public class GodotGameActivity extends GodotActivity {
         int sh = getResources().getDisplayMetrics().heightPixels;
         wbW = Math.max((int) (240 * d), Math.min(wbW, sw - (int) (12 * d)));
         wbH = Math.max((int) (200 * d), Math.min(wbH, sh - (int) (12 * d)));
+        // 横屏时 AI 助手保持竖屏：窗口按「屏幕转 90°」的比例（宽:高 = sh:sw）收成窄条。
+        // WebView 布局视口 = 窗口尺寸 / z，窗口是竖屏的，Web UI 拿到的就是竖屏手机视口
+        // （width<=640px 的移动端布局：宠物不挂载、输入框贴底），不会再走横屏桌面布局
+        // 而在输入框下面留一大块空白。用户仍可上下/左右拖动缩放，但拉不成横屏矩形。
+        if (sw > sh) {
+            wbW = Math.min(wbW, (int) ((wbH - wbBarH) * (float) sh / sw));
+            wbH = (int) (wbW * (float) sw / sh) + wbBarH;
+        }
         wbX = Math.max(0, Math.min(wbX, sw - wbW));
         wbY = Math.max(0, Math.min(wbY, sh - (wbMin ? wbBarH : wbH)));
 

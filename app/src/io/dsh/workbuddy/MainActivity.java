@@ -582,6 +582,13 @@ public class MainActivity extends Activity {
             float dd = dm.density;
             wbFloatW = Math.max((int) (240 * dd), Math.min(wbFloatW, mw - (int) (12 * dd)));
             wbFloatH = Math.max((int) (200 * dd), Math.min(wbFloatH, mh - (int) (12 * dd)));
+            // 横屏时（例如被外部强行切到横屏）AI 助手同样保持竖屏窄条，
+            // 让 WebView 布局视口跟着变成竖屏，避免横屏桌面布局的底部留白。
+            if (mw > mh) {
+                wbFloatW = Math.min(wbFloatW,
+                        (int) ((wbFloatH - wbFloatBarH) * (float) mh / mw));
+                wbFloatH = (int) (wbFloatW * (float) mw / mh) + wbFloatBarH;
+            }
             wbFloatX = Math.max(0, Math.min(wbFloatX, mw - wbFloatW));
             wbFloatY = Math.max(0, Math.min(wbFloatY, mh - (wbFloatMin ? wbFloatBarH : wbFloatH)));
             getSharedPreferences(FAB_PREFS, MODE_PRIVATE).edit()
