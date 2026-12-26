@@ -1,33 +1,80 @@
 extends Node3D
-"""行走的楼 · Godot 原生复刻（程序化几何 + 八足步态 + 自由视角）。
+"""行走的楼 · Godot 原生复刻。
 
-上游 three.js 版在手机上约 7fps；这里把重复的窗、栏杆、芦苇、水洼都压成
-MultiMesh，八条机械腿用两根圆柱逐帧摆位，蓝暮雾用 Environment 原生雾。
+几何、步态与蓝暮雾全部对齐上游 three/walking-block：
+  config.js  楼体 88×15、6 层、底盘 4.5、8 条腿的髋/膝/踝尺寸
+  gait.js    tetrapod 交替步态 + 解析两骨 IK
+  look.js    黄昏天光、雾色、暖窗光与后期参数
+  building.js 五段分区 / 楼梯塔 / 窗-阳台-晾衣 / 屋顶杂物 / 底盘
+重复构件一律走 MultiMesh；每帧只改 8 条腿的十几节圆柱与镜头。
 """
 
-const LEG_COUNT := 8
-const WALK_SPEED := 1.25
+# ------------------------------------------------------------------ config.js
+const BODY_LEN := 88.0
+const BODY_DEPTH := 15.0
+const FLOOR_H := 3.0
+const RIDE_H := 17.0
+const CHASSIS_H := 4.5
+const LEG_X := [-33.0, -11.0, 11.0, 33.0]
+const HIP_Y := -2.6
+const HIP_Z := 9.2
+const FOOT_Z := 23.0
+const ANKLE_H := 1.9
+const THIGH := 12.5
+const SHIN := 18.0
+const Y0 := 0.7
+const TW := 3.0
+
+# --------------------------------------------------------------------- gait.js
+const GAIT_T := 6.4
+const DUTY := 0.70
+const STRIDE := 13.0
+const LIFT := 4.6
+const SPEED := STRIDE / (DUTY * GAIT_T)
+const TAU := PI * 2.0
+
+# --------------------------------------------------------------------- look.js
+const ZENITH := Color(0.040, 0.092, 0.218)
+const HORIZON := Color(0.066, 0.132, 0.262)
+const FOG_COLOR := Color(0.066, 0.130, 0.252)
+const MIST_COLOR := Color(0.105, 0.150, 0.225)
+const HEMI_SKY := Color(0.70, 0.74, 0.82)
+const KEY_COLOR := Color(0.90, 0.93, 1.0)
+const AMBER := Color(1.0, 0.375, 0.124)
+
+const TILE := 260.0
 
 var cam: Camera3D
 var hud: Label
-var building: Node3D
-var legs: Array = []
-var yaw: float = -0.75
-var pitch: float = 0.28
-var dist: float = 78.0
-var touches: Dictionary = {}
-var phase: float = 0.0
+var walker: Node3D
+var terrain: Node3D
+var leg_parts: Array = []
+var t: float = 0.0
 var walking: bool = true
+var yaw: float = -0.92     # ref2 英雄机位：低 3/4、仰看楼体
+var pitch: float = -0.20
+var dist: float = 97.5
+var touches: Dictionary = {}
+var drag_amount: float = 0.0
 var frame: int = 0
 var fps_t0: int = 0
 var fps: float = 0.0
-var drag_amount: float = 0.0
 
-func _mat(c: Color, rough: float = 0.8, metal: float = 0.0) -> StandardMaterial3D:
+# ------------------------------------------------------------------- 工具
+func _mat(c: Color, rough: float = 0.85, metal: float = 0.0, colors: bool = false) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
 	m.albedo_color = c
 	m.roughness = rough
 	m.metallic = metal
+	if colors:
+		m.vertex_color_use_as_albedo = true
+	return m
+
+func _glow_mat(c: Color, energy: float) -> StandardMaterial3D:
+	var m := _mat(c, 0.4, 0.0, true)
+	m.emission_enabled = true
+	m.emission = c
+	m.emission_energy = energy
 	return m
 
 func _box(parent: Node, pos: Vector3, size: Vector3, mat: Material) -> MeshInstance3D:
@@ -52,107 +99,30 @@ func _cyl(parent: Node, pos: Vector3, r: float, h: float, mat: Material) -> Mesh
 	parent.add_child(mi)
 	return mi
 
-func _multi(parent: Node, mesh: Mesh, mat: Material, count: int, colors: bool = false) -> MultiMeshInstance3D:
+func _item(p: Vector3, s: Vector3, c: Color) -> Dictionary:
+	return {"p": p, "s": s, "c": c}
+
+func _emit(parent: Node, items: Array, mesh: Mesh, mat: Material) -> void:
+	if items.is_empty():
+		return
 	var mm := MultiMeshInstance3D.new()
 	var multi := MultiMesh.new()
 	multi.mesh = mesh
 	multi.transform_format = MultiMesh.TRANSFORM_3D
-	if colors:
-		multi.use_colors = true
-	multi.instance_count = count
+	multi.use_colors = true          # 必须早于 instance_count，否则 Godot 报错
+	multi.instance_count = items.size()
 	mm.multimesh = multi
 	mm.material_override = mat
 	parent.add_child(mm)
-	return mm
+	for i in range(items.size()):
+		var it: Dictionary = items[i]
+		multi.set_instance_transform(i, Transform3D(Basis.IDENTITY.scaled(it.s), it.p))
+		multi.set_instance_color(i, it.c)
 
-func _world() -> void:
-	var env := Environment.new()
-	env.background_mode = Environment.BG_COLOR
-	env.background_color = Color(0.20, 0.30, 0.46)
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(0.34, 0.45, 0.66)
-	env.ambient_light_energy = 0.85
-	env.fog_enabled = true
-	env.fog_light_color = Color(0.30, 0.42, 0.62)
-	env.fog_density = 0.0065
-	var we := WorldEnvironment.new()
-	we.environment = env
-	add_child(we)
-	var sun := DirectionalLight3D.new()
-	sun.light_color = Color(0.72, 0.80, 1.0)
-	sun.light_energy = 1.2
-	sun.rotation_degrees = Vector3(-28, -55, 0)
-	add_child(sun)
-
-func _marsh(wet: Material, reed: Material, water: Material) -> void:
-	_box(self, Vector3(0, -1.2, 0), Vector3(420, 2, 420), wet)
-	# 水洼：一次提交的扁盒子
-	var puddles := _multi(self, BoxMesh.new(), water, 46)
-	puddles.multimesh.mesh.size = Vector3(1, 1, 1)
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 41
-	for i in range(46):
-		var x := rng.randf_range(-150, 150)
-		var z := rng.randf_range(-150, 150)
-		var w := rng.randf_range(5, 18)
-		puddles.multimesh.set_instance_transform(i,
-			Transform3D(Basis.IDENTITY.scaled(Vector3(w, 0.06, w * 0.6)), Vector3(x, -0.14, z)))
-	# 芦苇：细圆柱 MultiMesh
-	var cm := CylinderMesh.new()
-	cm.top_radius = 0.10
-	cm.bottom_radius = 0.16
-	cm.height = 1.0
-	var reeds := _multi(self, cm, reed, 320)
-	for i in range(320):
-		var x := rng.randf_range(-130, 130)
-		var z := rng.randf_range(-130, 130)
-		if abs(x) < 22 and abs(z) < 26:
-			x += 30.0 if x > 0 else -30.0
-		var h := rng.randf_range(1.4, 3.6)
-		reeds.multimesh.set_instance_transform(i,
-			Transform3D(Basis.IDENTITY.scaled(Vector3(1, h, 1)), Vector3(x, h * 0.5, z)))
-
-func _building() -> void:
-	building = Node3D.new()
-	building.name = "Building"
-	building.position = Vector3(0, 8.5, 0)
-	add_child(building)
-	var concrete := _mat(Color(0.55, 0.53, 0.48))
-	var dark := _mat(Color(0.16, 0.19, 0.24))
-	var rust := _mat(Color(0.36, 0.24, 0.19), 0.9, 0.2)
-	var glass := _mat(Color(0.10, 0.16, 0.26), 0.25, 0.35)
-	glass.vertex_color_use_as_albedo = true
-	_box(building, Vector3(0, 0, 0), Vector3(17, 13, 34), concrete)
-	_box(building, Vector3(0, 6.9, 0), Vector3(18.4, 0.9, 35), rust)
-	_box(building, Vector3(0, -6.6, 0), Vector3(18.6, 0.6, 35), dark)
-	# 窗：5 层 × 9 列 × 前后两面 = 90，MultiMesh 一次提交
-	var bm := BoxMesh.new()
-	bm.size = Vector3(1.6, 1.7, 0.14)
-	var win := _multi(building, bm, glass, 90, true)
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 9
-	var k := 0
-	for side in [-1.0, 1.0]:
-		for f in range(5):
-			for c in range(9):
-				var p := Vector3(-7.0 + c * 1.75, -4.6 + f * 2.45, side * 17.08)
-				win.multimesh.set_instance_transform(k, Transform3D(Basis.IDENTITY, p))
-				var lit := rng.randf() < 0.22
-				win.multimesh.set_instance_color(k, Color(1.0, 0.78, 0.44) if lit else Color(0.35, 0.48, 0.68))
-				k += 1
-	# 阳台与管线
-	var rail := _multi(building, BoxMesh.new(), rust, 30)
-	rail.multimesh.mesh.size = Vector3(3.0, 0.14, 1.3)
-	for f in range(5):
-		for c in range(3):
-			var i := f * 3 + c
-			rail.multimesh.set_instance_transform(i,
-				Transform3D(Basis.IDENTITY, Vector3(-5.6 + c * 5.6, -3.8 + f * 2.45, 17.8)))
-			rail.multimesh.set_instance_transform(15 + i,
-				Transform3D(Basis.IDENTITY, Vector3(-5.6 + c * 5.6, -3.8 + f * 2.45, -17.8)))
-	# 屋顶水箱与天线
-	_box(building, Vector3(4.5, 8.4, -8), Vector3(3, 2.4, 3), rust)
-	_cyl(building, Vector3(-5, 9.6, 6), 0.12, 5.0, rust)
+func _unit_box() -> BoxMesh:
+	var b := BoxMesh.new()
+	b.size = Vector3.ONE
+	return b
 
 func _segment(m: MeshInstance3D, a: Vector3, b: Vector3, thickness: float) -> void:
 	var d := b - a
@@ -161,52 +131,340 @@ func _segment(m: MeshInstance3D, a: Vector3, b: Vector3, thickness: float) -> vo
 	if d.length() > 0.001:
 		m.quaternion = Quaternion(Vector3.UP, d.normalized())
 
+func _fract(x: float) -> float:
+	return x - floor(x)
+
+func _ease3(k: float) -> float:
+	var v := clampf(k, 0.0, 1.0)
+	return v * v * (3.0 - 2.0 * v)
+
+# ------------------------------------------------------------------ 天光 / 雾 / 后期
+func _world() -> void:
+	var sky := Sky.new()
+	var pm := ProceduralSkyMaterial.new()
+	pm.sky_top_color = ZENITH
+	pm.sky_horizon_color = HORIZON
+	pm.ground_horizon_color = MIST_COLOR
+	pm.ground_bottom_color = Color(0.012, 0.020, 0.022)
+	sky.sky_material = pm
+
+	var env := Environment.new()
+	env.background_mode = Environment.BG_SKY
+	env.sky = sky
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = HEMI_SKY
+	env.ambient_light_energy = 1.15
+	env.fog_enabled = true
+	env.fog_mode = Environment.FOG_MODE_EXPONENTIAL
+	env.fog_light_color = FOG_COLOR
+	env.fog_density = 0.0021
+	env.fog_sky_affect = 0.35
+	env.fog_height = 2.8          # 贴地雾，对应 LOOK.mistHeight / mistDensity
+	env.fog_height_density = 0.0025
+	env.glow_enabled = true
+	env.glow_intensity = 0.62     # LOOK.bloom
+	env.glow_bloom = 0.25
+	env.glow_hdr_threshold = 0.75
+	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SCREEN
+	env.tonemap_mode = Environment.TONE_MAPPER_ACES
+	env.tonemap_exposure = 1.0
+	env.adjustment_enabled = true
+	env.adjustment_contrast = 1.10
+	env.adjustment_saturation = 1.06
+	var we := WorldEnvironment.new()
+	we.environment = env
+	add_child(we)
+
+	var key := DirectionalLight3D.new()
+	key.light_color = KEY_COLOR
+	key.light_energy = 1.15
+	key.position = Vector3(-0.35, 1.0, 0.45).normalized() * 100.0   # LOOK.keyDir
+	key.shadow_enabled = true
+	key.directional_shadow_max_distance = 260.0
+	add_child(key)
+	key.look_at(Vector3.ZERO)
+
+# ------------------------------------------------------------------ 湿地（滚动平铺）
+func _terrain() -> void:
+	terrain = Node3D.new()
+	add_child(terrain)
+	_box(terrain, Vector3(0, -1.1, 0), Vector3(1600, 2, 900), _mat(Color(0.030, 0.042, 0.044), 0.32, 0.25))
+	for b in range(3):
+		var band := Node3D.new()
+		band.position.x = (b - 1) * TILE
+		terrain.add_child(band)
+		_fill_band(band, 41 + b * 17)
+
+func _fill_band(band: Node3D, seed: int) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed
+	var puddles: Array = []
+	var reeds: Array = []
+	for i in range(54):
+		var x := rng.randf_range(-TILE * 0.5, TILE * 0.5)
+		var z := rng.randf_range(-95, 95)
+		var w := rng.randf_range(4, 17)
+		puddles.append(_item(Vector3(x, -0.08, z), Vector3(w, 0.05, w * rng.randf_range(0.4, 0.8)),
+			Color(0.16, 0.26, 0.36)))
+	for i in range(240):
+		var x := rng.randf_range(-TILE * 0.5, TILE * 0.5)
+		var z := rng.randf_range(-100, 100)
+		if absf(z) < 25.0:
+			z += 26.0 if z > 0.0 else -26.0
+		var hh := rng.randf_range(0.9, 3.1)
+		reeds.append(_item(Vector3(x, hh * 0.5, z), Vector3(1, hh, 1),
+			Color(0.20, 0.26, 0.21).lerp(Color(0.38, 0.40, 0.28), rng.randf())))
+	var cm := CylinderMesh.new()
+	cm.top_radius = 0.055
+	cm.bottom_radius = 0.10
+	cm.height = 1.0
+	_emit(band, puddles, _unit_box(), _mat(Color.WHITE, 0.08, 0.45, true))
+	_emit(band, reeds, cm, _mat(Color.WHITE, 0.95, 0.0, true))
+
+# ------------------------------------------------------------------ 楼体 / 底盘 / 屋顶
+func _build_block() -> void:
+	walker = Node3D.new()
+	walker.name = "Walker"
+	add_child(walker)
+
+	var concrete := _mat(Color(0.34, 0.35, 0.33), 0.95)
+	var dark := _mat(Color(0.075, 0.090, 0.105), 0.9)
+	var steel := _mat(Color(0.17, 0.19, 0.21), 0.55, 0.55)
+	var rust := _mat(Color(0.28, 0.17, 0.11), 0.9, 0.2)
+	var glass := _mat(Color.WHITE, 0.25, 0.35, true)
+	var lit := _glow_mat(AMBER, 3.4)
+
+	# 基座与机械底盘（local y in [-CHASSIS_H, 0]）
+	_box(walker, Vector3(0, Y0 - 0.35, 0), Vector3(BODY_LEN + 0.6, 0.7, 17.6), dark)
+	_box(walker, Vector3(0, -CHASSIS_H * 0.5, 0), Vector3(BODY_LEN - 1.0, CHASSIS_H, 17.0), steel)
+	var belly: Array = []
+	for i in range(9):
+		belly.append(_item(Vector3(-38.0 + i * 9.5, -CHASSIS_H - 0.05, 0),
+			Vector3(5.0, 0.12, 15.0), Color(1.0, 0.55, 0.24)))
+	_emit(walker, belly, _unit_box(), _glow_mat(Color(1.0, 0.42, 0.16), 2.4))
+
+	var panels: Array = []
+	var windows: Array = []
+	var lights: Array = []
+	var frames: Array = []
+	var rails: Array = []
+	var laundry: Array = []
+	var cables: Array = []
+	var roofs: Array = []
+	var beacons: Array = []
+
+	var bays: Array[int] = [4, 5, 6, 5, 4]
+	var floors: Array[int] = [6, 7, 5, 6, 7]
+	var zf: Array[float] = [7.5, 7.9, 7.3, 7.9, 7.6]
+	var zb: Array[float] = [7.8, 7.5, 7.9, 7.4, 7.8]
+	var tint: Array[Color] = [Color(1.00, 0.985, 0.95), Color(0.95, 0.99, 0.985),
+		Color(1.0, 1.0, 1.0), Color(1.03, 1.0, 0.94), Color(0.94, 0.97, 1.0)]
+	var bw := (BODY_LEN - 4.0 * TW) / 24.0
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 90210
+	var x := -BODY_LEN * 0.5
+
+	for s in range(5):
+		var x0 := x
+		var x1 := x + bays[s] * bw
+		var n_f: int = floors[s]
+		var roof_y := Y0 + float(n_f) * FLOOR_H
+		var col := tint[s]
+		# 混凝土芯（凹进的走廊后面那层暗墙）
+		_box(walker, Vector3((x0 + x1) * 0.5, (Y0 + roof_y) * 0.5, 0),
+			Vector3(x1 - x0, roof_y - Y0, BODY_DEPTH), dark)
+		for side in [1.0, -1.0]:
+			var raw: float = side
+			var face_z: float = (zf[s] if raw > 0.0 else zb[s])
+			var z: float = raw * face_z
+			for i in range(bays[s]):
+				var u := x0 + (float(i) + 0.5) * bw
+				var typ := rng.randf()
+				for f in range(n_f):
+					var y := Y0 + (float(f) + 0.5) * FLOOR_H
+					var shade: Color = Color(0.37, 0.38, 0.35) * col * rng.randf_range(0.82, 1.12)
+					panels.append(_item(Vector3(u, y, z), Vector3(bw - 0.10, FLOOR_H - 0.10, 0.16), shade))
+					# 窗 / 双窗 / 凹廊
+					var wc := Color(0.055, 0.085, 0.135) * rng.randf_range(0.8, 1.4)
+					var wy := y + 0.10
+					var wx := u
+					var ws := Vector3(1.45, 1.75, 0.10)
+					if typ > 0.82:
+						ws = Vector3(bw - 0.55, 1.75, 0.10)
+					if typ < 0.20:
+						wc = Color(0.035, 0.045, 0.055)     # 凹廊，暗口
+					var p := Vector3(wx, wy, z + side * 0.10)
+					if rng.randf() < 0.22:
+						var warm := Color(1.0, rng.randf_range(0.335, 0.43), rng.randf_range(0.10, 0.16))
+						lights.append(_item(p, ws, warm))
+					else:
+						windows.append(_item(p, ws, wc))
+					# 窗框：上下横 + 左右竖
+					var fr: Color = Color(0.47, 0.48, 0.44) * col
+					frames.append(_item(Vector3(wx, wy + ws.y * 0.5, z + side * 0.17),
+						Vector3(ws.x + 0.22, 0.10, 0.09), fr))
+					frames.append(_item(Vector3(wx, wy - ws.y * 0.5, z + side * 0.17),
+						Vector3(ws.x + 0.22, 0.10, 0.09), fr))
+					frames.append(_item(Vector3(wx - ws.x * 0.5, wy, z + side * 0.17),
+						Vector3(0.10, ws.y, 0.09), fr))
+					frames.append(_item(Vector3(wx + ws.x * 0.5, wy, z + side * 0.17),
+						Vector3(0.10, ws.y, 0.09), fr))
+					# 阳台 / 栏杆（约 1/3 的单元）
+					if typ > 0.34 and typ < 0.68:
+						rails.append(_item(Vector3(u, y - 0.95, z + side * 0.65),
+							Vector3(bw - 0.25, 0.12, 1.25), Color(0.30, 0.24, 0.19)))
+						rails.append(_item(Vector3(u, y - 0.45, z + side * 1.22),
+							Vector3(bw - 0.25, 1.05, 0.09), Color(0.26, 0.29, 0.27)))
+						if rng.randf() < 0.35:
+							var cloths := [Color(0.80, 0.79, 0.75), Color(0.49, 0.13, 0.12),
+								Color(0.20, 0.28, 0.43), Color(0.61, 0.49, 0.19), Color(0.63, 0.65, 0.63)]
+							var cloth: Color = cloths[rng.randi() % 5]
+							laundry.append(_item(Vector3(u + rng.randf_range(-0.7, 0.7), y - 0.15,
+								z + side * 1.30), Vector3(0.75, 1.15, 0.04), cloth))
+				# 沿楼层线的燃气管与电缆束
+				var gy := Y0 + FLOOR_H - 0.22
+				cables.append(_item(Vector3((x0 + x1) * 0.5, gy, z + side * 0.20),
+					Vector3(x1 - x0 - 0.4, 0.09, 0.09), Color(0.42, 0.36, 0.11)))
+				for k in range(3):
+					var cy := Y0 + float(1 + k * 2) * FLOOR_H
+					if cy < roof_y:
+						cables.append(_item(Vector3((x0 + x1) * 0.5, cy, z + side * 0.22),
+							Vector3(x1 - x0 - 0.5, 0.025, 0.025), Color(0.05, 0.05, 0.055)))
+			# 女儿墙 / 屋顶杂物
+			roofs.append(_item(Vector3((x0 + x1) * 0.5, roof_y + 0.45, z),
+				Vector3(x1 - x0, 0.9, 0.35), Color(0.38, 0.39, 0.36) * col))
+		roofs.append(_item(Vector3((x0 + x1) * 0.5, roof_y + 0.15, 0),
+			Vector3(x1 - x0, 0.30, BODY_DEPTH + 0.6), concrete.albedo_color))
+		for k in range(3):
+			if rng.randf() < 0.7:
+				roofs.append(_item(Vector3(x0 + rng.randf_range(1.0, x1 - x0 - 1.0),
+					roof_y + 0.8, rng.randf_range(-5, 5)),
+					Vector3(rng.randf_range(1.2, 2.8), rng.randf_range(1.0, 2.2), rng.randf_range(1.0, 2.4)),
+					Color(0.30, 0.22, 0.16)))
+		if s == 1 or s == 3:
+			beacons.append(_item(Vector3(x1 - 1.0, roof_y + 1.4, 0), Vector3(0.35, 0.35, 0.35), Color.RED))
+		x = x1
+		if s < 4:
+			# 楼梯塔：比相邻两段高一层
+			var tf := maxi(floors[s], floors[s + 1]) + 1
+			var ty := Y0 + float(tf) * FLOOR_H
+			_box(walker, Vector3(x + TW * 0.5, (Y0 + ty) * 0.5, 0),
+				Vector3(TW, ty - Y0, 16.5), dark)
+			for f in range(tf):
+				for side in [1.0, -1.0]:
+					var tz: float = side * (8.5 if side > 0.0 else 8.05)
+					panels.append(_item(Vector3(x + TW * 0.5, Y0 + (float(f) + 0.5) * FLOOR_H, tz),
+						Vector3(TW - 0.12, FLOOR_H - 0.12, 0.16), Color(0.40, 0.42, 0.42)))
+					windows.append(_item(Vector3(x + TW * 0.5, Y0 + (float(f) + 0.5) * FLOOR_H + 0.1, tz + side * 0.10),
+						Vector3(0.85, 1.8, 0.10), Color(0.045, 0.06, 0.09)))
+			roofs.append(_item(Vector3(x + TW * 0.5, ty + 0.5, 0),
+				Vector3(TW + 0.4, 1.0, 17.0), Color(0.34, 0.35, 0.33)))
+			x += TW
+
+	_emit(walker, panels, _unit_box(), _mat(Color.WHITE, 0.95, 0.0, true))
+	_emit(walker, windows, _unit_box(), glass)
+	_emit(walker, lights, _unit_box(), lit)
+	_emit(walker, frames, _unit_box(), _mat(Color.WHITE, 0.9, 0.0, true))
+	_emit(walker, rails, _unit_box(), _mat(Color.WHITE, 0.85, 0.1, true))
+	_emit(walker, laundry, _unit_box(), _mat(Color.WHITE, 0.95, 0.0, true))
+	_emit(walker, cables, _unit_box(), _mat(Color.WHITE, 0.7, 0.4, true))
+	_emit(walker, roofs, _unit_box(), _mat(Color.WHITE, 0.95, 0.0, true))
+	_emit(walker, beacons, _unit_box(), _glow_mat(Color(1.0, 0.12, 0.08), 2.4))
+
+	# 屋顶天线与水箱
+	var ant := rust
+	_cyl(walker, Vector3(-28, Y0 + 7.0 * FLOOR_H + 3.0, -3), 0.09, 6.0, ant)
+	_cyl(walker, Vector3(21, Y0 + 6.0 * FLOOR_H + 4.2, 4), 0.07, 8.0, ant)
+	_box(walker, Vector3(-6, Y0 + 5.0 * FLOOR_H + 1.6, -2), Vector3(3.4, 2.6, 3.0), rust)
+
+# ------------------------------------------------------------------ 八条腿
 func _legs() -> void:
-	var steel := _mat(Color(0.30, 0.31, 0.34), 0.55, 0.55)
-	var joint := _mat(Color(0.52, 0.38, 0.24), 0.7, 0.3)
-	for i in range(LEG_COUNT):
-		var side := -1.0 if i < 4 else 1.0
-		var idx := i % 4
-		var hip := Vector3(side * 9.2, 6.4, -12.6 + idx * 8.4)
-		var cm := CylinderMesh.new()
-		cm.top_radius = 1.0
-		cm.bottom_radius = 1.0
-		cm.height = 1.0
-		var upper := MeshInstance3D.new()
-		upper.mesh = cm
-		upper.material_override = steel
-		add_child(upper)
-		var lower := MeshInstance3D.new()
-		lower.mesh = cm
-		lower.material_override = steel
-		add_child(lower)
-		var foot := MeshInstance3D.new()
+	var steel := _mat(Color(0.17, 0.19, 0.21), 0.55, 0.55)
+	var joint := _mat(Color(0.34, 0.24, 0.15), 0.7, 0.3)
+	var rod := _mat(Color(0.42, 0.44, 0.46), 0.35, 0.8)
+	for i in range(8):
+		var side := 1.0 if i < 4 else -1.0
+		var k := i % 4
+		var group := (k + (0 if side > 0.0 else 1)) % 2
+		var ph := _fract(float(group) * 0.5 + float(k) * 0.035 + (0.02 if side < 0.0 else 0.0))
+		var hip := Vector3(LEG_X[k], HIP_Y, side * HIP_Z)
+		var upper := _cyl(walker, Vector3.ZERO, 1.0, 1.0, steel)
+		var lower := _cyl(walker, Vector3.ZERO, 1.0, 1.0, steel)
+		var piston := _cyl(walker, Vector3.ZERO, 1.0, 1.0, rod)
+		var knee := MeshInstance3D.new()
 		var sm := SphereMesh.new()
-		sm.radius = 0.75
-		sm.height = 0.6
-		foot.mesh = sm
-		foot.material_override = joint
-		add_child(foot)
-		legs.append({"hip": hip, "side": side, "upper": upper, "lower": lower, "foot": foot, "i": i})
+		sm.radius = 1.0
+		sm.height = 2.0
+		knee.mesh = sm
+		knee.material_override = joint
+		walker.add_child(knee)
+		var foot := _box(walker, Vector3.ZERO, Vector3(3.6, 0.55, 2.0), steel)
+		leg_parts.append({"i": i, "side": side, "k": k, "phase": ph, "hip": hip,
+			"upper": upper, "lower": lower, "piston": piston, "knee": knee, "foot": foot})
 
-func _pose_legs() -> void:
-	for l in legs:
-		var i: int = l.i
+func _foot_x(l: Dictionary, u: float) -> float:
+	var k: int = l.k
+	var home: float = LEG_X[k] + 1.5 + (5.0 if LEG_X[k] > 0.0 else -5.0) * (1.0 if absf(LEG_X[k]) > 20.0 else 0.44)
+	if u < DUTY:
+		return home + STRIDE * (0.5 - u / DUTY)
+	var s := (u - DUTY) / (1.0 - DUTY)
+	return home + STRIDE * (-0.5 + _ease3(s))
+
+func _foot_lift(u: float) -> float:
+	if u < DUTY:
+		return 0.0
+	var s := (u - DUTY) / (1.0 - DUTY)
+	var up := minf(1.0, s / 0.38)
+	var dn := maxf(0.0, (s - 0.62) / 0.38)
+	var rise := 1.0 - (1.0 - up) * (1.0 - up)
+	var fall := dn * dn * dn
+	return maxf(0.0, LIFT * (rise - fall))
+
+func _solve_knee(hip: Vector3, foot: Vector3, pole: Vector3) -> Vector3:
+	var axis := foot - hip
+	var d := axis.length()
+	if d < 0.001:
+		return hip
+	var dc := clampf(d, absf(THIGH - SHIN) * 1.001 + 0.001, (THIGH + SHIN) * 0.999)
+	var n := axis / d
+	var a := (THIGH * THIGH - SHIN * SHIN + dc * dc) / (2.0 * dc)
+	var hh := sqrt(maxf(0.0, THIGH * THIGH - a * a))
+	var p := pole - n * pole.dot(n)
+	if p.length() < 0.001:
+		p = Vector3.FORWARD
+	return hip + n * a + p.normalized() * hh
+
+func _body_pose() -> Dictionary:
+	var ph2 := 2.0 * t / GAIT_T
+	var age := _fract(ph2) * (GAIT_T * 0.5)
+	return {
+		"y": RIDE_H - 0.34 * cos(TAU * (ph2 - 0.13)) + 0.07 * exp(-age * 2.6) * sin(age * 15.0),
+		"surge": 0.35 * sin(TAU * (ph2 - 0.3)),
+		"z": 0.28 * sin(TAU * (t / GAIT_T) + 0.4),
+		"roll": 0.013 * sin(TAU * (t / GAIT_T) - 0.5),
+		"yaw": 0.004 * sin(TAU * (t / GAIT_T) + 2.0),
+		"pitch": 0.006 * sin(TAU * ph2 + 1.0),
+	}
+
+func _pose_legs(pose: Dictionary) -> void:
+	for l in leg_parts:
+		var u := _fract(t / GAIT_T + l.phase)
 		var hip: Vector3 = l.hip
-		var side: float = l.side
-		var t := phase + float(i % 4) * PI * 0.5 + (0.0 if side < 0.0 else PI)
-		var swing := sin(t)
-		var lift := maxf(0.0, cos(t)) * 2.6
-		var foot := Vector3(hip.x + side * 5.2, -0.2 + lift, hip.z + swing * 3.6)
-		var knee := (hip + foot) * 0.5 + Vector3(side * 2.4, 1.4, 0.0)
-		_segment(l.upper, hip, knee, 0.62)
-		_segment(l.lower, knee, foot, 0.44)
-		l.foot.position = foot
+		var foot := Vector3(_foot_x(l, u) - pose.surge,
+			ANKLE_H + _foot_lift(u) - pose.y - pose.z * 0.0, l.side * FOOT_Z)
+		var knee := _solve_knee(hip, foot, Vector3.UP)
+		_segment(l.upper, hip, knee, 0.72)
+		_segment(l.lower, knee, foot, 0.52)
+		_segment(l.piston, hip + Vector3(0, 1.1, 0), knee.lerp(hip, 0.45), 0.20)
+		l.knee.position = knee
+		l.knee.scale = Vector3(0.95, 0.95, 0.95)
+		l.foot.position = foot + Vector3(0, -0.45, 0)
 
+# ------------------------------------------------------------------ 镜头 / HUD
 func _camera_and_hud() -> void:
 	cam = Camera3D.new()
-	cam.fov = 58.0
-	cam.far = 700.0
+	cam.fov = 44.0
+	cam.far = 1200.0
 	add_child(cam)
 	var layer := CanvasLayer.new()
 	add_child(layer)
@@ -217,27 +475,52 @@ func _camera_and_hud() -> void:
 	layer.add_child(hud)
 	_update_cam()
 
+func _target() -> Vector3:
+	return Vector3(-2.0, 21.0, 0.0)
+
 func _update_cam() -> void:
 	var d := Vector3(sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch))
-	cam.position = Vector3(0, 8.0, 0) + d * dist
-	cam.look_at(Vector3(0, 8.0, 0))
+	var tgt := _target()
+	cam.position = tgt + d * dist
+	cam.look_at(tgt)
 
+func _handheld() -> void:
+	# shots.js 的 ~0.12° 手持漂移 + gait.shake 的落地抖动
+	var hx := (sin(t * 0.83 + 1.3) + 0.5 * sin(t * 2.17 + 0.4)) * 0.16
+	var hy := (sin(t * 1.07 + 2.9) + 0.5 * sin(t * 2.63 + 1.7)) * 0.11
+	var sy := 0.0
+	for l in leg_parts:
+		var a := _fract(t / GAIT_T + l.phase) * GAIT_T
+		if a > 2.5:
+			continue
+		sy += 0.16 / (1.0 + 60.0 / 14.0) * exp(-a * 2.8) * sin(a * 34.0 + float(l.i))
+	var d := Vector3(sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch))
+	var tgt := _target()
+	cam.position = tgt + d * dist + Vector3(hx, hy + sy, hx * 0.6)
+	cam.look_at(tgt + Vector3(hx * 0.2, hy, 0))
+
+# ------------------------------------------------------------------ 生命周期
 func _ready() -> void:
 	_world()
-	_marsh(_mat(Color(0.16, 0.20, 0.22)), _mat(Color(0.30, 0.36, 0.30)),
-		_mat(Color(0.22, 0.34, 0.46), 0.12, 0.35))
-	_building()
+	_terrain()
+	_build_block()
 	_legs()
 	_camera_and_hud()
-	_pose_legs()
+	var pose := _body_pose()
+	_pose_legs(pose)
+	walker.position = Vector3(pose.surge, pose.y, pose.z)
 	fps_t0 = Time.get_ticks_msec()
-	print("[walking-block-vulkan] ready")
+	print("[walking-block-vulkan] ready bays=24 legs=8 speed=%.2f" % SPEED)
 
 func _process(delta: float) -> void:
 	if walking:
-		phase += delta * WALK_SPEED
-	_pose_legs()
-	building.position.y = 8.5 + sin(phase * 2.0) * 0.18
+		t += delta
+	var pose := _body_pose()
+	walker.position = Vector3(pose.surge, pose.y, pose.z)
+	walker.rotation = Vector3(pose.roll, pose.yaw, pose.pitch)
+	terrain.position.x = -fmod(SPEED * t, TILE)
+	_pose_legs(pose)
+	_handheld()
 	frame += 1
 	var now := Time.get_ticks_msec()
 	if now - fps_t0 >= 1000:
@@ -249,33 +532,31 @@ func _process(delta: float) -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch:
-		var t := event as InputEventScreenTouch
-		if t.pressed:
-			touches[t.index] = t.position
+		var st := event as InputEventScreenTouch
+		if st.pressed:
+			touches[st.index] = st.position
 			drag_amount = 0.0
 		else:
 			if touches.size() == 1 and drag_amount < 10.0:
 				walking = not walking
-			touches.erase(t.index)
+			touches.erase(st.index)
 	elif event is InputEventScreenDrag:
-		var d := event as InputEventScreenDrag
-		drag_amount += d.relative.length()
+		var sd := event as InputEventScreenDrag
+		drag_amount += sd.relative.length()
 		if touches.size() < 2:
-			yaw -= d.relative.x * 0.006
-			pitch = clampf(pitch + d.relative.y * 0.005, -0.12, 1.2)
-		_update_cam()
+			yaw -= sd.relative.x * 0.006
+			pitch = clampf(pitch + sd.relative.y * 0.005, -0.45, 1.2)
 	elif event is InputEventMouseMotion:
 		if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
-			var m := event as InputEventMouseMotion
-			yaw -= m.relative.x * 0.006
-			pitch = clampf(pitch + m.relative.y * 0.005, -0.12, 1.2)
-			_update_cam()
+			var mm := event as InputEventMouseMotion
+			yaw -= mm.relative.x * 0.006
+			pitch = clampf(pitch + mm.relative.y * 0.005, -0.45, 1.2)
 	elif event is InputEventMouseButton:
-		var b := event as InputEventMouseButton
-		if b.pressed and b.button_index == MOUSE_BUTTON_WHEEL_UP: dist = clampf(dist - 5.0, 22.0, 220.0)
-		if b.pressed and b.button_index == MOUSE_BUTTON_WHEEL_DOWN: dist = clampf(dist + 5.0, 22.0, 220.0)
-		_update_cam()
+		var mb := event as InputEventMouseButton
+		if mb.pressed and mb.button_index == MOUSE_BUTTON_WHEEL_UP:
+			dist = clampf(dist - 5.0, 28.0, 260.0)
+		if mb.pressed and mb.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+			dist = clampf(dist + 5.0, 28.0, 260.0)
 	elif event is InputEventMagnifyGesture:
-		var g := event as InputEventMagnifyGesture
-		dist = clampf(dist / g.factor, 22.0, 220.0)
-		_update_cam()
+		var mg := event as InputEventMagnifyGesture
+		dist = clampf(dist / mg.factor, 28.0, 260.0)
