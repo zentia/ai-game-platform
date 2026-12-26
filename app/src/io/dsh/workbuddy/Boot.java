@@ -168,12 +168,21 @@ public final class Boot {
             + "})();\n"
             + "</script>\n";
 
-    /** 隐藏 Web UI 里那个会眨眼/转头的小猴子（cb-bot-avatar）及其空的头像容器。 */
+    /** 隐藏 Web UI 里那个会眨眼/转头的小猴子（cb-bot-avatar）及其空的头像容器。
+     *  头像由 React 动态渲染，浮窗右下角那个会在页面加载后才插入；只靠一条 CSS 挡不住，
+     *  所以用属性选择器覆盖本体和所有 cb-bot-avatar-* 子元素，再加 MutationObserver 给
+     *  后插入的节点补 inline important。只改 display，不动布局，不会压到输入区。 */
     private static final String HIDE_BOT_AVATAR_PATCH =
-            "<style data-workbuddy-hide-bot-avatar=\"1\">\n"
-            + ".cb-bot-avatar{display:none!important}\n"
+            "<style data-workbuddy-hide-bot-avatar=\"2\">\n"
+            + "[class*=\"cb-bot-avatar\"]{display:none!important}\n"
             + ".cb-twin-mark .relative.flex.h-12.w-12.items-center.justify-center{display:none!important}\n"
-            + "</style>\n";
+            + "</style>\n"
+            + "<script data-workbuddy-hide-bot-avatar=\"2\">\n"
+            + "(function(){function hide(){var e=document.querySelectorAll('[class*=\"cb-bot-avatar\"]');"
+            + "for(var i=0;i<e.length;i++)e[i].style.setProperty('display','none','important');}"
+            + "hide();new MutationObserver(hide).observe(document.documentElement,"
+            + "{childList:true,subtree:true});})();\n"
+            + "</script>\n";
 
     /** 系统键盘是覆盖式浮层（adjustNothing），但 Chromium 的 dvh / visualViewport 仍会随 IME
      *  缩小，Web UI 的 .app-viewport{height:100dvh} 与 PEe() 写入的 --app-visible-height 跟着变短，
@@ -486,9 +495,10 @@ public final class Boot {
                 add.append(CLIPBOARD_PATCH);
                 log("Web UI: 注入剪贴板桥接脚本");
             }
-            if (!s.contains("data-workbuddy-hide-bot-avatar")) {
+            // 带版本号：老补丁只有 CSS、挡不住动态插入的头像，必须让新版能重新注入。
+            if (!s.contains("data-workbuddy-hide-bot-avatar=\"2\"")) {
                 add.append(HIDE_BOT_AVATAR_PATCH);
-                log("Web UI: 隐藏小猴子头像");
+                log("Web UI: 隐藏小猴子头像（含动态插入）");
             }
             if (!s.contains("data-workbuddy-ime-viewport")) {
                 add.append(IME_VIEWPORT_PATCH);
