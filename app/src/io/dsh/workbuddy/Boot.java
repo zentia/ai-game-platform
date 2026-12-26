@@ -579,9 +579,6 @@ public final class Boot {
                 // 宿主（iOA / workbuddy-server）拉起 daemon 时就是靠 FORCE_HEADLESS 分流。
                 "CODEBUDDY_FORCE_HEADLESS_BUNDLE=1",
                 "CODEBUDDY_FORCE_LITE_WB_BUNDLE=1",
-                // 打开 AudioTranscribe 工具（wb-asr 云端中文/方言转写），手机录音走它而不是系统听写；
-                // productFeatures.AudioTranscribe 默认是 false，这里用 env 强制覆盖。
-                "CODEBUDDY_AUDIO_TRANSCRIBE_ENABLED=1",
                 "CODEBUDDY_GATEWAY_AUTH=none",
                 "/bin/sh", "-c",
                 // 每进入一个阶段就写 .boot-phase，Java 侧读它显示到加载页；

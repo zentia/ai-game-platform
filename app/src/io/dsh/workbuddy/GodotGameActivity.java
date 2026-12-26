@@ -343,21 +343,7 @@ public class GodotGameActivity extends GodotActivity {
         box.addView(panelButton("AI助手", new Runnable() {
             @Override public void run() { toggleWorkbuddy(); }
         }));
-        TextView cloudBtn = panelButton("云端语音", new Runnable() {
-            @Override public void run() {
-                if (wbWeb == null) {
-                    panel.setVisibility(View.GONE);
-                    toggleWorkbuddy();
-                    toast("AI 助手加载后再点语音");
-                    return;
-                }
-                if (!voice.isRecording()) panel.setVisibility(View.GONE);
-                voice.start(wbWeb);
-            }
-        });
-        voice.bindButton(cloudBtn);
-        box.addView(cloudBtn);
-        box.addView(panelButton("系统语音输入（备用）", new Runnable() {
+        box.addView(panelButton("系统语音输入", new Runnable() {
             @Override public void run() {
                 if (wbWeb == null) {
                     panel.setVisibility(View.GONE);

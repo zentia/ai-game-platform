@@ -779,20 +779,12 @@ public class MainActivity extends Activity {
             }
         }), new LinearLayout.LayoutParams(0, -2, 1));
 
-        // 语音：云端 ASR 录音（主）、系统识别（备用）、朗读助手回复，都不弹软键盘。
+        // 语音：系统识别输入 + 朗读助手回复，都不弹软键盘。
         LinearLayout voiceRow = new LinearLayout(this);
         voiceRow.setOrientation(LinearLayout.HORIZONTAL);
         LinearLayout.LayoutParams vp = new LinearLayout.LayoutParams(-1, -2);
         vp.topMargin = (int) (8 * d);
         body.addView(voiceRow, vp);
-        TextView cloudBtn = panelButton("云端语音", new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                gamePanel.setVisibility(View.GONE);
-                voice.start(web);
-            }
-        }, true);
-        voice.bindButton(cloudBtn);
-        voiceRow.addView(cloudBtn, new LinearLayout.LayoutParams(0, -2, 1));
         voiceRow.addView(panelButton("系统语音", new View.OnClickListener() {
             @Override public void onClick(View v) {
                 gamePanel.setVisibility(View.GONE);
