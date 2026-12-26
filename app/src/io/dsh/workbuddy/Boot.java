@@ -168,41 +168,58 @@ public final class Boot {
             + "})();\n"
             + "</script>\n";
 
-    /** 隐藏 Web UI 里那个会眨眼/转头的小猴子（cb-bot-avatar）及其空的头像容器。
-     *  头像由 React 动态渲染，浮窗右下角那个会在页面加载后才插入；只靠一条 CSS 挡不住，
-     *  所以用属性选择器覆盖本体和所有 cb-bot-avatar-* 子元素，再加 MutationObserver 给
-     *  后插入的节点补 inline important。只改 display，不动布局，不会压到输入区。 */
+    /** 隐藏 Web UI 里的两个头像：会眨眼/转头的 cb-bot-avatar，以及真正的「小猴子」——
+     *  宠物 cbc-pet-dock（默认 petId=wukong），后者只在 width<=640px 被自带 CSS 隐藏，
+     *  横屏一超过 640px 就冒出来，正好压在输入框上方。两者都由 React 动态插入，
+     *  所以属性选择器 + MutationObserver 补 inline important 双保险；同时把宠物偏好写进
+     *  localStorage（cbc-pets:v1）让 React 干脆别挂载。只改 display，不动布局。 */
     private static final String HIDE_BOT_AVATAR_PATCH =
-            "<style data-workbuddy-hide-bot-avatar=\"2\">\n"
-            + "[class*=\"cb-bot-avatar\"]{display:none!important}\n"
+            "<style data-workbuddy-hide-bot-avatar=\"3\">\n"
+            + "[class*=\"cb-bot-avatar\"],[class*=\"cbc-pet-\"]{display:none!important}\n"
             + ".cb-twin-mark .relative.flex.h-12.w-12.items-center.justify-center{display:none!important}\n"
             + "</style>\n"
-            + "<script data-workbuddy-hide-bot-avatar=\"2\">\n"
-            + "(function(){function hide(){var e=document.querySelectorAll('[class*=\"cb-bot-avatar\"]');"
+            + "<script data-workbuddy-hide-bot-avatar=\"3\">\n"
+            + "(function(){"
+            + "try{localStorage.setItem('cbc-pets:v1',JSON.stringify("
+            + "{enabled:false,petId:'wukong',size:'md',reducedMotion:false}));}catch(e){}"
+            + "function hide(){var e=document.querySelectorAll("
+            + "'[class*=\"cb-bot-avatar\"],[class*=\"cbc-pet-\"]');"
             + "for(var i=0;i<e.length;i++)e[i].style.setProperty('display','none','important');}"
             + "hide();new MutationObserver(hide).observe(document.documentElement,"
             + "{childList:true,subtree:true});})();\n"
             + "</script>\n";
 
-    /** 系统键盘是覆盖式浮层（adjustNothing），但 Chromium 的 dvh / visualViewport 仍会随 IME
-     *  缩小，Web UI 的 .app-viewport{height:100dvh} 与 PEe() 写入的 --app-visible-height 跟着变短，
-     *  输入框上移；IME 隐藏时 visualViewport.resize 又不一定触发，偏移卡住回不来。
-     *  把视口高度锚到固定的 window.innerHeight，只有真正改窗口尺寸（旋转 / 浮窗缩放）才重算。 */
+    /** interactive-widget=resizes-content 会让 Chromium 连布局视口（window.innerHeight / dvh）
+     *  一起随 IME 缩小：输入框上移；IME 隐藏时 resize 不一定回来，视口卡在矮高度，
+     *  输入框下方就留一大条空白。改成 resizes-visual 后只有 visualViewport 变，
+     *  再把 PEe() 写入的 --app-visible-height 钉死成 100lvh（大视口，天然不随 IME 变化），
+     *  并用 MutationObserver 防止 PEe() 的 setProperty 把 important 声明降级。
+     *  横屏另外清掉浏览器工具栏叠加量和 composer 底部 padding，去掉底部留白。 */
     private static final String IME_VIEWPORT_PATCH =
-            "<style data-workbuddy-ime-viewport=\"1\">\n"
+            "<style data-workbuddy-ime-viewport=\"2\">\n"
             + ".app-viewport{height:var(--app-visible-height,100dvh)!important}\n"
             + ":root{--app-visible-height:100lvh!important}\n"
+            + "@media (orientation:landscape){\n"
+            + ":root{--app-safe-bottom:0px!important;--browser-toolbar-overlap:0px!important}\n"
+            + ".composer-stack,.composer-stack-hero,.channel-composer{padding-bottom:8px!important}\n"
+            + ".chat-scroll-to-latest{bottom:16px!important}\n"
+            + "}\n"
             + "</style>\n"
-            + "<script data-workbuddy-ime-viewport=\"1\">\n"
+            + "<script data-workbuddy-ime-viewport=\"2\">\n"
             + "(function(){\n"
-            + "  var root=document.documentElement,base=window.innerHeight;\n"
-            + "  function lock(){root.style.setProperty('--app-visible-height',base+'px','important');}\n"
-            + "  function check(){var h=window.innerHeight;if(Math.abs(h-base)>2){base=h;lock();}}\n"
+            + "  var root=document.documentElement,KEY='--app-visible-height',VAL='100lvh';\n"
+            + "  function lock(){if(root.style.getPropertyValue(KEY)!==VAL"
+            + "||root.style.getPropertyPriority(KEY)!=='important')"
+            + "root.style.setProperty(KEY,VAL,'important');}\n"
             + "  lock();\n"
-            + "  window.addEventListener('resize',check);\n"
-            + "  window.addEventListener('load',check);\n"
+            + "  new MutationObserver(lock).observe(root,{attributes:true,attributeFilter:['style']});\n"
+            + "  window.addEventListener('load',lock);\n"
+            + "  window.addEventListener('resize',lock);\n"
+            + "  window.addEventListener('orientationchange',lock);\n"
             + "  var vv=window.visualViewport;\n"
-            + "  if(vv) vv.addEventListener('resize',function(){setTimeout(lock,0);});\n"
+            + "  if(vv){vv.addEventListener('resize',lock);vv.addEventListener('scroll',lock);}\n"
+            + "  document.addEventListener('focusin',lock);\n"
+            + "  document.addEventListener('focusout',lock);\n"
             + "})();\n"
             + "</script>\n";
 
@@ -489,24 +506,34 @@ public final class Boot {
         }
         File index = new File(cli, "dist/web-ui/index.html");
         try {
-            String s = new String(java.nio.file.Files.readAllBytes(index.toPath()), StandardCharsets.UTF_8);
+            String orig = new String(java.nio.file.Files.readAllBytes(index.toPath()), StandardCharsets.UTF_8);
+            String s = orig;
             StringBuilder add = new StringBuilder();
             if (!s.contains("workbuddy-webview-clipboard")) {
                 add.append(CLIPBOARD_PATCH);
                 log("Web UI: 注入剪贴板桥接脚本");
             }
-            // 带版本号：老补丁只有 CSS、挡不住动态插入的头像，必须让新版能重新注入。
-            if (!s.contains("data-workbuddy-hide-bot-avatar=\"2\"")) {
-                add.append(HIDE_BOT_AVATAR_PATCH);
-                log("Web UI: 隐藏小猴子头像（含动态插入）");
+            // 补丁带版本号：升级时先剥掉旧版 style/script 块再注入当前版，避免两个版本互相打架；
+            // 已是当前版就什么都不做，防止每次启动重复追加把 index.html 撑大。
+            boolean avatar = !s.contains("data-workbuddy-hide-bot-avatar=\"3\"");
+            boolean ime = !s.contains("data-workbuddy-ime-viewport=\"2\"");
+            if (avatar || ime) {
+                s = stripPatchBlocks(s, "data-workbuddy-hide-bot-avatar");
+                s = stripPatchBlocks(s, "data-workbuddy-ime-viewport");
+                if (avatar) add.append(HIDE_BOT_AVATAR_PATCH);
+                if (ime) add.append(IME_VIEWPORT_PATCH);
+                log("Web UI: 隐藏小猴子/悟空宠物，锁定视口高度");
             }
-            if (!s.contains("data-workbuddy-ime-viewport")) {
-                add.append(IME_VIEWPORT_PATCH);
-                log("Web UI: 锁定视口高度，IME 显隐不推移页面");
+            String meta = "interactive-widget=resizes-content";
+            if (s.contains(meta)) {
+                s = s.replace(meta, "interactive-widget=resizes-visual");
+                log("Web UI: IME 只缩可视视口，不改布局视口");
             }
             if (add.length() > 0 && s.contains("</head>")) {
-                java.nio.file.Files.write(index.toPath(),
-                        s.replace("</head>", add + "</head>").getBytes(StandardCharsets.UTF_8));
+                s = s.replace("</head>", add + "</head>");
+            }
+            if (!s.equals(orig)) {
+                java.nio.file.Files.write(index.toPath(), s.getBytes(StandardCharsets.UTF_8));
             }
         } catch (Throwable t) { log("Web UI 补丁失败: " + t); }
         // sw.js 把 index.html 按内容 md5 预缓存；改了 index.html 必须让 revision 跟着变，
@@ -526,6 +553,12 @@ public final class Boot {
                 log("Web UI: 更新 Service Worker 预缓存版本");
             }
         } catch (Throwable t) { log("Web UI SW 补丁失败: " + t); }
+    }
+
+    /** 删掉上一版注入的 <style>/<script> 块（按 data-* 标记识别，含后面的空白）。 */
+    private static String stripPatchBlocks(String html, String attr) {
+        return html.replaceAll("(?s)<style " + attr + "=\"\\d+\">.*?</style>\\s*", "")
+                   .replaceAll("(?s)<script " + attr + "=\"\\d+\">.*?</script>\\s*", "");
     }
 
     private static String md5Hex(byte[] b) {
