@@ -1,14 +1,14 @@
 extends Node3D
 """行走的楼 · Godot 原生复刻。
 
-楼体与底盘是上游 building.js / chassis.js 的几何烘焙结果（见 scripts/capture-walking-block.mjs），
-步态、镜头与蓝暮雾对齐上游 three/walking-block：
-  config.js  楼体 88×15、6 层、底盘 4.5、8 条腿的髋/膝/踝尺寸
-  gait.js    tetrapod 交替步态 + 解析两骨 IK（腿部几何仍是简化圆柱）
+楼体、底盘与八条腿都是上游 building.js / chassis.js / legs.js 的几何烘焙结果
+（见 scripts/capture-walking-block.mjs），步态、镜头与蓝暮雾对齐上游 three/walking-block：
+  config.js  楼体 88×15、6 层、底盘 4.5、SPEED 与腿部横向分布
+  gait.js    T=6.4s 步态周期；腿部实例矩阵已采样进 WBL1，运行时插值
   look.js    黄昏天光、雾色、暖窗光与后期参数
   shots.js   9 段 film timeline 镜头、手持漂移、fade / letterbox
   post.js    体积暖光晕、暗角、颗粒、色差、淡入淡出
-静态网格只有 3 个 draw call；每帧只改 8 条腿的十几节圆柱与镜头。
+静态楼体/底盘 3 个 draw call + 每个腿部部件一个 MultiMesh；每帧只插值实例矩阵与镜头。
 """
 
 # ------------------------------------------------------------------ config.js
@@ -18,12 +18,7 @@ const FLOOR_H := 3.0
 const RIDE_H := 17.0
 const CHASSIS_H := 4.5
 const LEG_X := [-33.0, -11.0, 11.0, 33.0]
-const HIP_Y := -2.6
-const HIP_Z := 9.2
 const FOOT_Z := 23.0
-const ANKLE_H := 1.9
-const THIGH := 12.5
-const SHIN := 18.0
 const Y0 := 0.7
 const TW := 3.0
 
@@ -31,7 +26,6 @@ const TW := 3.0
 const GAIT_T := 6.4
 const DUTY := 0.70
 const STRIDE := 13.0
-const LIFT := 4.6
 const SPEED := STRIDE / (DUTY * GAIT_T)
 const TAU := PI * 2.0
 
@@ -51,7 +45,15 @@ var cam: Camera3D
 var hud: Label
 var walker: Node3D
 var terrain: Node3D
-var leg_parts: Array = []
+# 上游腿部几何 + 烘焙步态（见 scripts/capture-walking-block.mjs）
+var leg_mm: Array = []
+var leg_counts := PackedInt32Array()
+var leg_base := PackedInt32Array()
+var leg_cols := PackedFloat32Array()
+var leg_frames := PackedFloat32Array()
+var leg_samples: int = 0
+var leg_period: float = GAIT_T
+var leg_total: int = 0
 var t: float = 0.0
 var walking: bool = true
 var yaw: float = -0.92     # ref2 英雄机位：低 3/4、仰看楼体
@@ -131,13 +133,6 @@ func _unit_box() -> BoxMesh:
 	var b := BoxMesh.new()
 	b.size = Vector3.ONE
 	return b
-
-func _segment(m: MeshInstance3D, a: Vector3, b: Vector3, thickness: float) -> void:
-	var d := b - a
-	m.position = (a + b) * 0.5
-	m.scale = Vector3(thickness, d.length(), thickness)
-	if d.length() > 0.001:
-		m.quaternion = Quaternion(Vector3.UP, d.normalized())
 
 func _fract(x: float) -> float:
 	return x - floor(x)
@@ -256,62 +251,54 @@ func _build_block() -> void:
 		mi.material_override = pair[1]
 		walker.add_child(mi)
 
-# ------------------------------------------------------------------ 八条腿
+# ------------------------------------------------------------------ 八条腿（上游几何 + 烘焙步态）
+# legs.js 的 48 个 InstancedMesh 按刚性部件合并成 wb_lg*.res；WBL1 里存的是上游
+# update(t) 在一个步态周期内采样的实例矩阵，插值即可，不必在 GDScript 里重写
+# 液压连杆 / 两骨 IK / 脚趾铰接。
 func _legs() -> void:
-	var steel := _mat(Color(0.17, 0.19, 0.21), 0.55, 0.55)
-	var joint := _mat(Color(0.34, 0.24, 0.15), 0.7, 0.3)
-	var rod := _mat(Color(0.42, 0.44, 0.46), 0.35, 0.8)
-	for i in range(8):
-		var side := 1.0 if i < 4 else -1.0
-		var k := i % 4
-		var group := (k + (0 if side > 0.0 else 1)) % 2
-		var ph := _fract(float(group) * 0.5 + float(k) * 0.035 + (0.02 if side < 0.0 else 0.0))
-		var hip := Vector3(LEG_X[k], HIP_Y, side * HIP_Z)
-		var upper := _cyl(walker, Vector3.ZERO, 1.0, 1.0, steel)
-		var lower := _cyl(walker, Vector3.ZERO, 1.0, 1.0, steel)
-		var piston := _cyl(walker, Vector3.ZERO, 1.0, 1.0, rod)
-		var knee := MeshInstance3D.new()
-		var sm := SphereMesh.new()
-		sm.radius = 1.0
-		sm.height = 2.0
-		knee.mesh = sm
-		knee.material_override = joint
-		walker.add_child(knee)
-		var foot := _box(walker, Vector3.ZERO, Vector3(3.6, 0.55, 2.0), steel)
-		leg_parts.append({"i": i, "side": side, "k": k, "phase": ph, "hip": hip,
-			"upper": upper, "lower": lower, "piston": piston, "knee": knee, "foot": foot})
-
-func _foot_x(l: Dictionary, u: float) -> float:
-	var k: int = l.k
-	var home: float = LEG_X[k] + 1.5 + (5.0 if LEG_X[k] > 0.0 else -5.0) * (1.0 if absf(LEG_X[k]) > 20.0 else 0.44)
-	if u < DUTY:
-		return home + STRIDE * (0.5 - u / DUTY)
-	var s := (u - DUTY) / (1.0 - DUTY)
-	return home + STRIDE * (-0.5 + _ease3(s))
-
-func _foot_lift(u: float) -> float:
-	if u < DUTY:
-		return 0.0
-	var s := (u - DUTY) / (1.0 - DUTY)
-	var up := minf(1.0, s / 0.38)
-	var dn := maxf(0.0, (s - 0.62) / 0.38)
-	var rise := 1.0 - (1.0 - up) * (1.0 - up)
-	var fall := dn * dn * dn
-	return maxf(0.0, LIFT * (rise - fall))
-
-func _solve_knee(hip: Vector3, foot: Vector3, pole: Vector3) -> Vector3:
-	var axis := foot - hip
-	var d := axis.length()
-	if d < 0.001:
-		return hip
-	var dc := clampf(d, absf(THIGH - SHIN) * 1.001 + 0.001, (THIGH + SHIN) * 0.999)
-	var n := axis / d
-	var a := (THIGH * THIGH - SHIN * SHIN + dc * dc) / (2.0 * dc)
-	var hh := sqrt(maxf(0.0, THIGH * THIGH - a * a))
-	var p := pole - n * pole.dot(n)
-	if p.length() < 0.001:
-		p = Vector3.FORWARD
-	return hip + n * a + p.normalized() * hh
+	var f := FileAccess.open("res://wb_legs_anim.bin", FileAccess.READ)
+	if f == null:
+		push_warning("缺少烘焙步态 res://wb_legs_anim.bin")
+		return
+	var d := f.get_buffer(f.get_length())
+	f.close()
+	if d.slice(0, 4).get_string_from_ascii() != "WBL1":
+		push_warning("步态文件不是 WBL1")
+		return
+	var o := 4
+	leg_samples = d.decode_u32(o); o += 4
+	leg_period = d.decode_float(o); o += 4
+	var n: int = d.decode_u32(o); o += 4
+	leg_counts.resize(n)
+	leg_base.resize(n)
+	leg_total = 0
+	for i in range(n):
+		leg_counts[i] = d.decode_u32(o); o += 4
+		leg_base[i] = leg_total
+		leg_total += leg_counts[i]
+	leg_cols = d.slice(o, o + leg_total * 12).to_float32_array(); o += leg_total * 12
+	leg_frames = d.slice(o, d.size()).to_float32_array()
+	var lit := _mat(Color(1.45, 1.45, 1.45), 0.62, 0.28, true)
+	lit.cull_mode = BaseMaterial3D.CULL_DISABLED
+	for i in range(n):
+		var mesh: Mesh = load("res://wb_lg%d.res" % i)
+		if mesh == null:
+			push_warning("缺少腿部网格 wb_lg%d.res" % i)
+			continue
+		var mm := MultiMesh.new()
+		mm.mesh = mesh
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.use_colors = true          # 必须早于 instance_count，否则 Godot 报错
+		mm.instance_count = leg_counts[i]
+		var mi := MultiMeshInstance3D.new()
+		mi.multimesh = mm
+		mi.material_override = lit
+		walker.add_child(mi)
+		var b := leg_base[i]
+		for j in range(leg_counts[i]):
+			mm.set_instance_color(j, Color(leg_cols[3 * (b + j)], leg_cols[3 * (b + j) + 1],
+				leg_cols[3 * (b + j) + 2]))
+		leg_mm.append(mm)
 
 func _body_pose() -> Dictionary:
 	var ph2 := 2.0 * t / GAIT_T
@@ -325,19 +312,27 @@ func _body_pose() -> Dictionary:
 		"pitch": 0.006 * sin(TAU * ph2 + 1.0),
 	}
 
-func _pose_legs(pose: Dictionary) -> void:
-	for l in leg_parts:
-		var u := _fract(t / GAIT_T + l.phase)
-		var hip: Vector3 = l.hip
-		var foot := Vector3(_foot_x(l, u) - pose.surge,
-			ANKLE_H + _foot_lift(u) - pose.y - pose.z * 0.0, l.side * FOOT_Z)
-		var knee := _solve_knee(hip, foot, Vector3.UP)
-		_segment(l.upper, hip, knee, 0.72)
-		_segment(l.lower, knee, foot, 0.52)
-		_segment(l.piston, hip + Vector3(0, 1.1, 0), knee.lerp(hip, 0.45), 0.20)
-		l.knee.position = knee
-		l.knee.scale = Vector3(0.95, 0.95, 0.95)
-		l.foot.position = foot + Vector3(0, -0.45, 0)
+func _pose_legs() -> void:
+	if leg_samples <= 0 or leg_mm.is_empty():
+		return
+	var u := fmod(t / leg_period, 1.0) * float(leg_samples)
+	var s0 := int(u)
+	var k := u - float(s0)
+	var s1 := (s0 + 1) % leg_samples
+	var o0 := s0 * leg_total * 12
+	var o1 := s1 * leg_total * 12
+	var f := leg_frames
+	for p in range(leg_mm.size()):
+		var mm: MultiMesh = leg_mm[p]
+		var b := leg_base[p]
+		for j in range(leg_counts[p]):
+			var a := o0 + (b + j) * 12
+			var c := o1 + (b + j) * 12
+			mm.set_instance_transform(j, Transform3D(
+				Vector3(lerpf(f[a], f[c], k), lerpf(f[a+1], f[c+1], k), lerpf(f[a+2], f[c+2], k)),
+				Vector3(lerpf(f[a+3], f[c+3], k), lerpf(f[a+4], f[c+4], k), lerpf(f[a+5], f[c+5], k)),
+				Vector3(lerpf(f[a+6], f[c+6], k), lerpf(f[a+7], f[c+7], k), lerpf(f[a+8], f[c+8], k)),
+				Vector3(lerpf(f[a+9], f[c+9], k), lerpf(f[a+10], f[c+10], k), lerpf(f[a+11], f[c+11], k))))
 
 # ------------------------------------------------------------------ shots.js 分镜
 const TIMELINE := [
@@ -583,19 +578,33 @@ func _drift(p: Vector3, tg: Vector3) -> Vector3:
 	var hy := (sin(t * 1.07 + 2.9) + 0.5 * sin(t * 2.63 + 1.7)) * hd * 0.7
 	return Vector3(hx, hy, hx * 0.6)
 
+func _home_x(k: int) -> float:
+	# gait.legInfo 的 homeX：脚从中心向外张开成 A 字站姿
+	var x: float = LEG_X[k]
+	return x + 1.5 + (5.0 if absf(x) > 20.0 else 2.2) * (1.0 if x > 0.0 else -1.0)
+
+func _leg_phase(i: int) -> float:
+	var side := 1.0 if i < 4 else -1.0
+	var k := i % 4
+	var group := (k + (0 if side > 0.0 else 1)) % 2
+	return _fract(float(group) * 0.5 + float(k) * 0.035 + (0.02 if side < 0.0 else 0.0))
+
 func _footfall(pos: Vector3) -> Vector3:
-	# gait.shake：近镜头的落地冲击（三轴）
+	# gait.shake：近镜头的落地冲击（三轴）。plantX 是上游世界坐标，
+	# 本机是 path frame，减掉 SPEED*t 后只剩 -SPEED*u*T。
 	var sx := 0.0
 	var sy := 0.0
-	for l in leg_parts:
-		var u := _fract(t / GAIT_T + l.phase)
+	for i in range(8):
+		var u := _fract(t / GAIT_T + _leg_phase(i))
 		var a := u * GAIT_T
 		if a > 2.5:
 			continue
-		var d := Vector2(_foot_x(l, u) - pos.x, float(l.side) * FOOT_Z - pos.z).length()
+		var side := 1.0 if i < 4 else -1.0
+		var px := -SPEED * u * GAIT_T + _home_x(i % 4) + STRIDE * 0.5
+		var d := Vector2(px - pos.x, side * FOOT_Z - pos.z).length()
 		var amp := 0.16 / (1.0 + d / 14.0) * exp(-a * 2.8)
-		sy += amp * sin(a * 34.0 + float(l.i))
-		sx += amp * 0.5 * sin(a * 27.0 + float(l.i) * 2.1)
+		sy += amp * sin(a * 34.0 + float(i))
+		sx += amp * 0.5 * sin(a * 27.0 + float(i) * 2.1)
 	return Vector3(sx, sy, sx * 0.6)
 
 func _apply_camera() -> void:
@@ -631,7 +640,7 @@ func _ready() -> void:
 	_legs()
 	_camera_and_hud()
 	var pose := _body_pose()
-	_pose_legs(pose)
+	_pose_legs()
 	walker.position = Vector3(pose.surge, pose.y, pose.z)
 	fps_t0 = Time.get_ticks_msec()
 	print("[walking-block-vulkan] ready bays=24 legs=8 speed=%.2f" % SPEED)
@@ -643,7 +652,7 @@ func _process(delta: float) -> void:
 	walker.position = Vector3(pose.surge, pose.y, pose.z)
 	walker.rotation = Vector3(pose.roll, pose.yaw, pose.pitch)
 	terrain.position.x = -fmod(SPEED * t, TILE)
-	_pose_legs(pose)
+	_pose_legs()
 	_apply_camera()
 	_update_halos()
 	frame += 1

@@ -14,25 +14,31 @@
 `native/` 是 Godot 4.3 原生版，`native.pck` 由 `node scripts/export-native-pck.mjs` 导出，
 `meta.json` 的 `runtime=godot-vulkan` 让 App 大厅点开后走内嵌 Godot 引擎；Web 版仍保留为回退。
 
-楼体与底盘**不再手写近似几何**：`scripts/capture-walking-block.mjs` 在 Node 里用仓库自带的
-`vendor/three.module.js` 加桩 `ctx` 真正跑一遍上游 `src/mods/building.js` / `chassis.js` 的
+楼体、底盘与八条腿**都不再手写近似几何**：`scripts/capture-walking-block.mjs` 在 Node 里用仓库自带的
+`vendor/three.module.js` 加桩 `ctx` 真正跑一遍上游 `src/mods/building.js` / `chassis.js` / `legs.js` 的
 `create(ctx)`，把 `BufferGeometry` 烘焙成 walker-local 的顶点/法线/颜色/索引；
-`scripts/wb-import-capture.gd` 再转成 `ArrayMesh .res`，`walking_block.gd` 只挂这三个网格。
-因此立面、凹廊、窗框、晾衣、屋顶杂物、机械底盘与暖窗光斑和 Web 原版出自同一套生成器。
-重建命令（`.res` 与 `native.pck` 都是产物，只有 `native.pck` 进仓库）：
+`scripts/wb-import-capture.gd` 再转成 `ArrayMesh .res`，`walking_block.gd` 只负责挂载与驱动。
+因此立面、凹廊、窗框、晾衣、屋顶杂物、机械底盘、液压腿与暖窗光斑和 Web 原版出自同一套生成器。
+重建命令（`wb_*.res` 与 `native.pck` 是产物，进仓库的只有 `native.pck` 与运行时要读的
+`native/wb_legs_anim.bin`；`export_presets.cfg` 需 `include_filter="*.bin"` 才会把后者打进 pck）：
 
 ```
-node scripts/capture-walking-block.mjs --min-area=0.02
+node scripts/capture-walking-block.mjs --min-area=0.02 --leg-samples=96
 Godot_v4.3-stable_linux.arm64 --headless --path three/walking-block/native \
   --script scripts/wb-import-capture.gd -- --input=build/wb-walking-block.bin --compress
 node scripts/export-native-pck.mjs --only=walking-block
 ```
 
-`--min-area` 剔除亚像素小三角形（720p、约 97m 机位下 <0.02m² 的基本看不见），
-把上游 70 万三角形压到 24 万；自定义 `ShaderMaterial` 的贴花/玻璃略过，
+`--min-area` / `--legs-min-area` 剔除亚像素小三角形（720p、约 97m 机位下 <0.02m² 的基本看不见），
+把楼体与底盘上游 70 万三角形压到 24 万；自定义 `ShaderMaterial` 的贴花/玻璃略过，
 393 扇室内映射窗按 `aA=(seed,lit,curtain,kind)` / `aTint` / `uGain` 还原成暖色窗格。
-八条腿仍是 GDScript 里的两骨 IK 近似（上游腿部是约 50 组 InstancedMesh 的液压连杆链），
-步态、镜头与后期继续对齐 `src/*.js`：
+腿部把 `legs.js` 的 48 个 `InstancedMesh` 按刚性部件（髋座 / 轭 / 大腿 / 小腿 / 脚 /
+脚趾 / 油缸本体 / 活塞杆）合并成 `wb_lg*.res`，并用上游自己的 `update(t)` + `bodyPose(t)`
+在一个步态周期内采样 96 帧实例矩阵写成 `wb_legs_anim.bin`（`WBL1`：部件实例数、
+逐实例颜色、每帧 12 个浮点组成的 3×4 变换）。`walking_block.gd` 为每个部件建一个
+`MultiMesh`，按时间线性插值这些矩阵即可，不必在 GDScript 里重写液压连杆 / 两骨 IK /
+脚趾铰接；顶点色里的 `aFx.y` 漆色微调与 `instanceColor` 也一并保留。
+镜头、步态参数与后期继续对齐 `src/*.js`：
 
 * `config.js` —— 88×15 楼体、6 层 × 3m、底盘 4.5、8 条腿髋/膝/踝尺寸与 `LEG_X`；
 * `gait.js` —— T=6.4s、duty=0.7、stride=13、lift=4.6、tetrapod 交替相位、解析两骨 IK、
