@@ -175,6 +175,28 @@ public final class Boot {
             + ".cb-twin-mark .relative.flex.h-12.w-12.items-center.justify-center{display:none!important}\n"
             + "</style>\n";
 
+    /** 系统键盘是覆盖式浮层（adjustNothing），但 Chromium 的 dvh / visualViewport 仍会随 IME
+     *  缩小，Web UI 的 .app-viewport{height:100dvh} 与 PEe() 写入的 --app-visible-height 跟着变短，
+     *  输入框上移；IME 隐藏时 visualViewport.resize 又不一定触发，偏移卡住回不来。
+     *  把视口高度锚到固定的 window.innerHeight，只有真正改窗口尺寸（旋转 / 浮窗缩放）才重算。 */
+    private static final String IME_VIEWPORT_PATCH =
+            "<style data-workbuddy-ime-viewport=\"1\">\n"
+            + ".app-viewport{height:var(--app-visible-height,100dvh)!important}\n"
+            + ":root{--app-visible-height:100lvh!important}\n"
+            + "</style>\n"
+            + "<script data-workbuddy-ime-viewport=\"1\">\n"
+            + "(function(){\n"
+            + "  var root=document.documentElement,base=window.innerHeight;\n"
+            + "  function lock(){root.style.setProperty('--app-visible-height',base+'px','important');}\n"
+            + "  function check(){var h=window.innerHeight;if(Math.abs(h-base)>2){base=h;lock();}}\n"
+            + "  lock();\n"
+            + "  window.addEventListener('resize',check);\n"
+            + "  window.addEventListener('load',check);\n"
+            + "  var vv=window.visualViewport;\n"
+            + "  if(vv) vv.addEventListener('resize',function(){setTimeout(lock,0);});\n"
+            + "})();\n"
+            + "</script>\n";
+
     private Boot() {}
 
     public static String state() {
@@ -467,6 +489,10 @@ public final class Boot {
             if (!s.contains("data-workbuddy-hide-bot-avatar")) {
                 add.append(HIDE_BOT_AVATAR_PATCH);
                 log("Web UI: 隐藏小猴子头像");
+            }
+            if (!s.contains("data-workbuddy-ime-viewport")) {
+                add.append(IME_VIEWPORT_PATCH);
+                log("Web UI: 锁定视口高度，IME 显隐不推移页面");
             }
             if (add.length() > 0 && s.contains("</head>")) {
                 java.nio.file.Files.write(index.toPath(),
