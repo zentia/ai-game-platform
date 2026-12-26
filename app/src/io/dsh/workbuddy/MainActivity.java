@@ -171,8 +171,7 @@ public class MainActivity extends Activity {
         root.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
             @Override
             public WindowInsets onApplyWindowInsets(View v, WindowInsets insets) {
-                // 横屏浮窗时键盘是浮层，别把 root（含游戏 WebView）按键盘高度压短。
-                v.setPadding(0, 0, 0, imeFloatMode() ? 0 : imeBottom(insets));
+                v.setPadding(0, 0, 0, imeBottom(insets));
                 if (Build.VERSION.SDK_INT >= 30) {
                     return new WindowInsets.Builder(insets)
                             .setInsets(WindowInsets.Type.ime(), android.graphics.Insets.NONE)
@@ -567,19 +566,9 @@ public class MainActivity extends Activity {
     }
 
     /** 整页（tab=0）/ 悬浮（tab=1 且已弹出）/ 隐藏 三态统一在这里收口。 */
-    /** 横屏 + 游戏页浮窗：系统键盘走浮层模式，窗口不 resize / 不平移。 */
-    private boolean imeFloatMode() {
-        return wbFloatVisible && currentTab == 1
-                && getResources().getConfiguration().orientation
-                    == android.content.res.Configuration.ORIENTATION_LANDSCAPE;
-    }
-
     private void applyFloatLayout() {
         if (wbFloat == null || web == null) return;
         boolean floating = wbFloatVisible && currentTab == 1;
-        getWindow().setSoftInputMode(imeFloatMode()
-                ? WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING
-                : WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         // 浮窗位置/尺寸会持久化：横屏会话存下来的值在竖屏大厅可能完全落在屏幕外，
         // 于是点「AI助手」只关掉面板、看不到浮窗。每次布局都钳到当前屏幕并回写。
         if (floating) {
@@ -1068,8 +1057,7 @@ public class MainActivity extends Activity {
     }
 
     private WebView createWebView(boolean workbuddy) {
-        // WorkBuddy 的浮窗在横屏下输入时，禁止 IME 进全屏 extract 模式把整个画面盖掉。
-        WebView w = workbuddy ? new FloatingImeWebView(this) : new WebView(this);
+        WebView w = new WebView(this);
         w.setFocusable(true);
         w.setFocusableInTouchMode(true);
         w.requestFocus();

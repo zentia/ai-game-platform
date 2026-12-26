@@ -1,8 +1,6 @@
 package io.dsh.workbuddy;
 
-import android.content.ComponentName;
 import android.content.Intent;
-import android.provider.Settings;
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
@@ -13,9 +11,6 @@ import android.os.Looper;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
-import android.view.WindowManager;
-import android.view.inputmethod.InputMethodInfo;
-import android.view.inputmethod.InputMethodManager;
 import android.os.Message;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
@@ -98,9 +93,6 @@ public class GodotGameActivity extends GodotActivity {
     protected void onCreate(Bundle savedInstanceState) {
         installCrashLog();
         super.onCreate(savedInstanceState);
-        // 横屏用系统键盘：adjustNothing 让 IME 以浮层覆盖，不 resize / 平移窗口，
-        // 否则整个窗口（含 Vulkan SurfaceView）会被压缩；NO_FULLSCREEN 由 FloatingImeWebView 给。
-        getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING);
         density = getResources().getDisplayMetrics().density;
         addOverlay();
         markLifecycle("GodotGameActivity.onCreate");
@@ -301,38 +293,10 @@ public class GodotGameActivity extends GodotActivity {
         box.addView(panelButton("游戏大厅 / 换游戏", new Runnable() {
             @Override public void run() { toggleHall(); }
         }));
-        box.addView(panelButton("键盘设置（浮动键盘）", new Runnable() {
-            @Override public void run() { openImeSettings(); }
-        }));
         box.addView(panelButton("退出游戏（切后台）", new Runnable() {
             @Override public void run() { moveTaskToBack(true); }
         }));
         return box;
-    }
-
-    /** 系统 IME 的「浮动键盘」是输入法自己的开关，应用只能把用户带到它的设置页开启。 */
-    private void openImeSettings() {
-        try {
-            String cur = Settings.Secure.getString(getContentResolver(),
-                    Settings.Secure.DEFAULT_INPUT_METHOD);
-            ComponentName cn = cur == null ? null : ComponentName.unflattenFromString(cur);
-            InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
-            if (cn != null && imm != null) {
-                for (InputMethodInfo info : imm.getEnabledInputMethodList()) {
-                    if (cn.equals(info.getComponent()) && info.getSettingsActivity() != null) {
-                        Intent i = new Intent(Intent.ACTION_MAIN);
-                        i.setClassName(info.getPackageName(), info.getSettingsActivity());
-                        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                        startActivity(i);
-                        return;
-                    }
-                }
-            }
-            startActivity(new Intent(Settings.ACTION_INPUT_METHOD_SETTINGS)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-        } catch (Throwable t) {
-            Toast.makeText(this, "打不开输入法设置", Toast.LENGTH_SHORT).show();
-        }
     }
 
     private TextView panelButton(String label, final Runnable action) {
@@ -396,7 +360,7 @@ public class GodotGameActivity extends GodotActivity {
         bg.setStroke(Math.max(1, (int) d), 0xFF4C8DFF);
         wbBox.setBackground(bg);
 
-        wbWeb = new FloatingImeWebView(this);
+        wbWeb = new WebView(this);
         WebSettings s = wbWeb.getSettings();
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
@@ -689,7 +653,7 @@ public class GodotGameActivity extends GodotActivity {
         bg.setColor(0xF20B1222);
         hallBox.setBackground(bg);
 
-        hallWeb = new FloatingImeWebView(this);
+        hallWeb = new WebView(this);
         WebSettings s = hallWeb.getSettings();
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
@@ -809,7 +773,7 @@ public class GodotGameActivity extends GodotActivity {
         return new WebChromeClient() {
             @Override public boolean onCreateWindow(WebView view, boolean isDialog,
                                                    boolean isUserGesture, Message resultMsg) {
-                final WebView probe = new FloatingImeWebView(GodotGameActivity.this);
+                final WebView probe = new WebView(GodotGameActivity.this);
                 probe.setWebViewClient(new WebViewClient() {
                     @Override public boolean shouldOverrideUrlLoading(WebView v, String url) {
                         routeExternal(url);
