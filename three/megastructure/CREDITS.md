@@ -8,26 +8,30 @@
 > 的尺度关系全部改变，让建筑变成地貌；赭金逆光 × 青蓝阴影的低饱和冷暖对冲 +
 > 强侧光/逆光 + 超广角 + 缓慢推进。
 
-本工程把这套规则写成**程序化几何 + 电影镜头**，而不是 AI 出图：所有体块、窗格、柱列、
+本工程把这套规则写成**程序化几何 + 第三人称漫游**，而不是 AI 出图：所有体块、窗格、柱列、
 巨环、云板与那个 1.8m 的人都在 `native/megastructure.gd` 里由确定性随机生成，无外部资源，
-`native.pck` 只有 28KB。
+`native.pck` 只有 29KB。
 
 ## 复用与技术
 
 沿用 `three/walking-block/native/` 的原生复刻骨架：`_mat()` / `_item()` / `_emit()`
 （一个 `MultiMesh` 承载全部实例，顶点色着色）、`POST_GLSL` 的 `hint_screen_texture`
 全屏后期（体积暖光晕、逆光光束、暗角、颗粒、色差、片头片尾 fade 与 letterbox）、
-`ProceduralSkyMaterial` + 指数/高度雾 + glow + ACES、`_eval_shot()` 电影分镜、
-以及电影/自由镜头切换的触摸与鼠标交互。
+`ProceduralSkyMaterial` + 指数/高度雾 + glow + ACES、`_eval_shot()` 电影分镜，
+以及第三人称/电影镜头切换的触摸与鼠标交互。
 
 * **主巨构**：900×430×170m，7 段分区，中段高两端低（读作「山」而不是「楼」）；
   每段有退台冠部、18 根竖向肋、每 26m 一道凹廊横带、22 列窗格矩阵
   （绝大多数是暗洞，约 1.5% 还亮着暖窗）、伸缩缝；底部裙房与扶壁把它压进荒原。
 * **巨环**：半径 980m、环心在画面外的上半段弧，72 段切线体块 + 内侧细肋。
 * **无限墙**：2600m 长墙 + 72 根柱列 + 每隔 6 根一盏极小柱顶灯，也是尺度标尺。
-* **尺度标尺**：一个 1.8m 的六部件小人（站在 14, 0, 42）和一辆 4.2m 的车。
-  `_emit()` 返回 `MultiMesh`，`_pose_figure()` 每帧改写 6 个实例变换：约 57s 一个来回的
-  极慢横向 sway、轻微腿部交替代步与呼吸起伏；动作越平静，巨物越显得巨大。
+* **第三人称 / 尺度标尺**：一个 1.8m 的六部件小人（从 14, 0, 42 出发）既是玩家
+  也是尺度标尺，旁边一辆 4.2m 的车留在原地。`_emit()` 返回 `MultiMesh`，
+  `_pose_figure()` 每帧改写 6 个实例变换：把初始世界坐标减去 `figure_base` 得局部偏移，
+  绕 Y 转到 `yaw`，按 `t*2.6` 的步态反相摆腿（±0.34rad）与摆臂（±0.26rad）并加
+  0.035m 起伏，再贴回 `figure_pos`。`_step_player()` 让小人以 `WALK_SPEED=1.6` m/s
+  （每秒不到一个身高）朝 `yaw` 极慢前进，限制在 ±2400m 荒原内；小人的暖色光晕
+  `figure_halo` 跟着走。动作越平静，巨物越显得巨大。
 * **荒原云海**：6000×6000 地面 + `CLOUD_BANDS` 三层云带共约 800 个 lobe。
   远带（z −2800…−1500）低而密、顶点色趋近地平线色，被指数雾吃成连续云海地平线；
   中带（−1500…−480）是主要团絮体积；近带（260…1400）稀疏大团做前景遮挡。
@@ -56,7 +60,26 @@
   `smoothstep(0.0,0.12,d)` 得到被巨构轮廓切开的放射状体积光束，强度随光源离画面中心
   的距离自动衰减、出视锥时归零。这是屏幕空间近似，不做真正的体积雾积分。
 
-## 电影分镜
+## 第三人称漫游（默认）
+
+进出游戏默认是**第三人称**，不再是自动播放的镜头：`film=false`、`yaw=PI`（朝向 −z 的巨构）、
+`pitch=0.18`、`dist=9.0`。`_apply_camera()` 的第三人称分支把相机放在
+`figure_pos - _forward() * (dist*cos(pitch))`，高度 `figure_pos.y + 1.6 + dist*sin(pitch)`，
+`look_at` 小人前方 8m（`figure_pos + (0,1.35,0) + fwd*8`），于是巨物始终在画面深处、
+小人留在下三分之一。
+
+* **拖动转向**：触摸拖动 / 鼠标拖动改 `yaw`（`×0.004`），纵向改 `pitch`
+  （`×0.003`，钳在 −0.05…0.80rad）。`_to_third()` 保证任何镜头操作都自动脱离电影模式。
+* **滚轮 / 双指缩放**改跟距 `dist`（4…60m），即拉远拉近不改变小人本身的尺度感。
+* **轻点**切 `walking`，`_step_player()` 才推进 `figure_pos`；暂停时 `t` 与移动一起停。
+* **左下按钮** `_toggle_film()` 在第三人称与电影分镜间切换，按钮文字由 `_sync_btn()` 同步
+  （`镜头：第三人称（点看电影）` / `镜头：电影（点回第三人称）`）；HUD 显示当前模式、
+  fps 与「轻点暂停/继续」。
+
+`_pose_figure()` 与 `_step_player()` 让小人朝向、摆腿、行走与光晕全都跟着 `yaw` /
+`figure_pos` 走，所以第三人称不是把相机挪开而已，玩家本体确实在这片荒原上极慢移动。
+
+## 电影分镜（左下按钮切换）
 
 `TIMELINE` 8 段、`DURATION=64s`，循环播放，段间**不黑场**（只有片头淡入、片尾淡出）：
 
@@ -72,7 +95,8 @@
 | `f_away` | 58–64 | 拉远、留白、淡出 |
 
 每段按 `_ease3` 在 8–9 秒内朝目标缓慢推进 18–90m；`_drift()` 加约 0.09° 的手持漂移，
-作用在 `lookAt` 目标上。轻点暂停，拖动/滚轮/双指缩放切自由镜头，左下按钮切回电影。
+作用在 `lookAt` 目标上。电影模式下轻点暂停，拖动/滚轮/双指缩放会经 `_to_third()`
+切回第三人称，左下按钮再切回电影。
 
 ## 出包与自检
 
@@ -117,17 +141,39 @@ node scripts/godot-shot.mjs --project three/megastructure/native --frames 128 --
   --out /root/workspace/shots-mega-v4-final
 node scripts/png-pixels.mjs /root/workspace/shots-mega-v4-final
 
+# 第三人称快渲 / 长渲（可注入拖动、点击）
+node scripts/godot-shot.mjs --project three/megastructure/native --frames 24 --fps 4 \
+  --out /root/workspace/shots-mega-tp
+node scripts/godot-shot.mjs --project three/megastructure/native --frames 64 --fps 2 \
+  --out /root/workspace/shots-mega-tp-long
+node scripts/png-pixels.mjs /root/workspace/shots-mega-tp
+node scripts/png-pixels.mjs /root/workspace/shots-mega-tp-long
+
 # 用导出后的 pck 再渲染一次，确认出包与工程源码一致
 DISPLAY=:99 /root/workspace/.godot-bin/Godot_v4.3-stable_linux.arm64 \
   --display-driver x11 --rendering-driver opengl3 --rendering-method gl_compatibility \
   --main-pack three/megastructure/native.pck --resolution 1280x720 --fixed-fps 4 \
-  --write-movie /root/workspace/shots-mega-pck-v5/frame.png --quit-after 24
+  --write-movie /root/workspace/shots-mega-pck-v6/frame.png --quit-after 24
 ```
 
 128 帧 @2fps 正好跑完 64s 全部分镜；`png-pixels` 的 `verdict: ok` 覆盖黑屏、
 整屏纯色、单色画面与首末帧卡死。v4（巨构色彩分级）全分镜 `diff=2.69`；
 24 帧快渲中工程源码与 `--main-pack` 出包完全一致（`verdict: ok`、`diff=40.764`、
 末帧 luma 44.63 / std 37.03 / 81 色）。
+
+第三人称验收（默认 `film=false`，所以快渲不走电影时间线）：
+
+| 渲染 | 帧数 | 结果 |
+| --- | --- | --- |
+| `shots-mega-tp` 快渲 | 24 | `verdict: ok`、`diff=5.135`、末帧 luma 35.69 / std 34.19 / 122 色 |
+| `shots-mega-tp-long` 长渲 + 注入拖动 | 64 | `verdict: ok`、`diff=35.154`、首帧 35.78 → 末帧 62.62 |
+| `shots-mega-tp-toggle` 注入左下按钮点击 | 24 | `verdict: ok`、`diff=29.95`、末帧 45.54（切到电影镜头） |
+| `shots-mega-pck-v6` `--main-pack` 出包 | 24 | 与 `shots-mega-tp` 逐帧指标完全一致（`diff=5.135`） |
+
+小人剪影用中心下方水平亮度剖面确认（y≈0.58 处出现局部暗缺口）；长渲在 `t≈6s`
+注入拖动后画面亮度由 36.0 变 64.1，说明 `yaw` 转向真的生效；注入点击让亮度
+35.8 → 45.3，说明按钮切到电影分镜生效。热部署的 `megastructure.gd` 含
+`var film: bool = false`，md5 与本地源码一致。
 
 色彩分级用「亮部均值 (R−B) − 暗部均值 (R−B)」当冷暖分离度，并统计暖像素
 （R−B>12）/ 冷像素（B−R>12）占比与饱和度，全分镜 11 帧抽样（v3 → v4）：
@@ -162,7 +208,7 @@ DISPLAY=:99 /root/workspace/.godot-bin/Godot_v4.3-stable_linux.arm64 \
 f120 429→481）。高度雾仍保持 `fog_height=8` / `fog_height_density=0.0022`：
 试过抬到 14 / 26，画面指标几乎不变，就没有引入无谓的参数改动。
 
-`native.pck` 28528B、md5 `02f9cb11dbfa04de8c81bab656ffba45`（含 `boot.gdc`），与
+`native.pck` 29200B、md5 `374c7fc6144e670bd9df9c55203d2f4e`（含 `boot.gdc`），与
 `18082/megastructure/native.pck` 一致；`18082/megastructure/megastructure.gd` 与本地源码
-md5 `0ad0192ee81acc55fa6818a4ac3092a9` 一致。`three-watch.mjs` 会在源码/导出变化后
-自动部署并 bump `__build`。
+md5 `8ca6e5a361285f25e1575aada594bb0c` 一致。`three-watch.mjs` 会在源码/导出变化后
+自动部署并 bump `__build`，所以这次第三人称改动在手机上也会热重载生效。

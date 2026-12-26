@@ -4,7 +4,7 @@ extends Node3D
 视觉公式来自「巨构」这一美学类型本身，不复制任何具体作品：
   超尺度混凝土巨物 × 1.8m 的尺度标尺 × 云海荒原 = 尺度震撼；
   不讲故事、刻意留白、文明离场后的空旷；裸混凝土 + 赭金逆光 + 青蓝阴影 + 低饱和；
-  镜头极远景 → 低机位仰拍 → 前景遮挡 → 缓慢推进。
+  默认第三人称跟随那个 1.8m 的人极慢行走，电影分镜可切换。
 
 纯 GDScript 生成，无外部资源：一个 MultiMesh 承载全部混凝土体块/窗格/柱列，
 另一组承载云板与巨环；全屏 canvas shader 做体积光晕、暗角、颗粒与淡入淡出。
@@ -32,6 +32,9 @@ const CONCRETE := Color(0.45, 0.415, 0.365)
 
 const DURATION := 64.0
 const TAU := PI * 2.0
+const WALK_SPEED := 1.6           # 1.8m 的小人每秒只走不到一个身高，巨物才显得巨大
+const CAM_MIN := 4.0
+const CAM_MAX := 60.0
 
 var cam: Camera3D
 var hud: Label
@@ -40,11 +43,14 @@ var post_mat: ShaderMaterial
 var halos: Array = []
 var t: float = 0.0
 var walking: bool = true
-var film: bool = true
+var film: bool = false            # 默认第三人称；电影分镜由左下按钮切换
 var shot_name: String = ""
-var yaw: float = -0.35
-var pitch: float = 0.12
-var dist: float = 900.0
+var yaw: float = PI              # 朝向：PI 表示朝向 −z 的巨构
+var pitch: float = 0.18          # 第三人称相机仰角
+var dist: float = 9.0            # 相机跟在小人身后的距离
+var figure_pos: Vector3
+var figure_base: Vector3
+var figure_halo: Dictionary
 var touches: Dictionary = {}
 var drag_amount: float = 0.0
 var frame: int = 0
@@ -339,6 +345,8 @@ func _figure() -> void:
 	var items: Array = []
 	var dark := Color(0.030, 0.036, 0.042)
 	var p := Vector3(14.0, 0.0, 42.0)
+	figure_base = p
+	figure_pos = p
 	items.append(_item(p + Vector3(0, 1.02, 0), Vector3(0.45, 0.86, 0.26), dark))     # 躯干
 	items.append(_item(p + Vector3(0, 1.62, 0), Vector3(0.24, 0.24, 0.24), dark))     # 头
 	items.append(_item(p + Vector3(-0.13, 0.30, 0), Vector3(0.16, 0.60, 0.18), dark)) # 左腿
@@ -350,23 +358,40 @@ func _figure() -> void:
 	figure_items = items
 	figure_mm = _emit(root, items, _unit_box(), _mat(Color.WHITE, 0.9, 0.0, true))
 
-# 人物越平静，巨物越震撼：只做极慢往返与腿部微摆，不给复杂动作
+# 第三人称下这个 1.8m 的小人既是玩家也是尺度标尺：绕 Y 转到 yaw，按走速摆腿摆臂。
+# figure_items 存的是初始世界坐标，减去 figure_base 得到局部偏移，再贴回 figure_pos。
 func _pose_figure() -> void:
 	if figure_mm == null:
 		return
-	var sway := 1.2 * sin(t * 0.11)       # 约 57s 一个往返
-	var step := sin(t * 1.3)
-	var breathe := 0.012 * absf(sin(t * 0.9))
+	var step := sin(t * 2.6)
+	var bob := 0.035 * absf(sin(t * 2.6))
+	var q := Quaternion(Vector3.UP, yaw)
 	for i in range(6):
 		var it: Dictionary = figure_items[i]
-		var p: Vector3 = it.p
-		p.x += sway
-		if i == 2:
-			p.x += 0.045 * step
-		elif i == 3:
-			p.x -= 0.045 * step
-		p.y += breathe
-		figure_mm.set_instance_transform(i, Transform3D(Basis(it.q).scaled(it.s), p))
+		var local: Vector3 = it.p - figure_base
+		local.y += bob
+		var rot := Quaternion.IDENTITY
+		if i == 2:      # 左腿
+			rot = Quaternion(Vector3.RIGHT, 0.34 * step)
+		elif i == 3:    # 右腿
+			rot = Quaternion(Vector3.RIGHT, -0.34 * step)
+		elif i == 4:    # 左臂，与腿反相
+			rot = Quaternion(Vector3.RIGHT, -0.26 * step)
+		elif i == 5:    # 右臂
+			rot = Quaternion(Vector3.RIGHT, 0.26 * step)
+		var b := (Basis(q) * Basis(rot)).scaled(it.s)
+		figure_mm.set_instance_transform(i, Transform3D(b, figure_pos + q * local))
+
+# 小人朝 yaw 方向极慢前进；暂停时世界时间与移动一起停
+func _step_player(delta: float) -> void:
+	if not walking:
+		return
+	var fwd := Vector3(sin(yaw), 0.0, cos(yaw))
+	figure_pos += fwd * WALK_SPEED * delta
+	figure_pos.x = clampf(figure_pos.x, -2400.0, 2400.0)
+	figure_pos.z = clampf(figure_pos.z, -2400.0, 2400.0)
+	if figure_halo != null:
+		figure_halo.p = figure_pos + Vector3(0, 2.2, 0)
 
 # ------------------------------------------------------------------ 全屏后期
 const POST_GLSL := "shader_type canvas_item;\n" \
@@ -453,6 +478,7 @@ func _post() -> void:
 		halos.append({"p": Vector3(float(k) * 260.0, BODY_H + 42.0, BODY_Z),
 			"r": 46.0, "c": Color(0.78, 0.82, 0.90)})
 	halos.append({"p": Vector3(14, 2.2, 42), "r": 2.4, "c": Color(1.0, 0.62, 0.30)})
+	figure_halo = halos[halos.size() - 1]
 
 func _update_halos() -> void:
 	if post_mat == null:
@@ -562,19 +588,20 @@ func _camera_and_hud() -> void:
 
 func _sync_btn() -> void:
 	if shot_btn != null:
-		shot_btn.text = "镜头：电影（点切自由）" if film else "镜头：自由（点回电影）"
+		shot_btn.text = "镜头：电影（点回第三人称）" if film else "镜头：第三人称（点看电影）"
 
 func _toggle_film() -> void:
 	film = not film
 	_sync_btn()
 
-func _free_camera() -> void:
+# 任何视角操作都把电影分镜切回可操控的第三人称
+func _to_third() -> void:
 	if film:
 		film = false
 		_sync_btn()
 
-func _target() -> Vector3:
-	return Vector3(0, 150, BODY_Z)
+func _forward() -> Vector3:
+	return Vector3(sin(yaw), 0.0, cos(yaw))
 
 func _drift(p: Vector3, tg: Vector3) -> Vector3:
 	var hd := p.distance_to(tg) * 0.0016
@@ -596,12 +623,14 @@ func _apply_camera() -> void:
 			post_mat.set_shader_parameter("u_fade", float(sh.fade))
 			post_mat.set_shader_parameter("u_letterbox", float(sh.letterbox))
 	else:
-		cam.fov = 46.0
-		var d := Vector3(sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch))
-		var tgt := _target()
-		cam.position = tgt + d * dist
-		cam.position.y = maxf(cam.position.y, 0.8)
-		cam.look_at(tgt)
+		# 第三人称：相机永远在小人身后、略高于头顶，看向小人前方一点，
+		# 让 1.8m 的剪影贴着画面下缘，900m 的巨构占满背景。
+		cam.fov = 58.0
+		var fwd := _forward()
+		var cp := figure_pos - fwd * (dist * cos(pitch))
+		cp.y = figure_pos.y + 1.6 + dist * sin(pitch)
+		cam.position = cp
+		cam.look_at(figure_pos + Vector3(0, 1.35, 0) + fwd * 8.0)
 		if post_mat != null:
 			post_mat.set_shader_parameter("u_fade", 1.0)
 			post_mat.set_shader_parameter("u_letterbox", 0.0)
@@ -621,6 +650,7 @@ func _ready() -> void:
 func _process(delta: float) -> void:
 	if walking:
 		t += delta
+	_step_player(delta)
 	_apply_camera()
 	_pose_figure()
 	_pose_clouds()
@@ -632,8 +662,8 @@ func _process(delta: float) -> void:
 		frame = 0
 		fps_t0 = now
 	if hud != null:
-		hud.text = "巨构 · 绝对尺度 · %.0f fps · %s\n拖动转视角 · 双指缩放 · 轻点%s" % [
-			fps, ("电影 " + shot_name) if film else "自由镜头", "暂停" if walking else "继续"]
+		hud.text = "巨构 · 绝对尺度 · %.0f fps · %s\n拖动转向 · 双指缩放跟距 · 轻点%s" % [
+			fps, ("电影 " + shot_name) if film else "第三人称", "暂停" if walking else "继续"]
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch:
@@ -647,26 +677,26 @@ func _unhandled_input(event: InputEvent) -> void:
 			touches.erase(st.index)
 	elif event is InputEventScreenDrag:
 		var sd := event as InputEventScreenDrag
-		_free_camera()
+		_to_third()
 		drag_amount += sd.relative.length()
 		if touches.size() < 2:
 			yaw -= sd.relative.x * 0.004
-			pitch = clampf(pitch + sd.relative.y * 0.003, -0.35, 1.2)
+			pitch = clampf(pitch + sd.relative.y * 0.003, -0.05, 0.80)
 	elif event is InputEventMouseMotion:
 		if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
 			var mm := event as InputEventMouseMotion
-			_free_camera()
+			_to_third()
 			yaw -= mm.relative.x * 0.004
-			pitch = clampf(pitch + mm.relative.y * 0.003, -0.35, 1.2)
+			pitch = clampf(pitch + mm.relative.y * 0.003, -0.05, 0.80)
 	elif event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton
 		if mb.pressed and mb.button_index == MOUSE_BUTTON_WHEEL_UP:
-			_free_camera()
-			dist = clampf(dist - 60.0, 60.0, 3000.0)
+			_to_third()
+			dist = clampf(dist - 1.5, CAM_MIN, CAM_MAX)
 		if mb.pressed and mb.button_index == MOUSE_BUTTON_WHEEL_DOWN:
-			_free_camera()
-			dist = clampf(dist + 60.0, 60.0, 3000.0)
+			_to_third()
+			dist = clampf(dist + 1.5, CAM_MIN, CAM_MAX)
 	elif event is InputEventMagnifyGesture:
 		var mg := event as InputEventMagnifyGesture
-		_free_camera()
-		dist = clampf(dist / mg.factor, 60.0, 3000.0)
+		_to_third()
+		dist = clampf(dist / mg.factor, CAM_MIN, CAM_MAX)
