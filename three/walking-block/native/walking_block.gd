@@ -751,34 +751,40 @@ func _free_camera() -> void:
 func _target() -> Vector3:
 	return Vector3(-2.0, 21.0, 0.0)
 
-func _drift() -> Vector3:
-	# shots.js 的 ~0.12° 手持漂移
-	return Vector3((sin(t * 0.83 + 1.3) + 0.5 * sin(t * 2.17 + 0.4)) * 0.16,
-		(sin(t * 1.07 + 2.9) + 0.5 * sin(t * 2.63 + 1.7)) * 0.11, 0.0)
+func _drift(p: Vector3, tg: Vector3) -> Vector3:
+	# main.js 的 ~0.12° 手持漂移，幅度按镜头到目标距离缩放，作用在 lookAt 目标上
+	var hd := p.distance_to(tg) * 0.0021
+	var hx := (sin(t * 0.83 + 1.3) + 0.5 * sin(t * 2.17 + 0.4)) * hd
+	var hy := (sin(t * 1.07 + 2.9) + 0.5 * sin(t * 2.63 + 1.7)) * hd * 0.7
+	return Vector3(hx, hy, hx * 0.6)
 
-func _footfall(pos: Vector3) -> float:
-	# gait.shake：近镜头的落地冲击
+func _footfall(pos: Vector3) -> Vector3:
+	# gait.shake：近镜头的落地冲击（三轴）
+	var sx := 0.0
 	var sy := 0.0
 	for l in leg_parts:
 		var u := _fract(t / GAIT_T + l.phase)
 		var a := u * GAIT_T
 		if a > 2.5:
 			continue
-		var d := absf(pos.x - _foot_x(l, u)) + absf(pos.z - float(l.side) * FOOT_Z) * 0.3
-		sy += 0.16 / (1.0 + d / 14.0) * exp(-a * 2.8) * sin(a * 34.0 + float(l.i))
-	return sy
+		var d := Vector2(_foot_x(l, u) - pos.x, float(l.side) * FOOT_Z - pos.z).length()
+		var amp := 0.16 / (1.0 + d / 14.0) * exp(-a * 2.8)
+		sy += amp * sin(a * 34.0 + float(l.i))
+		sx += amp * 0.5 * sin(a * 27.0 + float(l.i) * 2.1)
+	return Vector3(sx, sy, sx * 0.6)
 
 func _apply_camera() -> void:
-	var dr := _drift()
 	if film:
 		var sh := _eval_shot(fmod(t, DURATION))
 		shot_name = String(sh.name)
 		cam.fov = float(sh.fov)
 		var p: Vector3 = sh.pos
 		var tg: Vector3 = sh.tgt
-		var sy := _footfall(p) * float(sh.shake)
-		cam.position = p + Vector3(dr.x, dr.y + sy, dr.x * 0.6)
-		cam.look_at(tg + Vector3(dr.x * 0.2, dr.y, 0.0))
+		var shk := _footfall(p) * float(sh.shake)
+		var dr := _drift(p, tg)
+		cam.position = p + shk
+		cam.position.y = maxf(cam.position.y, 0.15)
+		cam.look_at(tg + dr + Vector3(0, shk.y * 0.5, 0))
 		if post_mat != null:
 			post_mat.set_shader_parameter("u_fade", float(sh.fade))
 			post_mat.set_shader_parameter("u_letterbox", float(sh.letterbox))
@@ -786,8 +792,8 @@ func _apply_camera() -> void:
 		cam.fov = 44.0
 		var d := Vector3(sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch))
 		var tgt := _target()
-		cam.position = tgt + d * dist + dr
-		cam.look_at(tgt + Vector3(dr.x * 0.2, dr.y, 0.0))
+		cam.position = tgt + d * dist
+		cam.look_at(tgt)
 		if post_mat != null:
 			post_mat.set_shader_parameter("u_fade", 1.0)
 			post_mat.set_shader_parameter("u_letterbox", 0.0)
