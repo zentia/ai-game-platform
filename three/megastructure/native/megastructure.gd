@@ -4,7 +4,8 @@ extends Node3D
 视觉公式来自「巨构」这一美学类型本身，不复制任何具体作品：
   超尺度混凝土巨物 × 1.8m 的尺度标尺 × 云海荒原 = 尺度震撼；
   不讲故事、刻意留白、文明离场后的空旷；裸混凝土 + 赭金逆光 + 青蓝阴影 + 低饱和；
-  默认第三人称跟随那个 1.8m 的人极慢行走（左摇杆移动、右摇杆转向），电影分镜可切换。
+  默认第三人称跟随那个 1.8m 的人极慢行走（MMO 式：左下摇杆移动、右侧拖动转视角），
+  电影分镜可切换。
 
 纯 GDScript 生成，无外部资源：一个 MultiMesh 承载全部混凝土体块/窗格/柱列，
 另一组承载云板与巨环；全屏 canvas shader 做体积光晕、暗角、颗粒与淡入淡出。
@@ -35,40 +36,29 @@ const TAU := PI * 2.0
 const WALK_SPEED := 1.6           # 1.8m 的小人每秒只走不到一个身高，巨物才显得巨大
 const CAM_MIN := 4.0
 const CAM_MAX := 60.0
-const STICK_R := 84.0             # 摇杆把头能推到的最大半径（像素）
+# MMO 式操控：左下固定摇杆移动 + 右半屏自由拖动即时转视角。
+# 参数沿用 three/unsung-vale/native/unsung_vale.gd 与 shared/godot/web_fps_touch_base.gd
+const STICK_R := 84.0             # 固定摇杆半径（像素）
 const STICK_DEAD := 0.12          # 死区，避免手指静置时漂移
-const LOOK_SPEED := 1.7           # 右摇杆满推时的角速度 rad/s
+const STICK_ZONE := 0.4           # 屏幕左侧 40% 归属移动摇杆（模板同值）
+const LOOK_SENS := 0.005          # 右拖动 rad/像素，模板同值
+const LOOK_PITCH := 0.004
 
-# 触屏摇杆的自绘层：左移动 / 右转向，未按下时画两个静态提示圈
+# 只画左下固定摇杆：右半屏保持干净，MMO 里靠自由滑动转视角而不是第二个摇杆
 class JoystickLayer extends Control:
 	const R := 84.0
-	var base_l := Vector2.ZERO
-	var base_r := Vector2.ZERO
-	var origin_l := Vector2.ZERO
-	var origin_r := Vector2.ZERO
-	var knob_l := Vector2.ZERO
-	var knob_r := Vector2.ZERO
-	var active_l := false
-	var active_r := false
+	var base := Vector2.ZERO
+	var knob := Vector2.ZERO
+	var active := false
 
 	func _draw() -> void:
-		_ring(base_l, Color(0.88, 0.92, 0.96, 0.13))
-		_ring(base_r, Color(0.95, 0.72, 0.42, 0.13))
-		if active_l:
-			_stick(origin_l, knob_l, Color(0.88, 0.92, 0.96, 0.42))
-		if active_r:
-			_stick(origin_r, knob_r, Color(0.95, 0.72, 0.42, 0.48))
-
-	func _ring(c: Vector2, col: Color) -> void:
-		if c == Vector2.ZERO:
+		if base == Vector2.ZERO:
 			return
-		draw_arc(c, R, 0.0, PI * 2.0, 48, col, 2.0, true)
-		draw_circle(c, 3.0, col)
-
-	func _stick(o: Vector2, k: Vector2, col: Color) -> void:
-		draw_arc(o, R, 0.0, PI * 2.0, 48, col, 3.0, true)
-		draw_circle(o + k * R, R * 0.42, Color(col.r, col.g, col.b, 0.30))
-		draw_arc(o + k * R, R * 0.42, 0.0, PI * 2.0, 32, col, 2.0, true)
+		var col := Color(0.88, 0.92, 0.96, 0.42 if active else 0.16)
+		draw_arc(base, R, 0.0, PI * 2.0, 48, col, 3.0 if active else 2.0, true)
+		draw_circle(base, 3.0, col)
+		draw_circle(base + knob * R, R * 0.42, Color(0.95, 0.72, 0.42, 0.34))
+		draw_arc(base + knob * R, R * 0.42, 0.0, PI * 2.0, 32, Color(0.95, 0.72, 0.42, 0.5), 2.0, true)
 
 var cam: Camera3D
 var hud: Label
@@ -87,15 +77,15 @@ var figure_base: Vector3
 var figure_halo: Dictionary
 var touches: Dictionary = {}
 var drag_amount: float = 0.0
-# 触屏摇杆：左半屏移动、右半屏旋转。按下点作原点，id 为触摸 index，鼠标用 -1。
+# 左下固定摇杆 + 右半屏自由拖动；id 为触摸 index，鼠标用 -1
 var sticks: JoystickLayer
 var stick_l: Vector2 = Vector2.ZERO
-var stick_r: Vector2 = Vector2.ZERO
 var stick_l_id: int = -2
-var stick_r_id: int = -2
-var stick_l_origin: Vector2
-var stick_r_origin: Vector2
+var look_id: int = -2
+var look_last: Vector2
+var face_yaw: float = PI          # 人物朝向，与相机 yaw 分离（MMO 标准）
 var stick_vp: Vector2 = Vector2.ZERO
+var look_auto: float = 0.0        # 自检：模拟右侧持续拖动的像素/秒
 var frame: int = 0
 var fps_t0: int = 0
 var fps: float = 0.0
@@ -401,14 +391,14 @@ func _figure() -> void:
 	figure_items = items
 	figure_mm = _emit(root, items, _unit_box(), _mat(Color.WHITE, 0.9, 0.0, true))
 
-# 第三人称下这个 1.8m 的小人既是玩家也是尺度标尺：绕 Y 转到 yaw，按走速摆腿摆臂。
+# 第三人称下这个 1.8m 的小人既是玩家也是尺度标尺：绕 Y 转到 face_yaw（移动方向），按走速摆腿摆臂。
 # figure_items 存的是初始世界坐标，减去 figure_base 得到局部偏移，再贴回 figure_pos。
 func _pose_figure() -> void:
 	if figure_mm == null:
 		return
 	var step := sin(t * 2.6)
 	var bob := 0.035 * absf(sin(t * 2.6))
-	var q := Quaternion(Vector3.UP, yaw)
+	var q := Quaternion(Vector3.UP, face_yaw)
 	for i in range(6):
 		var it: Dictionary = figure_items[i]
 		var local: Vector3 = it.p - figure_base
@@ -434,6 +424,8 @@ func _step_player(delta: float) -> void:
 	var fwd := Vector3(sin(yaw), 0.0, cos(yaw))
 	var right := Vector3(-cos(yaw), 0.0, sin(yaw))
 	var dir := (fwd * (-v.y) + right * v.x).normalized()
+	# 人物朝移动方向平滑转身，相机 yaw 独立（MMO 手感）
+	face_yaw = lerp_angle(face_yaw, atan2(dir.x, dir.z), clampf(delta * 8.0, 0.0, 1.0))
 	figure_pos += dir * WALK_SPEED * delta * clampf(v.length(), 0.0, 1.0)
 	figure_pos.x = clampf(figure_pos.x, -2400.0, 2400.0)
 	figure_pos.z = clampf(figure_pos.z, -2400.0, 2400.0)
@@ -642,64 +634,51 @@ func _restick_bases() -> void:
 	if sticks == null:
 		return
 	stick_vp = get_viewport().get_visible_rect().size
-	var y := stick_vp.y - STICK_R - 54.0
-	sticks.base_l = Vector2(STICK_R + 54.0, y)
-	sticks.base_r = Vector2(stick_vp.x - STICK_R - 54.0, y)
+	sticks.base = Vector2(STICK_R + 54.0, stick_vp.y - STICK_R - 54.0)
 	sticks.queue_redraw()
 
-# 按下点作原点，按屏幕 x 半屏归属：左移动、右转向。鼠标用 id=-1 走同一套以便自检。
+# 左侧 40% 归属固定摇杆，其余全是自由转视角区（MMO 手机端惯例）
 func _stick_press(id: int, p: Vector2) -> void:
-	if p.x < stick_vp.x * 0.5:
+	if p.x < stick_vp.x * STICK_ZONE:
 		if stick_l_id != -2:
 			return
 		stick_l_id = id
-		stick_l_origin = p
-		stick_l = Vector2.ZERO
-		sticks.origin_l = p
-		sticks.knob_l = Vector2.ZERO
-		sticks.active_l = true
-	else:
-		if stick_r_id != -2:
-			return
-		stick_r_id = id
-		stick_r_origin = p
-		stick_r = Vector2.ZERO
-		sticks.origin_r = p
-		sticks.knob_r = Vector2.ZERO
-		sticks.active_r = true
+		_apply_stick(p)
+		sticks.active = true
+		sticks.queue_redraw()
+	elif look_id == -2:
+		look_id = id
+		look_last = p
+
+# 固定基座算偏移：按下点就决定方向，不用去找浮动原点
+func _apply_stick(p: Vector2) -> void:
+	var v := (p - sticks.base) / STICK_R
+	if v.length() > 1.0:
+		v = v.normalized()
+	stick_l = v if v.length() > STICK_DEAD else Vector2.ZERO
+	sticks.knob = stick_l
+	_to_third()
 	sticks.queue_redraw()
 
 func _stick_drag(id: int, p: Vector2) -> void:
-	var v: Vector2
 	if id == stick_l_id:
-		v = (p - stick_l_origin) / STICK_R
-		if v.length() > 1.0:
-			v = v.normalized()
-		stick_l = v if v.length() > STICK_DEAD else Vector2.ZERO
-		sticks.knob_l = stick_l
-	elif id == stick_r_id:
-		v = (p - stick_r_origin) / STICK_R
-		if v.length() > 1.0:
-			v = v.normalized()
-		stick_r = v if v.length() > STICK_DEAD else Vector2.ZERO
-		sticks.knob_r = stick_r
-	else:
-		return
-	_to_third()
-	sticks.queue_redraw()
+		_apply_stick(p)
+	elif id == look_id:
+		var rel := p - look_last
+		look_last = p
+		yaw -= rel.x * LOOK_SENS
+		pitch = clampf(pitch + rel.y * LOOK_PITCH, -0.05, 0.80)
+		_to_third()
 
 func _stick_release(id: int) -> void:
 	if id == stick_l_id:
 		stick_l_id = -2
 		stick_l = Vector2.ZERO
-		sticks.active_l = false
-		sticks.knob_l = Vector2.ZERO
-	if id == stick_r_id:
-		stick_r_id = -2
-		stick_r = Vector2.ZERO
-		sticks.active_r = false
-		sticks.knob_r = Vector2.ZERO
-	sticks.queue_redraw()
+		sticks.active = false
+		sticks.knob = Vector2.ZERO
+		sticks.queue_redraw()
+	if id == look_id:
+		look_id = -2
 
 func _sync_btn() -> void:
 	if shot_btn != null:
@@ -763,18 +742,16 @@ func _ready() -> void:
 	fps_t0 = Time.get_ticks_msec()
 	print("[megastructure-vulkan] ready segs=%d duration=%.0f" % [SEG, DURATION])
 
-# Xvfb 自检没有可用的触摸注入，用 -- --wb-stick=left|right 直接把摇杆推满，
-# 走的是与触屏完全相同的 stick_l / stick_r 状态，便于 godot-shot 渲染验证。
+# Xvfb 自检没有可用的触摸注入，用 -- --wb-stick=left|look 驱动同一套输入状态：
+# left 把左摇杆推满，look 模拟右半屏持续拖动（像素/秒走 _stick_drag 的同一换算）。
 func _selfcheck_stick() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a == "--wb-stick=left":
 			stick_l = Vector2(0.0, -1.0)
-			sticks.knob_l = stick_l
-			sticks.active_l = true
-		elif a == "--wb-stick=right":
-			stick_r = Vector2(1.0, 0.0)
-			sticks.knob_r = stick_r
-			sticks.active_r = true
+			sticks.knob = stick_l
+			sticks.active = true
+		elif a == "--wb-stick=look":
+			look_auto = 40.0
 	sticks.queue_redraw()
 
 func _process(delta: float) -> void:
@@ -782,10 +759,8 @@ func _process(delta: float) -> void:
 		t += delta
 	if sticks != null and get_viewport().get_visible_rect().size != stick_vp:
 		_restick_bases()
-	# 右摇杆按角速度积分；满推 1.7rad/s，与原拖动转向同号同钳位
-	if stick_r.length() > STICK_DEAD:
-		yaw -= stick_r.x * LOOK_SPEED * delta
-		pitch = clampf(pitch + stick_r.y * LOOK_SPEED * delta, -0.05, 0.80)
+	if look_auto > 0.0:
+		yaw -= look_auto * LOOK_SENS * delta
 	_step_player(delta)
 	_apply_camera()
 	_pose_figure()
@@ -798,10 +773,12 @@ func _process(delta: float) -> void:
 		frame = 0
 		fps_t0 = now
 	if hud != null:
-		hud.text = "巨构 · 绝对尺度 · %.0f fps · %s\n左摇杆移动 · 右摇杆转向 · 轻点%s" % [
+		hud.text = "巨构 · 绝对尺度 · %.0f fps · %s\n左下摇杆行走 · 右侧拖动转视角 · 轻点%s" % [
 			fps, ("电影 " + shot_name) if film else "第三人称", "暂停" if walking else "继续"]
 
-func _unhandled_input(event: InputEvent) -> void:
+# 用 _input 而不是 _unhandled_input：shared/godot/web_fps_touch_base.gd 已注明，
+# 带全屏 HUD/Control 的工程里触摸衍生的输入会被 Control 先消费，后者收不到。
+func _input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch:
 		var st := event as InputEventScreenTouch
 		if st.pressed:
