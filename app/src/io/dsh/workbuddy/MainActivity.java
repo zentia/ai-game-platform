@@ -87,6 +87,7 @@ public class MainActivity extends Activity {
     private final Handler h = new Handler(Looper.getMainLooper());
     private volatile boolean loaded = false;
     private boolean godotLoaded = false;
+    private int hallRetry = 0; // 18082 服务尚未就绪时大厅主文档的自动重试次数
     /** 旧版服务的大厅还有「← 返回 WorkBuddy」链接；主界面已是大厅，直接隐藏。 */
     private static final String HIDE_BACK_LINK =
             "(function(){var a=document.querySelector('a.back');if(a)a.remove();})()";
@@ -1110,6 +1111,7 @@ public class MainActivity extends Activity {
                     v.evaluateJavascript(HIDE_KEY_BUTTONS, null);
                 }
                 if (v == godotWeb && url != null && url.startsWith(GODOT_URL)) {
+                    hallRetry = 0; // 大厅加载成功，清掉服务未就绪的重试计数
                     String rest = url.substring(GODOT_URL.length());
                     if (rest.isEmpty() || rest.startsWith("?")) v.evaluateJavascript(HIDE_BACK_LINK, null);
                     String id = rest.isEmpty() || rest.startsWith("__") || rest.startsWith("?")
@@ -1136,6 +1138,19 @@ public class MainActivity extends Activity {
                             godotHint.setVisibility(View.VISIBLE);
                         }
                     });
+                    // 18082 由 proot 内的 guard 异步拉起，比 18081 晚几秒很常见；
+                    // 有限次数自动重试，别让用户卡在「服务没起来」上手动点。
+                    if (hallRetry < 5) {
+                        hallRetry++;
+                        h.postDelayed(new Runnable() {
+                            @Override public void run() {
+                                if (currentTab == 1 && godotWeb != null) {
+                                    godotHint.setVisibility(View.GONE);
+                                    godotWeb.loadUrl(godotUrl());
+                                }
+                            }
+                        }, 3000);
+                    }
                 }
             }
         });
