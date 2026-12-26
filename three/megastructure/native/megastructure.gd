@@ -43,6 +43,7 @@ const STICK_DEAD := 0.12          # 死区，避免手指静置时漂移
 const STICK_ZONE := 0.4           # 屏幕左侧 40% 归属移动摇杆（模板同值）
 const LOOK_SENS := 0.005          # 右拖动 rad/像素，模板同值
 const LOOK_PITCH := 0.004
+const PLAYER_R := 0.8             # 小人贴地碰撞半径（1.8m 高、肩宽 0.45m）
 
 # 只画左下固定摇杆：右半屏保持干净，MMO 里靠自由滑动转视角而不是第二个摇杆
 class JoystickLayer extends Control:
@@ -86,6 +87,7 @@ var look_last: Vector2
 var face_yaw: float = PI          # 人物朝向，与相机 yaw 分离（MMO 标准）
 var stick_vp: Vector2 = Vector2.ZERO
 var look_auto: float = 0.0        # 自检：模拟右侧持续拖动的像素/秒
+var blockers: Array = []          # 贴地实心体的 x/z 矩形，挡住小人别穿墙
 var frame: int = 0
 var fps_t0: int = 0
 var fps: float = 0.0
@@ -415,6 +417,25 @@ func _pose_figure() -> void:
 		var b := (Basis(q) * Basis(rot)).scaled(it.s)
 		figure_mm.set_instance_transform(i, Transform3D(b, figure_pos + q * local))
 
+# 场景全是 MultiMesh 实例、没有物理碰撞体，所以按贴地实心体的 x/z 矩形做轻量阻挡。
+# 只列挡人的低空部分：巨环整条挂在 170m 以上高空，不列。
+func _build_blockers() -> void:
+	blockers = [
+		# 无限墙（2600×14，含 72 根柱列 z 再外扩 3m）
+		{"x0": -1300.0, "x1": 1300.0, "z0": -80.0, "z1": -60.0},
+		# 主巨构 + 裙房 + 扶壁连成一片：z −345…−106，x ±450
+		{"x0": -450.0, "x1": 450.0, "z0": -345.0, "z1": -106.0},
+		# 那辆 4.2m 的车
+		{"x0": 31.9, "x1": 36.1, "z0": 47.05, "z1": 48.95},
+	]
+
+func _blocked(p: Vector3) -> bool:
+	for b in blockers:
+		if p.x > b.x0 - PLAYER_R and p.x < b.x1 + PLAYER_R \
+				and p.z > b.z0 - PLAYER_R and p.z < b.z1 + PLAYER_R:
+			return true
+	return false
+
 # 左摇杆接管方向：按相机 yaw 拆成 forward / right（上推前进、右推向右）。
 # 不推时保持原本的极慢自动漫游，继续朝 face_yaw 走 —— 巨构的尺度标尺不能站死。
 # 人物朝移动方向平滑转身，相机 yaw 独立（MMO 手感）；暂停时世界时间与移动一起停。
@@ -433,9 +454,25 @@ func _step_player(delta: float) -> void:
 		dir = Vector3(sin(face_yaw), 0.0, cos(face_yaw))
 		speed = 1.0
 	face_yaw = lerp_angle(face_yaw, atan2(dir.x, dir.z), clampf(delta * 8.0, 0.0, 1.0))
-	figure_pos += dir * WALK_SPEED * delta * speed
-	figure_pos.x = clampf(figure_pos.x, -2400.0, 2400.0)
-	figure_pos.z = clampf(figure_pos.z, -2400.0, 2400.0)
+	var step := WALK_SPEED * delta * speed
+	var np := figure_pos + dir * step
+	np.x = clampf(np.x, -2400.0, 2400.0)
+	np.z = clampf(np.z, -2400.0, 2400.0)
+	if _blocked(np):
+		# 先试沿墙滑动（分轴），撞角也不会卡死
+		var sx := figure_pos + Vector3(dir.x, 0.0, 0.0) * step
+		var sz := figure_pos + Vector3(0.0, 0.0, dir.z) * step
+		if absf(dir.x) > 0.01 and not _blocked(sx):
+			np = sx
+		elif absf(dir.z) > 0.01 and not _blocked(sz):
+			np = sz
+		else:
+			# 正面顶住：摇杆推墙就顶着（MMO 正常行为），自动漫游则掉头沿墙走，
+			# 免得尺度标尺站死、基线画面变 static
+			if v.length() <= STICK_DEAD:
+				face_yaw += 2.4 * delta
+			return
+	figure_pos = np
 	if figure_halo != null:
 		figure_halo.p = figure_pos + Vector3(0, 2.2, 0)
 
@@ -744,6 +781,7 @@ func _ready() -> void:
 	_arc()
 	_wall()
 	_figure()
+	_build_blockers()
 	_camera_and_hud()
 	_selfcheck_stick()
 	fps_t0 = Time.get_ticks_msec()
@@ -760,6 +798,35 @@ func _selfcheck_stick() -> void:
 			_stick_drag(-1, p)
 		elif a == "--wb-stick=look":
 			look_auto = 40.0
+		elif a == "--wb-collide":
+			_selfcheck_collide()
+
+# 从墙前直冲无限墙跑 300s 等效步数，断言人物从不进入任何阻挡矩形、不越过墙面
+func _selfcheck_collide() -> void:
+	var save := figure_pos
+	var fy := face_yaw
+	figure_pos = Vector3(14.0, 0.0, -30.0)
+	face_yaw = PI
+	var inside := 0
+	var past := 0
+	for i in range(1200):
+		_step_player(0.25)
+		if _blocked(figure_pos):
+			inside += 1
+		if figure_pos.z < -60.0:
+			past += 1
+	print("[megastructure-collide] wall final=%s inside=%d past_wall=%d" % [figure_pos, inside, past])
+	# 第二轮：从墙与裙房之间的空隙直冲主巨构，确认也进不去
+	figure_pos = Vector3(0.0, 0.0, -90.0)
+	face_yaw = PI
+	var inside2 := 0
+	for i in range(1200):
+		_step_player(0.25)
+		if _blocked(figure_pos):
+			inside2 += 1
+	print("[megastructure-collide] body final=%s inside=%d" % [figure_pos, inside2])
+	figure_pos = save
+	face_yaw = fy
 
 func _process(delta: float) -> void:
 	if walking:

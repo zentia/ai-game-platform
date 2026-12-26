@@ -99,6 +99,22 @@
   （`镜头：第三人称（点看电影）` / `镜头：电影（点回第三人称）`）；HUD 显示当前模式、
   fps 与「左下摇杆行走 · 右侧拖动转视角 · 轻点暂停/继续」。
 
+### 贴地碰撞：小人不会穿墙
+
+场景全是 `MultiMesh` 实例、没有物理碰撞体，所以按贴地实心体的 **x/z 矩形**做轻量阻挡
+（`_build_blockers()` / `_blocked()`），`PLAYER_R=0.8` 膨胀矩形模拟小人半径：
+
+| 阻挡 | x | z |
+| --- | --- | --- |
+| 无限墙（2600×14，含 72 根柱列） | −1300…1300 | −80…−60 |
+| 主巨构 + 裙房 + 扶壁连成一片 | −450…450 | −345…−106 |
+| 那辆 4.2m 的车 | 31.9…36.1 | 47.05…48.95 |
+
+巨环整条挂在 170m 以上高空，不列。`_step_player()` 先算目标点，命中阻挡则试
+**分轴沿墙滑动**（x-only / z-only），撞角也不卡死；正面顶住时摇杆就顶着墙
+（MMO 正常行为），自动漫游则让 `face_yaw` 以 2.4 rad/s 掉头沿墙走，避免尺度标尺站死。
+墙与裙房之间 `z ∈ (−106, −80)` 留 26m 空隙可走。
+
 ## 电影分镜（左下按钮切换）
 
 `TIMELINE` 8 段、`DURATION=64s`，循环播放，段间**不黑场**（只有片头淡入、片尾淡出）：
@@ -188,6 +204,10 @@ node scripts/png-pixels.mjs /root/workspace/shots-fix-base
 node scripts/png-pixels.mjs /root/workspace/shots-fix2-left
 node scripts/png-pixels.mjs /root/workspace/shots-fix2-look
 
+# 碰撞自检：从墙前 / 空隙直冲墙体跑 1200 步，断言从不进入阻挡矩形、不越过墙面
+DISPLAY=:99 /root/workspace/.godot-bin/Godot_v4.3-stable_linux.arm64 \
+  --headless --main-pack three/megastructure/native.pck --quit-after 2 -- --wb-collide
+
 # 用导出后的 pck 再渲染一次，确认出包与工程源码一致
 DISPLAY=:99 /root/workspace/.godot-bin/Godot_v4.3-stable_linux.arm64 \
   --display-driver x11 --rendering-driver opengl3 --rendering-method gl_compatibility \
@@ -241,6 +261,21 @@ Xvfb 下 xdotool 的鼠标事件到不了输入回调（无窗口管理器、Mov
 这是自检环境限制，不影响手机触摸。上一版（对称双摇杆）的 `shots-stick-*` 与
 `shots-mmo-*` 验收记录均已作废。
 
+碰撞验收（`--wb-collide`，工程源码与 `--main-pack` 导出的 pck 结果一致）：
+
+```
+[megastructure-collide] wall final=(-240.5436, 0, -59.13023) inside=0 past_wall=0
+[megastructure-collide] body final=(-262.4489, 0, -105.1302) inside=0
+```
+
+从 `(14,0,-30)` 朝 −z 直冲无限墙跑 1200 步（等效 300s），从不进入任何阻挡矩形
+（`inside=0`）、从不越过墙面（`past_wall=0`），最终沿墙滑到 x=−240.5、停在
+z=−59.13（墙近侧 −60 + `PLAYER_R`）；从墙与裙房间空隙 `(0,0,-90)` 直冲主巨构，
+同样 `inside=0`，停在 z=−105.13（裙房近侧 −106 + `PLAYER_R`）。
+常规 32 帧渲染加了碰撞后指标不变（base `4.754` / left `5.395` / look `35.892`），
+因为起点到墙有 102m、8 秒还走不到 —— 所以碰撞必须用这种数值自检覆盖，
+光看截图测不出来。
+
 色彩分级用「亮部均值 (R−B) − 暗部均值 (R−B)」当冷暖分离度，并统计暖像素
 （R−B>12）/ 冷像素（B−R>12）占比与饱和度，全分镜 11 帧抽样（v3 → v4）：
 
@@ -274,8 +309,8 @@ Xvfb 下 xdotool 的鼠标事件到不了输入回调（无窗口管理器、Mov
 f120 429→481）。高度雾仍保持 `fog_height=8` / `fog_height_density=0.0022`：
 试过抬到 14 / 26，画面指标几乎不变，就没有引入无谓的参数改动。
 
-`native.pck` 32560B、md5 `ad36dfdb6675fcb2b3fa26624d183385`（含修好冷启动的 `boot.gdc`
-与 MMO 操控 + 自动漫游版内置脚本），与 `18082/megastructure/native.pck` 一致；
+`native.pck` 34224B、md5 `db9ccd3cfc4f9d4aa7a489c02cd94c88`（含修好冷启动的 `boot.gdc`
+与 MMO 操控 + 自动漫游 + 碰撞版内置脚本），与 `18082/megastructure/native.pck` 一致；
 `18082/megastructure/megastructure.gd` 与本地源码 md5
-`b7dc0ccfa66bae5ddd162a0906af3c2e` 一致。`three-watch.mjs` 会在源码/导出变化后
-自动部署并 bump `__build`，所以这次操控改动在手机上也会热重载生效。
+`b871369351d837174852ebc04a86bbc3` 一致。`three-watch.mjs` 会在源码/导出变化后
+自动部署并 bump `__build`，所以这次碰撞改动在手机上也会热重载生效。
