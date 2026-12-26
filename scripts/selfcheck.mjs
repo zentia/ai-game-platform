@@ -7,11 +7,14 @@
  *    node scripts/selfcheck.mjs --project pong --frames 60 --log 40
  *
  *  返回 {status, platform, shot, errors, logs}，status=failed 时带 reason，AI 可据此自行修正。
+ *  截图帧用纯 Node 解码 PNG（scripts/png-pixels.mjs）算亮度/纯色块/帧间差，
+ *  shot.pixels 给出黑屏、大片纯色遮挡、画面卡死的结构化判定，不需要视觉模型。
  */
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { analyzeFrames } from './png-pixels.mjs';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
@@ -96,6 +99,15 @@ function runShot() {
             if (code !== 0 || shots.length === 0) {
                 result.status = 'failed';
                 result.reason = '截图未产出；检查 Xvfb :99（ensure-universe.mjs 会自愈）与工程路径';
+            } else {
+                shot.pixels = analyzeFrames(outDir, shots);
+                if (shot.pixels.issues.length) {
+                    result.errors.push(...shot.pixels.issues.map((s) => '画面: ' + s));
+                }
+                if (shot.pixels.verdict !== 'ok' && shot.pixels.verdict !== 'static') {
+                    result.status = 'failed';
+                    result.reason = '画面指标异常：' + shot.pixels.issues.join('；');
+                }
             }
             resolve(shot);
         });

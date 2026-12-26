@@ -55,6 +55,7 @@ public class MainActivity extends Activity {
     private FrameLayout root;
     private WebView web;
     private WebView godotWeb;
+    private VoiceInput voice;
     private View splash;
     private TextView fab;
     private static final String FAB_PREFS = "wb_ui";
@@ -82,6 +83,7 @@ public class MainActivity extends Activity {
     private LinearLayout gamePanel;
     private LinearLayout gameList;
     private TextView gamePanelInfo;
+    private TextView voiceReadoutBtn;
     private TextView godotHint;
     private TextView status;
     private final Handler h = new Handler(Looper.getMainLooper());
@@ -138,8 +140,9 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        // 必须保留：没有 adjustResize，IME 的显示/隐藏不会作为 inset 变化下发
-        getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        // 横屏浮窗输入：IME 显示/隐藏都不要动 app 窗口，否则 WorkBuddy 输入框会被顶上去，
+        // 收起键盘后还可能停在偏移位置回不来。系统键盘照常弹，只是窗口不 resize / 不 pan。
+        getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING);
         setupFullscreen();
 
         if (Build.VERSION.SDK_INT >= 23
@@ -154,6 +157,7 @@ public class MainActivity extends Activity {
         CookieManager cm = CookieManager.getInstance();
         cm.setAcceptCookie(true);
 
+        voice = new VoiceInput(this);
         web = createWebView(true);
         // web 常驻在悬浮容器里：整页模式容器铺满且标题栏隐藏，游戏页模式缩成浮窗。
         wbFloat = createWorkbuddyFloat();
@@ -165,13 +169,14 @@ public class MainActivity extends Activity {
         root.addView(godotWeb, 0, new FrameLayout.LayoutParams(-1, -1));
 
         // 真全屏：不为已隐藏的系统栏 / 刘海留白，内容铺满整屏。
-        // root 只按键盘高度收窄底部（键盘弹出时 WebView 整体上移）；
-        // systemBars / displayCutout 原样传给 WebView，由 CSS env(safe-area-inset-*) 自己避让刘海，
-        // 仅把已处理的 ime 归零，避免视觉视口重复留白（官方 "The Zeroing approach"）。
+        // 之前按 imeBottom 给 root 加底部 padding，键盘弹出时 WebView 被压短、输入框上移；
+        // 而返回给子 View 的 ime inset 又被归零，收起键盘时拿不到变化事件，padding 卡住不复位。
+        // 现在 padding 恒为 0（每次 inset 分发都显式重置），IME inset 继续归零，
+        // systemBars / displayCutout 原样下发由 CSS env(safe-area-inset-*) 避让。
         root.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
             @Override
             public WindowInsets onApplyWindowInsets(View v, WindowInsets insets) {
-                v.setPadding(0, 0, 0, imeBottom(insets));
+                v.setPadding(0, 0, 0, 0);
                 if (Build.VERSION.SDK_INT >= 30) {
                     return new WindowInsets.Builder(insets)
                             .setInsets(WindowInsets.Type.ime(), android.graphics.Insets.NONE)
@@ -774,6 +779,28 @@ public class MainActivity extends Activity {
             }
         }), new LinearLayout.LayoutParams(0, -2, 1));
 
+        // 语音对话：说完自动填入并发送，不弹软键盘；朗读开关把助手回复读出来。
+        LinearLayout voiceRow = new LinearLayout(this);
+        voiceRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams vp = new LinearLayout.LayoutParams(-1, -2);
+        vp.topMargin = (int) (8 * d);
+        body.addView(voiceRow, vp);
+        voiceRow.addView(panelButton("语音对话", new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                gamePanel.setVisibility(View.GONE);
+                voice.start(web);
+            }
+        }, true), new LinearLayout.LayoutParams(0, -2, 1));
+        voiceReadoutBtn = panelButton("朗读回复：关", new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                boolean on = !voice.readoutEnabled();
+                voice.setReadout(on);
+                voiceReadoutBtn.setText(on ? "朗读回复：开" : "朗读回复：关");
+                if (on) voice.injectReadout(web);
+            }
+        });
+        voiceRow.addView(voiceReadoutBtn, new LinearLayout.LayoutParams(0, -2, 1));
+
         // 游戏列表单独滚动，头部不跟着滚走。
         ScrollView listScroll = new ScrollView(this);
         gamePanel.addView(listScroll, new LinearLayout.LayoutParams(-1, 0, 1f));
@@ -1097,6 +1124,7 @@ public class MainActivity extends Activity {
             @Override public void onPageFinished(WebView v, String url) {
                 if (url != null && url.startsWith("http://127.0.0.1:" + Boot.PORT + "/")) {
                     v.evaluateJavascript(HIDE_KEY_BUTTONS, null);
+                    if (voice != null) voice.injectReadout(v);
                 }
                 if (v == godotWeb && url != null && url.startsWith(GODOT_URL)) {
                     hallRetry = 0; // 大厅加载成功，清掉服务未就绪的重试计数
@@ -1207,6 +1235,7 @@ public class MainActivity extends Activity {
                 }
             }
         }, "WorkBuddyClipboard");
+        if (workbuddy && voice != null) voice.attach(w);
         return w;
     }
 
@@ -1293,14 +1322,6 @@ public class MainActivity extends Activity {
                 | View.SYSTEM_UI_FLAG_FULLSCREEN
                 | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
                 | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
-    }
-
-    /** 只需处理键盘：低版本的 getSystemWindowInsetBottom() 已包含软键盘高度。 */
-    private int imeBottom(WindowInsets insets) {
-        if (Build.VERSION.SDK_INT >= 30) {
-            return insets.getInsets(WindowInsets.Type.ime()).bottom;
-        }
-        return insets.getSystemWindowInsetBottom();
     }
 
     @Override
@@ -1526,6 +1547,7 @@ public class MainActivity extends Activity {
                 imm.hideSoftInputFromWindow(getWindow().getDecorView().getWindowToken(), 0);
             }
         } catch (Throwable ignored) {}
+        if (voice != null) voice.stop();
         super.onPause();
         if (web != null) web.onPause();
         if (godotWeb != null) godotWeb.onPause();
@@ -1541,6 +1563,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (voice != null) voice.destroy();
         super.onDestroy();
     }
 }

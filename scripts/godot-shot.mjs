@@ -4,7 +4,9 @@
  *  node scripts/godot-shot.mjs [--out DIR] [--frames 90] [--fps 12] [--wheel-in 14]
  *
  *  --wheel-in N 用 xdotool 向窗口发 N 次滚轮上滚，可截到缩放过程。
- *  需要 Xvfb :99（Xvfb :99 -screen 0 1280x720x24）与 xdotool。
+ *  需要 Xvfb :99（Xvfb :99 -screen 0 1280x720x24）、xdotool 与 Godot X11 依赖：
+ *    xvfb xdotool libfontconfig1 libxcursor1 libwayland-client0 libxi6 libgl1-mesa-dri
+ *  ensure-universe.mjs 的 guard 会在 /usr/bin/Xvfb 存在时自动拉起 :99。
  */
 import { spawn, execFileSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -32,7 +34,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const env = { ...process.env, DISPLAY: ':99' };
 
 if (!fs.existsSync('/tmp/.X11-unix/X99')) {
-    console.error('Xvfb :99 未运行：Xvfb :99 -screen 0 1280x720x24 -nolisten tcp');
+    console.error('Xvfb :99 未运行：Xvfb :99 -screen 0 1280x720x24 -nolisten tcp'
+        + '（缺包时装 xvfb xdotool libfontconfig1 libxcursor1 libwayland-client0 libxi6）');
     process.exit(1);
 }
 fs.mkdirSync(out, { recursive: true });

@@ -1,6 +1,8 @@
 package io.dsh.workbuddy;
 
 import android.content.Intent;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
@@ -9,6 +11,8 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.Gravity;
+import android.view.PixelCopy;
+import android.view.SurfaceView;
 import android.view.View;
 import android.view.ViewGroup;
 import android.os.Message;
@@ -26,11 +30,16 @@ import android.widget.Toast;
 import org.godotengine.godot.GodotActivity;
 import org.godotengine.godot.utils.ProcessPhoenix;
 
+import java.io.File;
+import java.io.FileOutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 
 /** 单 APK 内的 Godot 原生运行时入口。
@@ -77,6 +86,8 @@ public class GodotGameActivity extends GodotActivity {
     private FrameLayout hallBox;
     private WebView hallWeb;
     private final Set<String> nativeGames = new HashSet<String>();
+    private VoiceInput voice;
+    private TextView voiceReadoutBtn;
     private ValueCallback<Uri[]> filePathCallback;
     private final Handler h = new Handler(Looper.getMainLooper());
     private static final int REQ_FILE_CHOOSER = 101;
@@ -94,6 +105,7 @@ public class GodotGameActivity extends GodotActivity {
         installCrashLog();
         super.onCreate(savedInstanceState);
         density = getResources().getDisplayMetrics().density;
+        voice = new VoiceInput(this);
         addOverlay();
         markLifecycle("GodotGameActivity.onCreate");
     }
@@ -110,6 +122,7 @@ public class GodotGameActivity extends GodotActivity {
                 imm.hideSoftInputFromWindow(getWindow().getDecorView().getWindowToken(), 0);
             }
         } catch (Throwable ignored) {}
+        if (voice != null) voice.stop();
         super.onPause();
         if (wbWeb != null) wbWeb.onPause();
         if (hallWeb != null) hallWeb.onPause();
@@ -140,6 +153,7 @@ public class GodotGameActivity extends GodotActivity {
         markLifecycle("onDestroy begin");
         closeWorkbuddy();
         closeHall();
+        if (voice != null) voice.destroy();
         super.onDestroy();
     }
 
@@ -290,13 +304,126 @@ public class GodotGameActivity extends GodotActivity {
         box.addView(panelButton("AI助手", new Runnable() {
             @Override public void run() { toggleWorkbuddy(); }
         }));
+        box.addView(panelButton("语音对话", new Runnable() {
+            @Override public void run() {
+                panel.setVisibility(View.GONE);
+                if (wbWeb == null) {
+                    toggleWorkbuddy();
+                    toast("AI 助手加载后再点语音");
+                    return;
+                }
+                voice.start(wbWeb);
+            }
+        }));
+        voiceReadoutBtn = panelButton("朗读回复：关", new Runnable() {
+            @Override public void run() {
+                boolean on = !voice.readoutEnabled();
+                voice.setReadout(on);
+                voiceReadoutBtn.setText(on ? "朗读回复：开" : "朗读回复：关");
+                if (on) voice.injectReadout(wbWeb);
+            }
+        });
+        box.addView(voiceReadoutBtn);
         box.addView(panelButton("游戏大厅 / 换游戏", new Runnable() {
             @Override public void run() { toggleHall(); }
+        }));
+        box.addView(panelButton("截屏（存到下载目录）", new Runnable() {
+            @Override public void run() {
+                panel.setVisibility(View.GONE);
+                // 等面板收起、布局稳定后再抓，否则面板会盖在截图上
+                h.postDelayed(new Runnable() {
+                    @Override public void run() { captureScreen(); }
+                }, 250);
+            }
         }));
         box.addView(panelButton("退出游戏（切后台）", new Runnable() {
             @Override public void run() { moveTaskToBack(true); }
         }));
         return box;
+    }
+
+    // ---------------------------------------------------------------- 截屏
+
+    /** Godot AAR 把 VkSurfaceView 放在 godot_app_layout 里，需要递归找。 */
+    private SurfaceView findSurfaceView(View v) {
+        if (v instanceof SurfaceView) return (SurfaceView) v;
+        if (v instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) {
+                SurfaceView s = findSurfaceView(g.getChildAt(i));
+                if (s != null) return s;
+            }
+        }
+        return null;
+    }
+
+    /** 游戏层用 PixelCopy 读 Vulkan SurfaceView，普通 View 层再叠上去。
+     *  SurfaceView 是"打洞"，直接 View.draw() 只会得到黑块，所以必须分两层合成。 */
+    private void captureScreen() {
+        FrameLayout root = content();
+        int w = root.getWidth(), hgt = root.getHeight();
+        if (w <= 0 || hgt <= 0) { toast("截屏失败：窗口尺寸未就绪"); return; }
+        final SurfaceView game = findSurfaceView(root);
+        final Bitmap bmp = Bitmap.createBitmap(w, hgt, Bitmap.Config.ARGB_8888);
+        if (game == null || game.getHolder() == null || !game.getHolder().getSurface().isValid()) {
+            toast("抓不到游戏层，只截 UI 层");
+            saveShot(overlayUi(bmp));
+            return;
+        }
+        try {
+            PixelCopy.request(game, bmp, new PixelCopy.OnPixelCopyFinishedListener() {
+                @Override public void onPixelCopyFinished(int result) {
+                    if (result != PixelCopy.SUCCESS) {
+                        toast("游戏层读取失败 code=" + result + "，只截 UI 层");
+                        saveShot(overlayUi(bmp));
+                    } else {
+                        saveShot(overlayUi(bmp));
+                    }
+                }
+            }, h);
+        } catch (Throwable t) {
+            Boot.log("截屏失败: " + t);
+            toast("截屏失败，只截 UI 层");
+            saveShot(overlayUi(bmp));
+        }
+    }
+
+    /** content().draw() 只在普通 View 真正绘制的地方留下非透明像素，正好当叠层。 */
+    private Bitmap overlayUi(Bitmap base) {
+        try {
+            Bitmap ui = Bitmap.createBitmap(base.getWidth(), base.getHeight(), Bitmap.Config.ARGB_8888);
+            Canvas uc = new Canvas(ui);
+            content().draw(uc);
+            new Canvas(base).drawBitmap(ui, 0, 0, null);
+            ui.recycle();
+        } catch (Throwable t) { Boot.log("UI 叠层失败: " + t); }
+        return base;
+    }
+
+    private void saveShot(Bitmap b) {
+        try {
+            File dir = new File("/sdcard/Download");
+            if (!dir.isDirectory() || !dir.canWrite()) dir = getExternalFilesDir(null);
+            if (dir == null) { toast("没有可写目录"); return; }
+            String name = "game-shot-"
+                    + new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(new Date()) + ".png";
+            File f = new File(dir, name);
+            FileOutputStream out = new FileOutputStream(f);
+            boolean ok = b.compress(Bitmap.CompressFormat.PNG, 100, out);
+            out.flush();
+            out.close();
+            Boot.log("截屏: " + f.getAbsolutePath() + " " + f.length() + "B ok=" + ok);
+            toast("已保存 " + f.getAbsolutePath());
+        } catch (Throwable t) {
+            Boot.log("截屏保存失败: " + t);
+            toast("截屏保存失败: " + t);
+        }
+    }
+
+    private void toast(final String msg) {
+        h.post(new Runnable() {
+            @Override public void run() { Toast.makeText(GodotGameActivity.this, msg, Toast.LENGTH_LONG).show(); }
+        });
     }
 
     private TextView panelButton(String label, final Runnable action) {
@@ -380,7 +507,14 @@ public class GodotGameActivity extends GodotActivity {
             @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest req) {
                 return routeExternal(req.getUrl().toString());
             }
+            @Override public void onPageFinished(WebView v, String url) {
+                if (voice != null && url != null
+                        && url.startsWith("http://127.0.0.1:" + Boot.PORT + "/")) {
+                    voice.injectReadout(v);
+                }
+            }
         });
+        if (voice != null) voice.attach(wbWeb);
         wbWeb.setWebChromeClient(chromeClient());
         wbBox.addView(wbWeb, new FrameLayout.LayoutParams(-1, -1));
 
