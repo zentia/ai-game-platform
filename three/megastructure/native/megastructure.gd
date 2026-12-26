@@ -331,7 +331,7 @@ func _megastructure() -> void:
 			var bx := cx - SEG_W * 0.5 + (float(k) + 0.5) * SEG_W / 4.0
 			items.append(_item(Vector3(bx, 24.0, front + 12.0),
 				Vector3(9.0, 48.0, 24.0), CONCRETE * 0.66))
-	_emit(root, items, _unit_box(), _mat(Color.WHITE, 0.94, 0.0, true))
+	_emit(root, items, _unit_box(), _concrete_mat())
 
 # ------------------------------------------------------------------ 巨环（巨大沉默物体）
 func _arc() -> void:
@@ -354,7 +354,7 @@ func _arc() -> void:
 		if i % 3 == 0:
 			items.append(_item(p + Vector3(-cos(a), -sin(a), 0) * 30.0,
 				Vector3(4.0, 74.0, 46.0), Color(0.13, 0.15, 0.16), q))
-	_emit(root, items, _unit_box(), _mat(Color.WHITE, 0.88, 0.0, true))
+	_emit(root, items, _unit_box(), _concrete_mat())
 
 # ------------------------------------------------------------------ 无限墙与柱列
 func _wall() -> void:
@@ -370,7 +370,7 @@ func _wall() -> void:
 		if i % 6 == 0:
 			items.append(_item(Vector3(x, 33.5, -70.0), Vector3(2.2, 1.6, 2.2),
 				Color(1.1, 0.72, 0.38)))
-	_emit(root, items, _unit_box(), _mat(Color.WHITE, 0.94, 0.0, true))
+	_emit(root, items, _unit_box(), _concrete_mat())
 
 # ------------------------------------------------------------------ 尺度标尺：一个人
 func _figure() -> void:
@@ -475,6 +475,85 @@ func _step_player(delta: float) -> void:
 	figure_pos = np
 	if figure_halo != null:
 		figure_halo.p = figure_pos + Vector3(0, 2.2, 0)
+
+# ------------------------------------------------------------------ 混凝土纹理
+# 建筑物原本只有顶点色纯色块。场景无外部资源、pck 只放 GDScript，所以纹理在
+# _ready() 里用 FastNoiseLite 程序生成为 ImageTexture，再按**世界坐标三平面采样**：
+# 纹理按米铺、跨实例连续，块与块之间不会各自拉伸出一张放大噪声。
+const CONCRETE_GLSL := "shader_type spatial;\n" \
+	+ "uniform sampler2D u_concrete : repeat_enable, filter_linear_mipmap;\n" \
+	+ "uniform float u_tile;\n" \
+	+ "uniform float u_macro;\n" \
+	+ "varying vec3 v_world;\n" \
+	+ "varying vec3 v_wn;\n" \
+	+ "vec3 tri(vec3 w, vec2 sc) {\n" \
+	+ "  return texture(u_concrete, v_world.zy * sc).rgb * w.x\n" \
+	+ "       + texture(u_concrete, v_world.xz * sc).rgb * w.y\n" \
+	+ "       + texture(u_concrete, v_world.xy * sc).rgb * w.z;\n" \
+	+ "}\n" \
+	+ "void vertex() {\n" \
+	+ "  v_world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;\n" \
+	+ "  v_wn = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);\n" \
+	+ "}\n" \
+	+ "void fragment() {\n" \
+	+ "  vec3 w = pow(abs(v_wn), vec3(4.0));\n" \
+	+ "  w /= max(w.x + w.y + w.z, 0.0001);\n" \
+	+ "  float macro = tri(w, vec2(1.0) / u_macro).r;\n" \
+	+ "  float fine = tri(w, vec2(1.0) / u_tile).r;\n" \
+	+ "  float v = 1.0 + 1.25 * (macro - 0.82) + 0.35 * (fine - 0.82);\n" \
+	+ "  float vc = w.x > w.z ? v_world.z : v_world.x;\n" \
+	+ "  float vj = abs(fract(vc / 12.0) - 0.5) * 2.0;\n" \
+	+ "  v -= 0.10 * smoothstep(0.96, 0.999, vj);\n" \
+	+ "  vec3 tint = mix(vec3(0.96, 0.97, 1.0), vec3(1.03, 1.0, 0.96), macro);\n" \
+	+ "  ALBEDO = COLOR.rgb * clamp(v, 0.42, 1.45) * tint;\n" \
+	+ "  ROUGHNESS = 0.92;\n" \
+	+ "  METALLIC = 0.0;\n" \
+	+ "}\n"
+
+var concrete_mat: ShaderMaterial
+
+func _make_concrete() -> ImageTexture:
+	const N := 256
+	var img := Image.create(N, N, false, Image.FORMAT_RGBA8)
+	var coarse := FastNoiseLite.new()
+	coarse.seed = 9137
+	coarse.frequency = 0.018
+	coarse.fractal_octaves = 4
+	coarse.fractal_gain = 0.55
+	var fine := FastNoiseLite.new()
+	fine.seed = 4421
+	fine.frequency = 0.16
+	for y in range(N):
+		for x in range(N):
+			var fx := float(x)
+			var fy := float(y)
+			var big := coarse.get_noise_2d(fx, fy)
+			var grain := fine.get_noise_2d(fx, fy)
+			# 水平模板缝：每 64px 一道暗线（宏尺度 16m、细尺度 1.5m 各读一遍）
+			var m := fmod(fy, 64.0)
+			var seam := 1.0 if (m < 2.4 or m > 61.6) else 0.0
+			# 竖向水痕：x 方向变化快、y 方向拉长
+			var drip := fine.get_noise_2d(fx * 0.35, fy * 0.04)
+			var v := 0.86 + 0.14 * big + 0.06 * grain - 0.34 * seam
+			v -= 0.16 * smoothstep(0.35, 0.85, drip)
+			v = clampf(v, 0.38, 1.0)
+			img.set_pixel(x, y, Color(v, v * 0.995, v * 0.985))
+	img.generate_mipmaps()
+	return ImageTexture.create_from_image(img)
+
+func _concrete_mat() -> ShaderMaterial:
+	if concrete_mat != null:
+		return concrete_mat
+	var tex := _make_concrete()
+	var s := Shader.new()
+	s.code = CONCRETE_GLSL
+	var m := ShaderMaterial.new()
+	m.shader = s
+	m.set_shader_parameter("u_concrete", tex)
+	m.set_shader_parameter("u_tile", 6.0)    # 细颗粒 / 模板缝
+	m.set_shader_parameter("u_macro", 64.0)  # 大尺度风化与浇筑分层，远景读得出来
+	concrete_mat = m
+	return m
 
 # ------------------------------------------------------------------ 全屏后期
 const POST_GLSL := "shader_type canvas_item;\n" \

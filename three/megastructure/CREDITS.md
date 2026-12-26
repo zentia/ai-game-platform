@@ -10,12 +10,13 @@
 
 本工程把这套规则写成**程序化几何 + 第三人称漫游**，而不是 AI 出图：所有体块、窗格、柱列、
 巨环、云板与那个 1.8m 的人都在 `native/megastructure.gd` 里由确定性随机生成，无外部资源，
-`native.pck` 只有 32KB。
+`native.pck` 只有 36KB（纹理是运行时程序生成的，包里没有贴图资源）。
 
 ## 复用与技术
 
 沿用 `three/walking-block/native/` 的原生复刻骨架：`_mat()` / `_item()` / `_emit()`
-（一个 `MultiMesh` 承载全部实例，顶点色着色）、`POST_GLSL` 的 `hint_screen_texture`
+（一个 `MultiMesh` 承载全部实例，顶点色着色；建筑另叠一层世界坐标三平面 shader）、
+`POST_GLSL` 的 `hint_screen_texture`
 全屏后期（体积暖光晕、逆光光束、暗角、颗粒、色差、片头片尾 fade 与 letterbox）、
 `ProceduralSkyMaterial` + 指数/高度雾 + glow + ACES、`_eval_shot()` 电影分镜，
 以及 MMO 式第三人称操控（左下摇杆 + 右侧拖动转视角）、第三人称/电影镜头切换的触摸与鼠标交互。
@@ -62,6 +63,36 @@
   （`smoothstep(0.10,0.46,luma)` 提取亮部并逐次衰减），再乘 `exp(-d*1.35)` 与
   `smoothstep(0.0,0.12,d)` 得到被巨构轮廓切开的放射状体积光束，强度随光源离画面中心
   的距离自动衰减、出视锥时归零。这是屏幕空间近似，不做真正的体积雾积分。
+
+## 混凝土纹理（程序化生成 + 世界坐标三平面）
+
+之前所有建筑物都是 `_mat(Color.WHITE, ..., true)` 的纯顶点色 `StandardMaterial3D`，
+只剩一块块平涂色块，读不出混凝土的浇筑层、水痕与风化。工程没有外部资源，
+`native.pck` 里只放 GDScript，热重载也是单文件模型，所以不能往包里塞贴图：
+`_make_concrete()` 在 `_ready()` 里用 `FastNoiseLite` 现生成一张 256×256 `ImageTexture`，
+`_concrete_mat()` 缓存一个 `ShaderMaterial` 并把纹理用 `set_shader_parameter()` 传进去，
+三个建筑 `_emit()`（主巨构 / 巨环 / 无限墙与柱列）共用它；
+地面、云海小人仍是原来的纯顶点色材质，不参与纹理。
+
+纹理本体：粗噪声（seed 9137，freq 0.018，4 octaves）+ 细噪声（4421，freq 0.16），
+每 64px 一道水平模板缝（`m<2.4 || m>61.6`，压暗 0.34，对应一层浇筑），
+再用 `fine.get_noise_2d(fx*0.35, fy*0.04)` 沿 y 拉长 ~9 倍做竖向水痕（压暗 0.16），
+最后 `generate_mipmaps()`。亮面偏暖、暗面偏冷的色相由 shader 的 `tint` 补。
+
+shader 用 `MODEL_MATRIX`（对 `MultiMesh` 已含实例变换）算出真正的世界坐标 `v_world`
+与 `v_wn`，`pow(abs(v_wn), vec3(4.0))` 归一化成三平面权重，`tri()` 按
+`zy / xz / xy` 三个投影采样后加权。之所以必须走世界坐标：实例的缩放从
+2600×26×14 的无限墙到 0.16×0.60×0.18 的小人零件差几个数量级，
+用盒子的 UV 会让每块各自拉伸出一张放大的噪声，跨实例也接不上。
+世界坐标让纹理按**米**铺、跨实例连续、缝与层对齐。
+
+采样分两个尺度：`u_macro=64m` 给远景能读出的大尺度风化与浇筑分层，
+`u_tile=6m` 给近处细颗粒；`v = 1.0 + 1.25*(macro-0.82) + 0.35*(fine-0.82)`
+以 0.82（纹理均值）为中心做**不改整体明度**的对比度，
+再按 `vc = w.x > w.z ? v_world.z : v_world.x` 每 12m 收一道竖向模板缝，
+`ALBEDO = COLOR.rgb * clamp(v, 0.42, 1.45) * tint` 保留 `MultiMesh.use_colors`
+的实例色（暗窗洞、暖窗、竖向肋、巨环冷灰→暖赭渐变都还在），
+`ROUGHNESS=0.92` / `METALLIC=0`。
 
 ## 第三人称漫游（默认）
 
@@ -204,6 +235,17 @@ node scripts/png-pixels.mjs /root/workspace/shots-fix-base
 node scripts/png-pixels.mjs /root/workspace/shots-fix2-left
 node scripts/png-pixels.mjs /root/workspace/shots-fix2-look
 
+# 混凝土纹理验收：基线 / 左摇杆 / 右侧拖动，三套都必须 verdict ok
+node scripts/godot-shot.mjs --project three/megastructure/native --frames 32 --fps 4 \
+  --out /root/workspace/shots-tex4-base
+node scripts/godot-shot.mjs --project three/megastructure/native --frames 32 --fps 4 \
+  --out /root/workspace/shots-tex4-left --godot-args '--wb-stick=left'
+node scripts/godot-shot.mjs --project three/megastructure/native --frames 32 --fps 4 \
+  --out /root/workspace/shots-tex4-look --godot-args '--wb-stick=look'
+node scripts/png-pixels.mjs /root/workspace/shots-tex4-base
+node scripts/png-pixels.mjs /root/workspace/shots-tex4-left
+node scripts/png-pixels.mjs /root/workspace/shots-tex4-look
+
 # 碰撞自检：从墙前 / 空隙直冲墙体跑 1200 步，断言从不进入阻挡矩形、不越过墙面
 DISPLAY=:99 /root/workspace/.godot-bin/Godot_v4.3-stable_linux.arm64 \
   --headless --main-pack three/megastructure/native.pck --quit-after 2 -- --wb-collide
@@ -276,6 +318,37 @@ z=−59.13（墙近侧 −60 + `PLAYER_R`）；从墙与裙房间空隙 `(0,0,-9
 因为起点到墙有 102m、8 秒还走不到 —— 所以碰撞必须用这种数值自检覆盖，
 光看截图测不出来。
 
+混凝土纹理验收用同一机位的第 16 帧对比加纹理前（`shots-wall-base`）与
+加纹理后（`shots-tex4-base`），除常规指标外额外统计「相邻像素高频能量」
+（水平/垂直邻差均值，衡量表面细节而不是整体明暗）：
+
+| 指标 | 加纹理前 | 加纹理后 |
+| --- | --- | --- |
+| 平均亮度 | 36.44 | 37.06 |
+| 亮度标准差 | 34.95 | 35.39 |
+| 建筑区高频能量 (y 180–620) | 2.581 | 2.805 |
+| 全屏量化色数 | 116 | 131 |
+| 首末帧 diff / verdict | 4.754 / ok | 5.992 / ok |
+
+整体亮度几乎不变而建筑区高频能量 +8.7%、色数 +15，说明增加的是**表面细节**
+而非把画面调亮/调暗。分区看逐像素差值（上 / 中 / 下三段）：
+上段均值 +2.13 / 标准差 6.36，中段 +0.57 / 5.40，下段 +0.05 / 0.37 ——
+变化集中在巨物所在的上半屏，地面、云海和小人剪影完全没被纹理污染。
+
+调参过程作废过两版：第一版只有单一 6m 尺度的 `0.72+0.42*t.r`，
+调制幅度仅 ±4%，远景被 mipmap 抹平，实际上只是整体提亮 8%；
+第二版加 96m 宏尺度 + 26m 解析横缝（`fract(v_world.y/26)`），
+均值压到 0.84 使整屏变暗（29.07）并反而降低高频能量（2.459），
+且解析横缝与几何里每 26m 的凹廊横带重合、等于白加。
+最终版改成均值保持 1.0 的对比度 + 更强的程序化模板缝 + 64m 宏尺度，
+缝由纹理自带（`repeat_enable` 下每 16m 一道），不再与几何横带撞车。
+
+MMO 操控与碰撞回归（纹理版，工程源码）：base `5.992` / left `6.202` /
+look `36.127`，三套 `verdict: ok`，基线仍在动；
+`--wb-collide` 结果与上一版逐字一致，说明只换了材质没动运动逻辑。
+`--main-pack` 导出的 pck 再渲 24 帧无 shader 编译报错，`diff=4.705 / ok`，
+并出现 `[megastructure-hot] swapped to live script`，热重载链路照常。
+
 色彩分级用「亮部均值 (R−B) − 暗部均值 (R−B)」当冷暖分离度，并统计暖像素
 （R−B>12）/ 冷像素（B−R>12）占比与饱和度，全分镜 11 帧抽样（v3 → v4）：
 
@@ -309,8 +382,10 @@ z=−59.13（墙近侧 −60 + `PLAYER_R`）；从墙与裙房间空隙 `(0,0,-9
 f120 429→481）。高度雾仍保持 `fog_height=8` / `fog_height_density=0.0022`：
 试过抬到 14 / 26，画面指标几乎不变，就没有引入无谓的参数改动。
 
-`native.pck` 34224B、md5 `db9ccd3cfc4f9d4aa7a489c02cd94c88`（含修好冷启动的 `boot.gdc`
-与 MMO 操控 + 自动漫游 + 碰撞版内置脚本），与 `18082/megastructure/native.pck` 一致；
+`native.pck` 36416B、md5 `d23a6aef48e89fd7d2a9a186107ed7bb`（含修好冷启动的 `boot.gdc`
+与 MMO 操控 + 自动漫游 + 碰撞 + 混凝土纹理版内置脚本），
+与 `18082/megastructure/native.pck` 一致；
 `18082/megastructure/megastructure.gd` 与本地源码 md5
-`b871369351d837174852ebc04a86bbc3` 一致。`three-watch.mjs` 会在源码/导出变化后
-自动部署并 bump `__build`，所以这次碰撞改动在手机上也会热重载生效。
+`a6e6b457426e81ed21b802a1ee65a54e` 一致。`three-watch.mjs` 会在源码/导出变化后
+自动部署并 bump `__build`，所以这次纹理改动在手机上也会热重载生效
+（纹理是运行时生成的，pck 变大只因为多了 shader 字符串与生成代码，不含贴图资源）。
