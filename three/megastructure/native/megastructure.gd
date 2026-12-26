@@ -50,6 +50,8 @@ var fps_t0: int = 0
 var fps: float = 0.0
 var figure_mm: MultiMesh
 var figure_items: Array = []
+var cloud_mm: MultiMesh
+var cloud_items: Array = []
 
 # ------------------------------------------------------------------- 工具
 func _mat(c: Color, rough: float = 0.85, metal: float = 0.0, colors: bool = false) -> StandardMaterial3D:
@@ -142,6 +144,17 @@ func _world() -> void:
 	key.look_at(Vector3(0, 120, BODY_Z))
 
 # ------------------------------------------------------------------ 荒原 / 云海
+# 三层云带：远处被指数雾吃成一条连续地平线，中景是主要团絮体积，近景稀疏大团做前景遮挡。
+# 留出 z ∈ (-480, 260) 的舞台，避免云板穿过主巨构底面或糊住贴地机位。
+const CLOUD_BANDS := [
+	{"z0": -2800.0, "z1": -1500.0, "n": 96, "w0": 160.0, "w1": 520.0,
+		"y0": 8.0, "y1": 30.0, "lobes": 3, "air": 0.80},
+	{"z0": -1500.0, "z1": -480.0, "n": 84, "w0": 110.0, "w1": 380.0,
+		"y0": 14.0, "y1": 72.0, "lobes": 4, "air": 0.40},
+	{"z0": 260.0, "z1": 1400.0, "n": 36, "w0": 180.0, "w1": 520.0,
+		"y0": 20.0, "y1": 100.0, "lobes": 5, "air": 0.15},
+]
+
 func _ground() -> void:
 	var root := Node3D.new()
 	root.name = "Terrain"
@@ -154,19 +167,60 @@ func _ground() -> void:
 	mi.position = Vector3(0, -2.1, -600)
 	root.add_child(mi)
 
-	# 云板：大片扁平体块浮在荒原上，靠高度雾融成云海，不做透明排序
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 20261226
 	var clouds: Array = []
-	for i in range(170):
-		var x := rng.randf_range(-2600, 2600)
-		var z := rng.randf_range(-3200, 600)
-		var w := rng.randf_range(90, 480)
-		var d := w * rng.randf_range(0.25, 0.8)
-		var y := rng.randf_range(12.0, 95.0)
-		var c := MIST.lerp(FOG_COLOR, rng.randf()) * rng.randf_range(0.75, 1.15)
-		clouds.append(_item(Vector3(x, y, z), Vector3(w, rng.randf_range(1.2, 4.0), d), c))
-	_emit(root, clouds, _unit_box(), _mat(Color.WHITE, 1.0, 0.0, true))
+	for band in CLOUD_BANDS:
+		var b: Dictionary = band
+		for i in range(int(b.n)):
+			var x := rng.randf_range(-2600.0, 2600.0)
+			var z := rng.randf_range(float(b.z0), float(b.z1))
+			var w := rng.randf_range(float(b.w0), float(b.w1))
+			var d := w * rng.randf_range(0.28, 0.82)
+			var y := rng.randf_range(float(b.y0), float(b.y1))
+			var h := rng.randf_range(2.2, 6.5)
+			# 空气透视：远带趋近地平线色，近带保持 MIST 的冷灰
+			var base := MIST.lerp(FOG_COLOR, rng.randf_range(0.12, 0.62))
+			base = base.lerp(HORIZON, float(b.air) * 0.38)
+			var lift_span := float(b.y1) - float(b.y0) + 1.0
+			for j in range(int(b.lobes)):
+				# 每朵云由数个重叠 lobe 组成，边缘错开、旋转，避免硬边矩形读成板子
+				var a := TAU * (float(j) / float(b.lobes)) + rng.randf_range(-0.45, 0.45)
+				var r := rng.randf_range(0.16, 0.64)
+				var lx := x + cos(a) * w * 0.5 * r
+				var lz := z + sin(a) * d * 0.5 * r
+				# 主巨构底面足迹内不放云，免得云板穿过混凝土
+				if absf(lx) < 500.0 and lz > -360.0 and lz < -160.0:
+					continue
+				var ly := y + (1.0 - r) * h * 0.7 + rng.randf_range(-1.4, 1.4)
+				var lw := w * rng.randf_range(0.34, 0.66) * (0.72 + 0.46 * (1.0 - r))
+				var ld := d * rng.randf_range(0.36, 0.74)
+				var lh := h * rng.randf_range(0.75, 1.7)
+				var lift := clampf((ly - float(b.y0)) / lift_span, 0.0, 1.0)
+				var sunward := clampf((lx - x) / (w * 0.5) * 0.5 + 0.5, 0.0, 1.0)
+				var shade := rng.randf_range(0.70, 0.90) + lift * 0.18 + sunward * 0.10
+				var c := base * shade
+				# 顶部向阳面偏暖，逆光下把团絮的层次读出来
+				c = c.lerp(KEY_COLOR * 0.55, lift * sunward * 0.26)
+				var it := _item(Vector3(lx, ly, lz), Vector3(lw, lh, ld), c,
+					Quaternion(Vector3.UP, rng.randf_range(-0.30, 0.30)))
+				it["ph"] = rng.randf_range(0.0, TAU)
+				clouds.append(it)
+	cloud_items = clouds
+	cloud_mm = _emit(root, clouds, _unit_box(), _mat(Color.WHITE, 1.0, 0.0, true))
+
+# 云海只做极慢漂移与起伏，周期数百秒；比镜头推进慢一个量级，才显得巨大而静止
+func _pose_clouds() -> void:
+	if cloud_mm == null:
+		return
+	for i in range(cloud_items.size()):
+		var it: Dictionary = cloud_items[i]
+		var ph: float = it.ph
+		var p: Vector3 = it.p
+		p.x += 14.0 * sin(t * 0.019 + ph)
+		p.z += 9.0 * sin(t * 0.013 + ph * 1.7)
+		p.y += 2.2 * sin(t * 0.027 + ph * 2.3)
+		cloud_mm.set_instance_transform(i, Transform3D(Basis(it.q).scaled(it.s), p))
 
 # ------------------------------------------------------------------ 主巨构
 func _megastructure() -> void:
@@ -559,6 +613,7 @@ func _process(delta: float) -> void:
 		t += delta
 	_apply_camera()
 	_pose_figure()
+	_pose_clouds()
 	_update_halos()
 	frame += 1
 	var now := Time.get_ticks_msec()
