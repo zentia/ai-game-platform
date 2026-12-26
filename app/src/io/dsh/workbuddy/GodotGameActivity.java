@@ -1,6 +1,8 @@
 package io.dsh.workbuddy;
 
+import android.content.ComponentName;
 import android.content.Intent;
+import android.provider.Settings;
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
@@ -11,6 +13,8 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
+import android.view.inputmethod.InputMethodInfo;
+import android.view.inputmethod.InputMethodManager;
 import android.os.Message;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
@@ -63,7 +67,6 @@ public class GodotGameActivity extends GodotActivity {
     // WorkBuddy 悬浮窗：与 MainActivity 共用 wb_ui 里的窗口矩形，样式/手势保持一致。
     private FrameLayout wbBox;
     private WebView wbWeb;
-    private FloatingKeyboard wbKeyboard;
     private TextView wbTitle;
     private LinearLayout wbBar;
     private final List<View> wbHandles = new ArrayList<View>();
@@ -92,14 +95,54 @@ public class GodotGameActivity extends GodotActivity {
     protected void onCreate(Bundle savedInstanceState) {
         installCrashLog();
         super.onCreate(savedInstanceState);
-        // 横屏用应用内浮动小键盘，系统 IME 不该让整个窗口（含 Vulkan SurfaceView）跟着缩。
+        // 横屏用系统键盘：adjustNothing 让 IME 以浮层覆盖，不 resize / 平移窗口，
+        // 否则整个窗口（含 Vulkan SurfaceView）会被压缩；NO_FULLSCREEN 由 FloatingImeWebView 给。
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING);
         density = getResources().getDisplayMetrics().density;
         addOverlay();
+        markLifecycle("GodotGameActivity.onCreate");
+    }
+
+    @Override
+    protected void onPause() {
+        markLifecycle("onPause begin");
+        // 切后台前先收起系统键盘：IME 窗口和 Activity 窗口同时变化会让 Vulkan surface
+        // 在渲染线程还在跑时被销毁，这是最容易触发原生崩溃的时机。
+        try {
+            android.view.inputmethod.InputMethodManager imm =
+                    (android.view.inputmethod.InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+            if (imm != null) {
+                imm.hideSoftInputFromWindow(getWindow().getDecorView().getWindowToken(), 0);
+            }
+        } catch (Throwable ignored) {}
+        super.onPause();
+        if (wbWeb != null) wbWeb.onPause();
+        if (hallWeb != null) hallWeb.onPause();
+        markLifecycle("onPause done");
+    }
+
+    @Override
+    protected void onResume() {
+        markLifecycle("onResume begin");
+        super.onResume();
+        if (wbWeb != null) wbWeb.onResume();
+        if (hallWeb != null) hallWeb.onResume();
+        markLifecycle("onResume done");
+    }
+
+    @Override
+    protected void onStop() {
+        markLifecycle("onStop begin");
+        super.onStop();
+        // 后台时把叠加的 WebView 释放干净，避免内存紧张连 Godot 引擎进程一起被回收。
+        closeWorkbuddy();
+        closeHall();
+        markLifecycle("onStop done");
     }
 
     @Override
     protected void onDestroy() {
+        markLifecycle("onDestroy begin");
         closeWorkbuddy();
         closeHall();
         super.onDestroy();
@@ -137,15 +180,24 @@ public class GodotGameActivity extends GodotActivity {
         });
     }
 
+    /** 设备拿不到 logcat，把生命周期进度落到「下载」目录，便于定位后台原生崩溃卡在哪一步。 */
+    private void markLifecycle(String tag) {
+        try {
+            java.io.PrintWriter w = new java.io.PrintWriter(new java.io.FileOutputStream(
+                    new java.io.File("/sdcard/Download", "workbuddy-lifecycle.log"), true), true);
+            w.println(new java.util.Date().toString() + " " + tag);
+            w.close();
+        } catch (Throwable ignored) {}
+    }
+
     private FrameLayout content() {
         return (FrameLayout) findViewById(android.R.id.content);
     }
 
-    /** 层级：大厅 < WorkBuddy 浮窗 < 浮动键盘 < 面板 < ☰，保证 ☰ 永远能点到。 */
+    /** 层级：大厅 < WorkBuddy 浮窗 < 面板 < ☰，保证 ☰ 永远能点到。 */
     private void raiseChrome() {
         if (hallBox != null) hallBox.bringToFront();
         if (wbBox != null) wbBox.bringToFront();
-        if (wbKeyboard != null) wbKeyboard.bringToFront();
         if (panel != null) panel.bringToFront();
         if (fab != null) fab.bringToFront();
     }
@@ -246,10 +298,38 @@ public class GodotGameActivity extends GodotActivity {
         box.addView(panelButton("游戏大厅 / 换游戏", new Runnable() {
             @Override public void run() { toggleHall(); }
         }));
+        box.addView(panelButton("键盘设置（浮动键盘）", new Runnable() {
+            @Override public void run() { openImeSettings(); }
+        }));
         box.addView(panelButton("退出游戏（切后台）", new Runnable() {
             @Override public void run() { moveTaskToBack(true); }
         }));
         return box;
+    }
+
+    /** 系统 IME 的「浮动键盘」是输入法自己的开关，应用只能把用户带到它的设置页开启。 */
+    private void openImeSettings() {
+        try {
+            String cur = Settings.Secure.getString(getContentResolver(),
+                    Settings.Secure.DEFAULT_INPUT_METHOD);
+            ComponentName cn = cur == null ? null : ComponentName.unflattenFromString(cur);
+            InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+            if (cn != null && imm != null) {
+                for (InputMethodInfo info : imm.getEnabledInputMethodList()) {
+                    if (cn.equals(info.getComponent()) && info.getSettingsActivity() != null) {
+                        Intent i = new Intent(Intent.ACTION_MAIN);
+                        i.setClassName(info.getPackageName(), info.getSettingsActivity());
+                        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                        startActivity(i);
+                        return;
+                    }
+                }
+            }
+            startActivity(new Intent(Settings.ACTION_INPUT_METHOD_SETTINGS)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        } catch (Throwable t) {
+            Toast.makeText(this, "打不开输入法设置", Toast.LENGTH_SHORT).show();
+        }
     }
 
     private TextView panelButton(String label, final Runnable action) {
@@ -313,13 +393,7 @@ public class GodotGameActivity extends GodotActivity {
         bg.setStroke(Math.max(1, (int) d), 0xFF4C8DFF);
         wbBox.setBackground(bg);
 
-        FloatingImeWebView fw = new FloatingImeWebView(this);
-        wbWeb = fw;
-        // 浮窗输入走自绘浮动小键盘：不让系统 IME 弹全屏键盘，也不让窗口被 resize。
-        fw.setFloatingKeyboard(true);
-        fw.setOnEditorFocus(new Runnable() {
-            @Override public void run() { showKeyboard(); }
-        });
+        wbWeb = new FloatingImeWebView(this);
         WebSettings s = wbWeb.getSettings();
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
@@ -547,16 +621,6 @@ public class GodotGameActivity extends GodotActivity {
         wbWeb.setVisibility(wbMin ? View.GONE : View.VISIBLE);
     }
 
-    /** 点到网页输入框才创建浮动小键盘，挂在浮窗之上、☰ 之下，可拖动避开内容。 */
-    private void showKeyboard() {
-        if (wbWeb == null || !(wbWeb instanceof FloatingImeWebView)) return;
-        if (wbKeyboard == null) {
-            wbKeyboard = new FloatingKeyboard(this, (FloatingImeWebView) wbWeb);
-        }
-        wbKeyboard.show(content());
-        raiseChrome();
-    }
-
     /** 关闭时真正释放：从视图树摘掉、stopLoading、destroy，引用置空交给 GC。 */
     private void closeWorkbuddy() {
         if (wbBox == null) return;
@@ -567,7 +631,6 @@ public class GodotGameActivity extends GodotActivity {
             wbWeb.destroy();
             wbWeb = null;
         }
-        if (wbKeyboard != null) { wbKeyboard.destroy(); wbKeyboard = null; }
         wbBox = null;
         wbBar = null;
         wbTitle = null;
