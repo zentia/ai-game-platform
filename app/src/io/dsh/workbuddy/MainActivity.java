@@ -779,23 +779,31 @@ public class MainActivity extends Activity {
             }
         }), new LinearLayout.LayoutParams(0, -2, 1));
 
-        // 语音对话：说完自动填入并发送，不弹软键盘；朗读开关把助手回复读出来。
+        // 语音：云端 ASR 录音（主）、系统识别（备用）、朗读助手回复，都不弹软键盘。
         LinearLayout voiceRow = new LinearLayout(this);
         voiceRow.setOrientation(LinearLayout.HORIZONTAL);
         LinearLayout.LayoutParams vp = new LinearLayout.LayoutParams(-1, -2);
         vp.topMargin = (int) (8 * d);
         body.addView(voiceRow, vp);
-        voiceRow.addView(panelButton("语音对话", new View.OnClickListener() {
+        TextView cloudBtn = panelButton("云端语音", new View.OnClickListener() {
             @Override public void onClick(View v) {
                 gamePanel.setVisibility(View.GONE);
                 voice.start(web);
             }
-        }, true), new LinearLayout.LayoutParams(0, -2, 1));
-        voiceReadoutBtn = panelButton("朗读回复：关", new View.OnClickListener() {
+        }, true);
+        voice.bindButton(cloudBtn);
+        voiceRow.addView(cloudBtn, new LinearLayout.LayoutParams(0, -2, 1));
+        voiceRow.addView(panelButton("系统语音", new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                gamePanel.setVisibility(View.GONE);
+                voice.startSystem(web);
+            }
+        }), new LinearLayout.LayoutParams(0, -2, 1));
+        voiceReadoutBtn = panelButton("朗读：关", new View.OnClickListener() {
             @Override public void onClick(View v) {
                 boolean on = !voice.readoutEnabled();
                 voice.setReadout(on);
-                voiceReadoutBtn.setText(on ? "朗读回复：开" : "朗读回复：关");
+                voiceReadoutBtn.setText(on ? "朗读：开" : "朗读：关");
                 if (on) voice.injectReadout(web);
             }
         });

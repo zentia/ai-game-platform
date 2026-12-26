@@ -24,6 +24,7 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -275,8 +276,11 @@ public class GodotGameActivity extends GodotActivity {
         });
 
         panel = buildPanel();
+        // 按钮变多后给面板一个有界高度，内部滚动，横屏也不会顶出屏幕。
         FrameLayout.LayoutParams pp = new FrameLayout.LayoutParams(
-                (int) (220 * d), -2, Gravity.TOP | Gravity.START);
+                (int) (220 * d),
+                (int) Math.min(340 * d, getResources().getDisplayMetrics().heightPixels * 0.8f),
+                Gravity.TOP | Gravity.START);
         content.addView(panel, pp);
         panel.setVisibility(View.GONE);
         raiseChrome();
@@ -304,15 +308,30 @@ public class GodotGameActivity extends GodotActivity {
         box.addView(panelButton("AI助手", new Runnable() {
             @Override public void run() { toggleWorkbuddy(); }
         }));
-        box.addView(panelButton("语音对话", new Runnable() {
+        TextView cloudBtn = panelButton("云端语音", new Runnable() {
             @Override public void run() {
-                panel.setVisibility(View.GONE);
                 if (wbWeb == null) {
+                    panel.setVisibility(View.GONE);
                     toggleWorkbuddy();
                     toast("AI 助手加载后再点语音");
                     return;
                 }
+                if (!voice.isRecording()) panel.setVisibility(View.GONE);
                 voice.start(wbWeb);
+            }
+        });
+        voice.bindButton(cloudBtn);
+        box.addView(cloudBtn);
+        box.addView(panelButton("系统语音输入（备用）", new Runnable() {
+            @Override public void run() {
+                if (wbWeb == null) {
+                    panel.setVisibility(View.GONE);
+                    toggleWorkbuddy();
+                    toast("AI 助手加载后再点语音");
+                    return;
+                }
+                panel.setVisibility(View.GONE);
+                voice.startSystem(wbWeb);
             }
         }));
         voiceReadoutBtn = panelButton("朗读回复：关", new Runnable() {
@@ -339,7 +358,9 @@ public class GodotGameActivity extends GodotActivity {
         box.addView(panelButton("退出游戏（切后台）", new Runnable() {
             @Override public void run() { moveTaskToBack(true); }
         }));
-        return box;
+        ScrollView sc = new ScrollView(this);
+        sc.addView(box, new ScrollView.LayoutParams(-1, -2));
+        return sc;
     }
 
     // ---------------------------------------------------------------- 截屏
