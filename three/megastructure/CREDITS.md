@@ -873,13 +873,14 @@ A/B 拆开看：`shadow=1.0` 关掉立面图只留 CSM 收窄时色数 270、std
 f120 429→481）。高度雾仍保持 `fog_height=8` / `fog_height_density=0.0022`：
 试过抬到 14 / 26，画面指标几乎不变，就没有引入无谓的参数改动。
 
-`native.pck` 68976B、md5 `071f689dca488b69dcfd62f1487d4ab4`（含修好冷启动的 `boot.gdc`
+`native.pck` 95408B、md5 `4906e9fab158f2bd860b50d3161e7c39`（含修好冷启动的 `boot.gdc`
 与 MMO 操控 + 自动漫游 + 碰撞 + 混凝土纹理 + 光照图烘焙 + 立面阴影烘焙 +
 近场 CSM + CC0 二游 VRM 角色加载 + 卡通渲染管线（MToon 赛璐璐分级 / 法线图 /
 定向冷暖边缘光 / 彩色逐 UV 宽度描边 / 硬质件高光）+ AnimationTree 动画状态机 +
-六名原创荣耀式英雄 NPC + 逐实例步态相位 + 程序化人形回落版内置脚本），与
+六名原创荣耀式英雄 NPC + 逐实例步态相位 + 云鹿坐骑系统（loft 曲面 / MToon 同链 /
+trot·gallop 步态 / 骑姿 / 相机跟距）+ 程序化人形回落版内置脚本），与
 `18082/megastructure/native.pck` 一致；`18082/megastructure/megastructure.gd` 与本地源码 md5
-`b857dfd54277d843287dc18177f462af` 一致；
+`32d7bae9c17e34376897bd6923448b7c` 一致；
 `18082/megastructure/walker.glb` 9,082,248B、md5
 `8b91f30b37b79e63a53487e4827592ca`，与 `buildWalker()` 复现结果一致
 （比上一版大是因为补进了 8 张法线图与 4 张描边宽度图）。
@@ -1056,3 +1057,83 @@ bbox 集中在人物带、全图平均亮度不变。
 `WALK_NOMINAL=1.6` / `RUN_NOMINAL=2.9` 是设计上的名义速度（用于 `scale` 归一与移动
 `boost`），不是从片段周期反推的，所以没动；周期回到 0.8 / 0.75s 后 `scale=1` 的脚频
 比截短版慢 4% / 6%，这是修掉循环跳帧的必然结果，偏差在原有 `clampf` 范围内。
+
+## 坐骑系统：云鹿「霜行」
+
+用户评价「感觉你这个美术能力太垃圾了，搞一个坐骑系统吧」。这里按成品系统交付，
+不是给人脚底下贴一个加速 buff 或拿原语拼一只兽：要有读得出来的兽形剪影、
+**和角色完全同一套 MToon 卡通渲染链**、与实测速度匹配且与位移同步的步态、
+召唤 / 上马 / 下马 / 收起的完整交互、骑乘换骑姿与相机跟距调整，以及逐层验收。
+工程约束不变（无外部资源、`native.pck` 只放 GDScript、单文件热重载），所以坐骑
+**全部在运行时构造**，没有新增二进制资产、也没动 `walker.glb`。
+
+### 造型与渲染链
+
+`_loft(secs, radial)` 用 `SurfaceTool` 把一串椭圆环截面沿 +z 放样成封闭曲面，
+每段的中心 `c` 与半轴 `rx/ry` 独立变化，才有肩、腰、臀的起伏；`generate_normals()`
+出法线、`set_uv()` 写均匀 UV（Godot 4.3 的 `SurfaceTool` 没有 `add_uv`）。
+躯干、颈、头、口鼻、四腿（髋 / 膝 / 蹄 / 距毛）、鹿角分支、11 条鬃尾飘带、
+鞍具 / 缰绳 / 马镫环 / 胸宝石 / 贴地接触阴影 / 职业色脚下环，共 47 个带描边的部件，
+由 pivot 层级组织，运行时可逐帧驱动。配色取巨构的冷暖对冲：冷青白毛 + 冰蓝鬃尾 +
+赭金鞍具 + 青色宝石。
+
+`_mount_mat()` 复用 `_mtoon_shader(0)`，只是把 27 组 VRM 参数换成原创配色，因此
+三段赛璐璐、shade 色、定向冷暖边缘光、硬质件高光、随跟距恒宽描边**同时生效**；
+`_mount_part()` 为本体挂反面外扩描边子节点（`MTOON_OUTLINE_GLSL`），登记进
+`mtoon_outline_mats` 让 `_sync_outline_width()` 按相机距离刷新线宽。
+
+一个隐蔽坑：GLB 角色是异步 HTTP 拉回来的，`_apply_mtoon()` 到位时会 `clear()` 两个
+材质数组重建自己的渲染链，而坐骑在 `_ready()` 里先建好，登记的 47 个描边会被冲掉。
+所以额外留 `mount_surf_mats` / `mount_om` 两份注册表，`_on_character()` 在
+`_apply_mtoon(state, sc)` 之后调 `_rebind_mount_toon()` 挂回去。
+验收上这是可量化的：修前 `[megastructure-toon-check] outline_mats=182`，
+修后 `229`（= 182 + 47）。
+
+### 步态、骑乘与交互
+
+`_step_mount(delta)` 按实测速度切 `idle / trot / gallop`：`trot` 是**对角同相**
+（左前与右后一组、右前与左后一组），`gallop` 是四拍相位（`e.gallop`），
+周期 `MOUNT_TROT_T=0.56` / `MOUNT_GALLOP_T=0.36`，步频 `rate` 由
+`mount_speed / MOUNT_TROT_NOMINAL(3.4)` 或 `MOUNT_GALLOP_NOMINAL(6.6)` 归一后
+`clampf`，与角色状态机同一套「速度匹配」思路；再叠躯干上下起伏、颈部摆动、
+鬃尾双频飘带与脚下环脉冲。未骑乘时坐骑以同一套步态 `lerp` 跟随玩家
+（`MOUNT_FOLLOW_R=3.8`），不会站死或滑步。
+
+上马时 `_apply_rider_pose()` 冻结 `char_tree.active`，给
+`J_Bip_L/R_UpperLeg / LowerLeg / Foot` 六个腿骨叠骑姿四元数，避免站立动画把腿插进鞍里；
+`_pose_figure()` 把 `figure_root` 抬 `MOUNT_RIDER_Y=0.96` 使骨盆落在
+`MOUNT_SADDLE_Y=1.86` 的鞍上。`_apply_camera()` 跟距 +3.6、视线抬 0.95，
+`_step_player()` 位移乘 `MOUNT_SPEED_MUL=2.3`，`_blocked()` 用 `MOUNT_R=1.35` 的
+更大贴地半径；下马逐项复原并恢复动画状态机（`walk -> idle`）。
+右下角两枚 190×56 按钮：`召唤坐骑 / 收起坐骑`、`上马 / 下马 / 召唤并上马`，
+`_sync_mount_buttons_pos()` 在方向变化时重排，HUD 显示当前步态与速度。
+
+### 验收
+
+`--wb-mount` 自检走**真实调用链**（按钮回调 → 摇杆 → `_step_player` →
+`_step_mount` → 骨骼骑姿），不是直接给状态变量赋值，所以能测到真实位移速度；
+`--wb-mount-off` 作为 A/B 基线完全不生成坐骑。
+
+```
+[megastructure-mount] built parts=47 legs=4 strands=11 outlines=47
+[megastructure-mount] summon at=(14, 0, 44.19998)
+[megastructure-mount] ride saddle_y=1.86 rider_y=0.96
+[megastructure-toon-check] surfaces=26 outlines=8 skinned=8 params=27 shaders=4 outline_mats=229 normals=8 widthmaps=4 metals=5
+[megastructure-mount-check] visible=true riding=true speed=6.67 state=gallop parts=47 legs=4 strands=11 rider_bones=1 leg_angles=2.28,1.94,0.88,1.29 at=(14, 0, 32.61833)
+[megastructure-mount] dismount saddle_y=1.86 rider_y=0.96
+[megastructure-anim] walk -> idle speed=0.00
+```
+
+Xvfb / Mesa llvmpipe 60 帧实渲（`godot-shot.mjs --godot-args "--wb-mount --wb-toon"`）
+与 `--wb-mount-off` 基线逐像素 A/B（`wb-mount-ab.mjs`）：f20 召唤前 `changed=0`（两版
+逐像素一致，证明坐骑默认不出现、没有污染基线）；f40 / f59 分别
+`changed=279677 / 291247`（30.35% / 31.60%），`strong=66329 / 73025`，
+全图 `meanAbs=11.72 / 13.17`，差异铺满 `[0,0,1279,719]`（相机拉远 + 新增实体），
+八列分桶都有变化。`wb-mount-visual.mjs` 的冷色计数坐骑版 `d_frost=881/1279`、
+`d_brightCold=871/1220`，赭金 `d_gold=-1566/-1015`，即新增的是冷青白兽体与冰蓝鬃尾、
+并遮掉部分背景暖色；剪影热图（x380–920, y280–700）能看到中央下方的躯干、四条腿、
+颈头与骑手层次。`[megastructure-vulkan] ready segs=7 duration=64`、
+`[megastructure-bake] boxes=3762 texel=5.47m sky=0.929 sun=0.884 occ=8486`、
+`[megastructure-facade] lit=35777/65536`、`[megastructure-char] bytes=9082248 bones=511`、
+`[megastructure-npc] spawned=6`、`[megastructure-anim] xfade=0.22` 全部与基线一致，
+原有几何 / 烘焙 / 角色 / NPC / 渲染链没有回归。

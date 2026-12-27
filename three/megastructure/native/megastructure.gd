@@ -128,6 +128,7 @@ var figure_hip: Array = []       # 左右髋 pivot
 var figure_knee: Array = []      # 左右膝 pivot
 var figure_arm: Array = []       # 左右肩 pivot
 var figure_elbow: Array = []     # 左右肘 pivot
+var char_scene: Node3D           # GLB 角色场景，骑乘时改根节点与腿骨姿态用
 var char_ap: AnimationPlayer     # GLB 角色的 idle / walk / run 片段
 var char_tree: AnimationTree     # 真正的动画状态机（AnimationNodeStateMachine + TimeScale）
 var char_playback: AnimationNodeStateMachinePlayback
@@ -880,6 +881,8 @@ func _on_character(result: int, code: int, _headers: PackedStringArray, body: Pa
 	if sc == null or figure_root == null or not is_instance_valid(figure_root):
 		return
 	_apply_mtoon(state, sc)
+	_rebind_mount_toon()
+	char_scene = sc
 	sc.scale = Vector3.ONE * CHAR_SCALE
 	sc.rotation.y = CHAR_FACING
 	figure_root.add_child(sc)
@@ -932,7 +935,8 @@ func _setup_char_anim() -> void:
 # 状态转移只看实测速度：暂停/撞墙顶住 → idle；慢走/自动漫游 → walk；推满摇杆 → run。
 # 步频 = 实测速度 / 片段名义速度，脚掌推进与人物位移同步；暂停时 TimeScale 归零冻结姿态。
 func _sync_char_anim() -> void:
-	if char_tree == null:
+	# 骑乘时 AnimationTree 被 _apply_rider_pose 冻结，人物由静态骑姿 + 坐骑动态接管
+	if char_tree == null or mount_riding:
 		return
 	if char_playback == null:
 		char_playback = char_tree.get("parameters/sm/playback") as AnimationNodeStateMachinePlayback
@@ -963,7 +967,8 @@ func _sync_char_anim() -> void:
 func _pose_figure() -> void:
 	if figure_root == null:
 		return
-	figure_root.position = figure_pos
+	# 骑乘时把人物整体抬到鞍座上（骨盆落在 MOUNT_SADDLE_Y），而不是把坐骑压进地面
+	figure_root.position = figure_pos + Vector3(0.0, MOUNT_RIDER_Y if mount_riding else 0.0, 0.0)
 	figure_root.rotation.y = face_yaw
 	# GLB 到位时由状态机接管；下面这套髋/膝/肩/肘步态只作为离线回落（此时才可见）
 	_sync_char_anim()
@@ -1425,6 +1430,497 @@ func _selfcheck_npc() -> void:
 	print("[megastructure-gait-check] runtime_poses=%d distinct_leg_poses=%d samples=%s" % [
 		poses.size(), pose_seen.size(), ",".join(poses)])
 
+# ------------------------------------------------- 坐骑系统：云鹿「霜行」
+# 二游 / MMO 的坐骑不是往人脚底下贴一个加速 buff：要有能读出来的兽形剪影、
+# 与角色同一套 MToon 卡通渲染链（三段赛璐璐 + 定向冷暖边缘光 + 彩色描边）、
+# 对角步态与速度匹配的步频、召唤/骑乘/下马/收起、以及骑乘时人物换骑姿和相机跟距。
+# 工程约束仍是「无外部资源 / pck 只放 GDScript」：坐骑用 SurfaceTool 沿轴 loft
+# 出椭圆环截面生成有机曲面（不是原语拼的人/兽），全部在运行时构造。
+const MOUNT_SADDLE_Y := 1.86       # 鞍座高度（角色骨盆落点）
+const MOUNT_RIDER_Y := 0.96        # 骑乘时角色根节点 y，使骨盆正好落在鞍上
+const MOUNT_TROT_NOMINAL := 3.4    # trot 名义速度 m/s
+const MOUNT_GALLOP_NOMINAL := 6.6  # gallop 名义速度 m/s
+const MOUNT_SPEED_MUL := 2.3       # 骑乘位移倍率
+const MOUNT_FOLLOW_R := 3.8        # 未骑乘时跟在玩家身后的距离
+const MOUNT_BOARD_R := 6.0         # 上马半径
+const MOUNT_TROT_T := 0.56         # trot 步态周期
+const MOUNT_GALLOP_T := 0.36       # gallop 步态周期
+const MOUNT_R := 1.35              # 骑乘时的贴地碰撞半径
+
+var mount_root: Node3D
+var mount_body: Node3D
+var mount_neck: Node3D
+var mount_head: Node3D
+var mount_legs: Array = []         # [{hip, knee, side, front}]
+var mount_strands: Array = []      # 鬃毛 / 尾巴飘带
+var mount_saddle: Node3D
+var mount_ring: MeshInstance3D
+var mount_outline_sh: Shader
+var mount_surf_mats: Array = []
+var mount_om: Array = []
+var mount_visible := false
+var mount_riding := false
+var mount_t := 0.0
+var mount_speed := 0.0
+var mount_state := "idle"
+var mount_parts := 0
+var mount_check := false
+var mount_off := false             # --wb-mount-off：A/B 基线，完全不生成坐骑
+var mount_frames := 0
+var mount_reported := false
+var mount_btn: Button
+var ride_btn: Button
+
+# 沿 +z 轴把一串椭圆环截面 loft 成封闭曲面；环在 xy 平面，靠父节点旋转摆到任意方向。
+# 截面半径/中心逐段变化才有肩、腰、臀的起伏，这是兽形躯干与锥台肢体的共同基础。
+func _loft(secs: Array, radial: int) -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var n := secs.size()
+	var pts := []
+	for s in secs:
+		var ring := []
+		var c: Vector3 = s.c
+		var rx: float = s.rx
+		var ry: float = s.ry
+		for k in range(radial):
+			var a := TAU * float(k) / float(radial)
+			ring.append(c + Vector3(cos(a) * rx, sin(a) * ry, 0.0))
+		pts.append(ring)
+	for i in range(n - 1):
+		for k in range(radial):
+			var k2 := (k + 1) % radial
+			var a: Vector3 = pts[i][k]
+			var b: Vector3 = pts[i][k2]
+			var c: Vector3 = pts[i + 1][k]
+			var d: Vector3 = pts[i + 1][k2]
+			var u0 := float(k) / float(radial)
+			var u1 := float(k + 1) / float(radial)
+			var v0 := float(i) / float(n - 1)
+			var v1 := float(i + 1) / float(n - 1)
+			st.set_uv(Vector2(u0, v0)); st.add_vertex(a)
+			st.set_uv(Vector2(u1, v0)); st.add_vertex(b)
+			st.set_uv(Vector2(u0, v1)); st.add_vertex(c)
+			st.set_uv(Vector2(u1, v0)); st.add_vertex(b)
+			st.set_uv(Vector2(u1, v1)); st.add_vertex(d)
+			st.set_uv(Vector2(u0, v1)); st.add_vertex(c)
+	st.generate_normals()
+	return st.commit()
+
+# 坐骑与角色共用 _mtoon_shader(0)，只是把 27 组 VRM 参数换成这里原创的配色，
+# 因此三段色阶、shade 色、定向冷暖边缘光、硬质件高光与随跟距恒宽的描边全部同时生效。
+func _mount_mat(col: Color, shade: Color, metal: float = 0.0) -> ShaderMaterial:
+	var m := ShaderMaterial.new()
+	m.shader = _mtoon_shader(0)
+	var black := _flat_tex(Color(0, 0, 0, 1))
+	var white := _flat_tex(Color(1, 1, 1, 1))
+	m.set_shader_parameter("u_albedo", white)
+	m.set_shader_parameter("u_color", col)
+	m.set_shader_parameter("u_shade", Vector3(shade.r, shade.g, shade.b))
+	m.set_shader_parameter("u_sun", SUN_DIR)
+	m.set_shader_parameter("u_shift", -0.04)
+	m.set_shader_parameter("u_toony", 0.90)
+	m.set_shader_parameter("u_grade", 1.0)
+	m.set_shader_parameter("u_indirect", 0.20)
+	m.set_shader_parameter("u_cutoff", 0.5)
+	m.set_shader_parameter("u_alpha_mode", 0.0)
+	m.set_shader_parameter("u_bands", TOON_BANDS)
+	m.set_shader_parameter("u_rim_pow", 3.0)
+	m.set_shader_parameter("u_rim_lift", 0.12)
+	m.set_shader_parameter("u_rim_color", Vector3(0.20, 0.72, 0.95))
+	m.set_shader_parameter("u_rim_gain", 1.0)
+	m.set_shader_parameter("u_spec_gain", 0.70)
+	m.set_shader_parameter("u_hair", 0.0)
+	m.set_shader_parameter("u_eye", 0.0)
+	m.set_shader_parameter("u_rim_warm", TOON_RIM_WARM)
+	m.set_shader_parameter("u_rim_cool", TOON_RIM_COOL)
+	m.set_shader_parameter("u_char_fwd", Vector3(sin(face_yaw), 0.0, cos(face_yaw)))
+	m.set_shader_parameter("u_metal", metal)
+	m.set_shader_parameter("u_matcap", black)
+	m.set_shader_parameter("u_spe", black)
+	m.set_shader_parameter("u_normal_tex", white)
+	m.set_shader_parameter("u_has_matcap", 0.0)
+	m.set_shader_parameter("u_has_spe", 0.0)
+	m.set_shader_parameter("u_has_normal", 0.0)
+	mtoon_surf_mats.append(m)
+	mount_surf_mats.append(m)
+	return m
+
+# 反面外扩描边作为本体子节点，共享 mesh 与 transform；登记进 mtoon_outline_mats 后
+# _sync_outline_width() 会按跟距把线宽钳成近似恒定像素宽度，缩放镜头不会变成粗黑边。
+func _mount_part(parent: Node, mesh: Mesh, mat: ShaderMaterial, p: Vector3, s: Vector3, ink: Color) -> MeshInstance3D:
+	var mi := _part(parent, mesh, mat, p, s)
+	var dup := MeshInstance3D.new()
+	dup.name = "MountOutline"
+	dup.mesh = mesh
+	var om := ShaderMaterial.new()
+	om.shader = mount_outline_sh
+	om.set_shader_parameter("u_color", Vector3(ink.r, ink.g, ink.b))
+	om.set_shader_parameter("u_width", OUTLINE_GAIN)
+	om.set_shader_parameter("u_sun", SUN_DIR)
+	om.set_shader_parameter("u_rim_warm", TOON_RIM_WARM)
+	om.set_shader_parameter("u_owt", _flat_tex(Color(1, 1, 1, 1)))
+	om.set_shader_parameter("u_has_owt", 0.0)
+	om.set_shader_parameter("u_base", _flat_tex(Color(0, 0, 0, 1)))
+	om.set_shader_parameter("u_has_base", 0.0)
+	dup.material_override = om
+	dup.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.add_child(dup)
+	var oe := {"mat": om, "ow": 0.62}
+	mtoon_outline_mats.append(oe)
+	mount_om.append(oe)
+	mount_parts += 1
+	return mi
+
+# 云鹿「霜行」：冷青白毛色 / 冰蓝鬃尾 / 赭金鞍具 / 青色宝石，呼应巨构的冷暖对冲。
+# 躯干、颈、头、四肢、角、鬃尾全部由 _loft 的椭圆环截面生成，约 30 个独立部件，
+# 每个都带一层反面外扩描边；没有盒/球/圆柱拼出来的兽。
+func _mount() -> void:
+	if mount_off:
+		return
+	mount_outline_sh = Shader.new()
+	mount_outline_sh.code = MTOON_OUTLINE_GLSL
+	mount_root = Node3D.new()
+	mount_root.name = "Mount"
+	mount_root.visible = false
+	add_child(mount_root)
+	var ink := Color(0.055, 0.090, 0.155)
+	var fur := _mount_mat(Color(0.74, 0.85, 0.92), Color(0.26, 0.40, 0.57))
+	var fur2 := _mount_mat(Color(0.56, 0.73, 0.87), Color(0.19, 0.33, 0.51))
+	var mane := _mount_mat(Color(0.40, 0.78, 0.97), Color(0.16, 0.40, 0.66))
+	var gold := _mount_mat(Color(0.74, 0.47, 0.21), Color(0.33, 0.18, 0.08), 1.0)
+	var jewel := _mount_mat(Color(0.34, 0.95, 0.96), Color(0.14, 0.50, 0.62))
+	var dark := _mount_mat(Color(0.10, 0.15, 0.22), Color(0.05, 0.08, 0.12))
+
+	# 贴地软接触阴影 + 职业色脚下环（召唤时给一个「落地」的视觉锚）
+	var plane := PlaneMesh.new()
+	plane.size = Vector2.ONE
+	var blob := _part(mount_root, plane, _contact_shadow_mat(), Vector3(0, 0.02, 0), Vector3(3.0, 2.0, 1.0))
+	blob.rotation.x = -PI * 0.5
+	blob.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mount_ring = _npc_ring(Color(0.42, 0.86, 0.98))
+	mount_root.add_child(mount_ring)
+
+	mount_body = _pivot(mount_root, Vector3.ZERO)
+	# 躯干：肩—腰—臀三段半径起伏，背线略上扬，尾根/颈根收成小截面
+	var torso := _loft([
+		{"c": Vector3(0, 1.42, -1.24), "rx": 0.15, "ry": 0.16},
+		{"c": Vector3(0, 1.43, -0.98), "rx": 0.43, "ry": 0.44},
+		{"c": Vector3(0, 1.44, -0.55), "rx": 0.46, "ry": 0.47},
+		{"c": Vector3(0, 1.43,  0.00), "rx": 0.39, "ry": 0.42},
+		{"c": Vector3(0, 1.45,  0.55), "rx": 0.45, "ry": 0.47},
+		{"c": Vector3(0, 1.50,  0.98), "rx": 0.43, "ry": 0.45},
+		{"c": Vector3(0, 1.56,  1.24), "rx": 0.19, "ry": 0.21},
+	], 12)
+	_mount_part(mount_body, torso, fur, Vector3.ZERO, Vector3.ONE, ink)
+	# 腹侧深色块：三段色阶下把躯干体积读出来，不是一整块平涂
+	var belly := _loft([
+		{"c": Vector3(0, 1.10, -0.80), "rx": 0.30, "ry": 0.10},
+		{"c": Vector3(0, 1.09,  0.00), "rx": 0.28, "ry": 0.10},
+		{"c": Vector3(0, 1.12,  0.80), "rx": 0.30, "ry": 0.11},
+	], 10)
+	_mount_part(mount_body, belly, fur2, Vector3.ZERO, Vector3.ONE, ink)
+
+	# 颈与头：各自独立 pivot，跑动时能做前倾/点头
+	mount_neck = _pivot(mount_body, Vector3(0, 1.55, 1.02))
+	mount_neck.rotation.x = -0.62
+	var neck := _loft([
+		{"c": Vector3(0, 0, 0.00), "rx": 0.29, "ry": 0.30},
+		{"c": Vector3(0, 0, 0.28), "rx": 0.24, "ry": 0.26},
+		{"c": Vector3(0, 0, 0.58), "rx": 0.20, "ry": 0.21},
+		{"c": Vector3(0, 0, 0.86), "rx": 0.17, "ry": 0.18},
+	], 12)
+	_mount_part(mount_neck, neck, fur, Vector3.ZERO, Vector3.ONE, ink)
+	mount_head = _pivot(mount_neck, Vector3(0, 0, 0.86))
+	mount_head.rotation.x = 0.42
+	var head := _loft([
+		{"c": Vector3(0, 0, 0.00), "rx": 0.20, "ry": 0.21},
+		{"c": Vector3(0, 0, 0.20), "rx": 0.18, "ry": 0.18},
+		{"c": Vector3(0, 0, 0.44), "rx": 0.12, "ry": 0.12},
+		{"c": Vector3(0, 0, 0.62), "rx": 0.09, "ry": 0.08},
+	], 10)
+	_mount_part(mount_head, head, fur, Vector3.ZERO, Vector3.ONE, ink)
+	var muzzle := _loft([
+		{"c": Vector3(0, -0.05, 0.46), "rx": 0.11, "ry": 0.08},
+		{"c": Vector3(0, -0.06, 0.66), "rx": 0.09, "ry": 0.07},
+	], 8)
+	_mount_part(mount_head, muzzle, dark, Vector3.ZERO, Vector3.ONE, ink)
+	# 眼、耳、分叉鹿角：小体块但决定「灵兽」而不是「马」的剪影
+	for k in range(2):
+		var sx := -1.0 if k == 0 else 1.0
+		var eye := _loft([
+			{"c": Vector3(sx * 0.165, 0.055, 0.22), "rx": 0.035, "ry": 0.045},
+			{"c": Vector3(sx * 0.17, 0.055, 0.27), "rx": 0.035, "ry": 0.045},
+		], 6)
+		_mount_part(mount_head, eye, jewel, Vector3.ZERO, Vector3.ONE, ink)
+		var ear := _loft([
+			{"c": Vector3(sx * 0.14, 0.16, -0.02), "rx": 0.075, "ry": 0.05},
+			{"c": Vector3(sx * 0.30, 0.34, -0.10), "rx": 0.045, "ry": 0.035},
+			{"c": Vector3(sx * 0.38, 0.42, -0.16), "rx": 0.012, "ry": 0.012},
+		], 6)
+		_mount_part(mount_head, ear, fur2, Vector3.ZERO, Vector3.ONE, ink)
+		var antler := _loft([
+			{"c": Vector3(sx * 0.10, 0.18, -0.10), "rx": 0.045, "ry": 0.045},
+			{"c": Vector3(sx * 0.16, 0.46, -0.24), "rx": 0.038, "ry": 0.038},
+			{"c": Vector3(sx * 0.30, 0.72, -0.36), "rx": 0.026, "ry": 0.026},
+			{"c": Vector3(sx * 0.46, 0.86, -0.46), "rx": 0.008, "ry": 0.008},
+		], 6)
+		_mount_part(mount_head, antler, gold, Vector3.ZERO, Vector3.ONE, ink)
+		var branch := _loft([
+			{"c": Vector3(sx * 0.20, 0.55, -0.28), "rx": 0.028, "ry": 0.028},
+			{"c": Vector3(sx * 0.40, 0.66, -0.18), "rx": 0.016, "ry": 0.016},
+			{"c": Vector3(sx * 0.54, 0.74, -0.10), "rx": 0.006, "ry": 0.006},
+		], 6)
+		_mount_part(mount_head, branch, gold, Vector3.ZERO, Vector3.ONE, ink)
+
+	# 四条腿：上/下两段独立 pivot，trot 对角同相、gallop 四拍，全部由 _loft 锥台生成
+	var upper := _loft([
+		{"c": Vector3(0, 0, 0.00), "rx": 0.165, "ry": 0.175},
+		{"c": Vector3(0, 0, 0.22), "rx": 0.135, "ry": 0.140},
+		{"c": Vector3(0, 0, 0.44), "rx": 0.105, "ry": 0.110},
+		{"c": Vector3(0, 0, 0.62), "rx": 0.095, "ry": 0.100},
+	], 10)
+	var lower := _loft([
+		{"c": Vector3(0, 0, 0.00), "rx": 0.095, "ry": 0.100},
+		{"c": Vector3(0, 0, 0.20), "rx": 0.070, "ry": 0.075},
+		{"c": Vector3(0, 0, 0.42), "rx": 0.055, "ry": 0.060},
+		{"c": Vector3(0, 0, 0.47), "rx": 0.052, "ry": 0.058},
+	], 8)
+	var hoof := _loft([
+		{"c": Vector3(0, 0, 0.44), "rx": 0.075, "ry": 0.080},
+		{"c": Vector3(0, 0, 0.55), "rx": 0.085, "ry": 0.090},
+	], 8)
+	for k in range(4):
+		var side := -1.0 if k < 2 else 1.0
+		var front := (k % 2) == 0
+		var hip := _pivot(mount_body, Vector3(side * 0.33, 1.10, 0.82 if front else -0.82))
+		hip.rotation.x = PI * 0.5
+		_mount_part(hip, upper, fur, Vector3.ZERO, Vector3.ONE, ink)
+		var knee := _pivot(hip, Vector3(0, 0, 0.62))
+		_mount_part(knee, lower, fur2, Vector3.ZERO, Vector3.ONE, ink)
+		_mount_part(knee, hoof, dark, Vector3.ZERO, Vector3.ONE, ink)
+		var cuff := _loft([
+			{"c": Vector3(0, 0, 0.10), "rx": 0.098, "ry": 0.102},
+			{"c": Vector3(0, 0, 0.17), "rx": 0.098, "ry": 0.102},
+		], 8)
+		_mount_part(knee, cuff, gold, Vector3.ZERO, Vector3.ONE, ink)
+		# trot：对角同相（左前/右后 0，右前/左后 0.5）；gallop 四拍
+		var ph := 0.0
+		if (k == 1 or k == 2): ph = 0.5
+		var gp: float = [0.0, 0.14, 0.52, 0.66][k]
+		mount_legs.append({"hip": hip, "knee": knee, "phase": ph, "gallop": gp})
+
+	# 鬃毛与尾巴：细长 loft 飘带，逐条挂在独立 pivot 上做错相摆动
+	for k in range(7):
+		var u := float(k) / 6.0
+		var s := _pivot(mount_neck, Vector3((u - 0.5) * 0.10, 0.24 - 0.05 * u, 0.06 + 0.72 * u))
+		var strand := _loft([
+			{"c": Vector3(0, 0, 0.00), "rx": 0.055, "ry": 0.070},
+			{"c": Vector3(0, 0, 0.18), "rx": 0.040, "ry": 0.065},
+			{"c": Vector3(0, 0, 0.38), "rx": 0.012, "ry": 0.030},
+		], 6)
+		_mount_part(s, strand, mane if k % 2 == 0 else jewel, Vector3.ZERO, Vector3.ONE, ink)
+		mount_strands.append({"node": s, "phase": u * 0.8, "tail": false})
+	var tail_root := _pivot(mount_body, Vector3(0, 1.50, -1.18))
+	tail_root.rotation.x = 0.55
+	for k in range(4):
+		var u := float(k) / 3.0
+		var s2 := _pivot(tail_root, Vector3((u - 0.5) * 0.16, 0, 0))
+		var tuft := _loft([
+			{"c": Vector3(0, 0, 0.00), "rx": 0.070, "ry": 0.080},
+			{"c": Vector3(0, 0, 0.34), "rx": 0.055, "ry": 0.070},
+			{"c": Vector3(0, 0, 0.78), "rx": 0.010, "ry": 0.025},
+		], 6)
+		_mount_part(s2, tuft, mane, Vector3.ZERO, Vector3.ONE, ink)
+		mount_strands.append({"node": s2, "phase": u * 0.6, "tail": true})
+
+	# 鞍具：鞍座 + 前后鞍桥 + 镫环 + 缰绳 + 胸口宝石，赭金硬质件走 u_metal 高光带
+	mount_saddle = _pivot(mount_body, Vector3(0, MOUNT_SADDLE_Y, -0.06))
+	var seat := _loft([
+		{"c": Vector3(0, 0, -0.42), "rx": 0.30, "ry": 0.075},
+		{"c": Vector3(0, 0, -0.10), "rx": 0.40, "ry": 0.095},
+		{"c": Vector3(0, 0,  0.28), "rx": 0.38, "ry": 0.090},
+		{"c": Vector3(0, 0,  0.44), "rx": 0.26, "ry": 0.070},
+	], 10)
+	_mount_part(mount_saddle, seat, gold, Vector3.ZERO, Vector3.ONE, ink)
+	for k in range(2):
+		var bridge := _loft([
+			{"c": Vector3(0, 0.04, -0.40 if k == 0 else 0.40), "rx": 0.26, "ry": 0.10},
+			{"c": Vector3(0, 0.20, -0.44 if k == 0 else 0.44), "rx": 0.20, "ry": 0.07},
+		], 8)
+		_mount_part(mount_saddle, bridge, gold, Vector3.ZERO, Vector3.ONE, ink)
+		var torus := TorusMesh.new()
+		torus.inner_radius = 0.075
+		torus.outer_radius = 0.105
+		_mount_part(mount_saddle, torus, gold, Vector3(-0.40 if k == 0 else 0.40, -0.42, -0.02),
+			Vector3.ONE, ink)
+	var rein := _loft([
+		{"c": Vector3(0.14, 0.10, 0.44), "rx": 0.018, "ry": 0.018},
+		{"c": Vector3(0.20, 0.52, 1.30), "rx": 0.016, "ry": 0.016},
+		{"c": Vector3(0.16, 0.72, 1.86), "rx": 0.014, "ry": 0.014},
+	], 6)
+	_mount_part(mount_saddle, rein, dark, Vector3.ZERO, Vector3.ONE, ink)
+	var gem := SphereMesh.new()
+	gem.radius = 0.5
+	gem.radial_segments = 10
+	gem.rings = 6
+	_mount_part(mount_body, gem, jewel, Vector3(0, 1.30, 1.22), Vector3(0.24, 0.30, 0.20), ink)
+	print("[megastructure-mount] built parts=%d legs=%d strands=%d outlines=%d" % [
+		mount_parts, mount_legs.size(), mount_strands.size(), mtoon_outline_mats.size()])
+
+# GLB 角色异步到位时 _apply_mtoon() 会 clear() 两个材质数组重建自己的渲染链，
+# 坐骑先于它登记的表面/描边会被冲掉；这里重新挂回去，缩放镜头时线宽才仍随跟距刷新。
+func _rebind_mount_toon() -> void:
+	if mount_off:
+		return
+	mtoon_surf_mats.append_array(mount_surf_mats)
+	mtoon_outline_mats.append_array(mount_om)
+
+func _sync_mount_btns() -> void:
+	if mount_btn != null:
+		mount_btn.text = "收起坐骑" if mount_visible else "召唤坐骑"
+	if ride_btn != null:
+		ride_btn.text = "下马" if mount_riding else ("上马" if mount_visible else "召唤并上马")
+
+# 召唤/收起。未骑乘时坐骑跟在玩家身后，骑乘时与玩家同位并同朝向。
+func _toggle_mount() -> void:
+	if mount_off or mount_root == null:
+		return
+	if mount_riding:
+		_set_riding(false)
+	mount_visible = not mount_visible
+	mount_root.visible = mount_visible
+	if mount_visible:
+		mount_root.position = figure_pos - Vector3(sin(face_yaw), 0.0, cos(face_yaw)) * MOUNT_FOLLOW_R
+		mount_root.rotation.y = face_yaw
+	print("[megastructure-mount] %s at=%s" % [
+		"summon" if mount_visible else "dismiss", str(mount_root.position)])
+	_sync_mount_btns()
+
+# 上马 / 下马：走按钮回调的完整链路，不直接改状态变量。
+func _toggle_ride() -> void:
+	if mount_off or mount_root == null:
+		return
+	if not mount_visible:
+		_toggle_mount()
+	if not mount_riding and mount_root.position.distance_to(figure_pos) > MOUNT_BOARD_R:
+		mount_root.position = figure_pos - Vector3(sin(face_yaw), 0.0, cos(face_yaw)) * 2.0
+	_set_riding(not mount_riding)
+
+func _set_riding(on: bool) -> void:
+	mount_riding = on
+	_apply_rider_pose(on)
+	_sync_mount_btns()
+	print("[megastructure-mount] %s saddle_y=%.2f rider_y=%.2f" % [
+		"ride" if on else "dismount", MOUNT_SADDLE_Y, MOUNT_RIDER_Y])
+
+# 骑乘时人物站立动画会让腿插进鞍里：冻结角色 AnimationTree，给腿骨叠一层骑姿，
+# 位移动态交给坐骑的 trot/gallop；下马恢复状态机并清掉姿态覆盖。
+func _apply_rider_pose(on: bool) -> void:
+	if char_tree != null:
+		char_tree.active = not on
+	var sk: Skeleton3D = null
+	if char_scene != null:
+		sk = char_scene.find_child("Skeleton3D", true, false) as Skeleton3D
+	if sk == null:
+		return
+	var angles := {"J_Bip_L_UpperLeg": -1.02, "J_Bip_R_UpperLeg": -1.02,
+		"J_Bip_L_LowerLeg": 1.28, "J_Bip_R_LowerLeg": 1.28,
+		"J_Bip_L_Foot": -0.26, "J_Bip_R_Foot": -0.26}
+	for bn in angles.keys():
+		var bi := sk.find_bone(bn)
+		if bi < 0:
+			continue
+		sk.set_bone_pose_rotation(bi, Quaternion(Vector3(1, 0, 0), angles[bn]) if on else Quaternion.IDENTITY)
+	if on:
+		# 上半身略前倾、双手握缰的感觉由场景根节点给，避免改到 GLB 的绑定姿态
+		char_scene.rotation.x = -0.10
+		char_scene.position.y = -0.06
+	else:
+		char_scene.rotation.x = 0.0
+		char_scene.position.y = 0.0
+
+# 步态与实测速度匹配：trot 对角同相、gallop 四拍，周期长/步频由速度归一；
+# 未召唤不推进，未骑乘时坐骑以同一套步态跟随玩家，不会站死或滑步。
+func _step_mount(delta: float) -> void:
+	if mount_off or mount_root == null or not mount_visible:
+		return
+	var before := mount_root.position
+	if mount_riding:
+		mount_speed = move_speed
+		mount_root.position = figure_pos
+		mount_root.rotation.y = face_yaw
+	else:
+		var tgt := figure_pos - Vector3(sin(face_yaw), 0.0, cos(face_yaw)) * MOUNT_FOLLOW_R
+		var d := mount_root.position.distance_to(tgt)
+		if d > MOUNT_BOARD_R * 3.0:
+			mount_root.position = tgt
+		elif d > 0.4:
+			mount_root.position = mount_root.position.lerp(tgt, clampf(delta * 2.4, 0.0, 1.0))
+		mount_speed = (mount_root.position - before).length() / maxf(delta, 0.0001)
+		mount_root.rotation.y = lerp_angle(mount_root.rotation.y, face_yaw, clampf(delta * 4.0, 0.0, 1.0))
+	var want := "idle"
+	if mount_speed > MOUNT_GALLOP_NOMINAL * 0.72:
+		want = "gallop"
+	elif mount_speed > IDLE_SPEED:
+		want = "trot"
+	var period := MOUNT_TROT_T if want == "trot" else MOUNT_GALLOP_T
+	var rate := 1.0
+	if want == "trot":
+		rate = clampf(mount_speed / MOUNT_TROT_NOMINAL, 0.55, 1.8)
+	elif want == "gallop":
+		rate = clampf(mount_speed / MOUNT_GALLOP_NOMINAL, 0.80, 1.5)
+	if want != "idle":
+		mount_t += delta * rate / period
+		mount_state = want
+	else:
+		mount_state = "idle"
+	var amp := 0.0
+	if want == "trot":
+		amp = 0.44
+	elif want == "gallop":
+		amp = 0.72
+	for e in mount_legs:
+		var ph: float = e.gallop if want == "gallop" else e.phase
+		var s := sin(TAU * (mount_t + ph))
+		var hip: Node3D = e.hip
+		var knee: Node3D = e.knee
+		hip.rotation.x = PI * 0.5 + amp * s
+		knee.rotation.x = 0.16 + 0.62 * maxf(0.0, -s * (1.0 if want == "trot" else 1.3))
+	var bob := sin(TAU * mount_t * 2.0)
+	mount_body.position.y = (0.055 if want == "trot" else 0.085) * absf(bob) if want != "idle" else 0.012 * sin(t * 1.4)
+	mount_body.rotation.x = 0.035 * bob if want != "idle" else 0.0
+	mount_neck.rotation.x = -0.62 + (0.10 if want == "gallop" else 0.04 if want == "trot" else 0.0) \
+		+ 0.025 * sin(TAU * mount_t)
+	mount_head.rotation.x = 0.42 + 0.035 * sin(TAU * mount_t + 0.8)
+	for e in mount_strands:
+		var s2: Node3D = e.node
+		var p2: float = e.phase
+		s2.rotation.z = 0.10 * sin(TAU * mount_t * 1.3 + p2) + (0.06 if e.tail else 0.03)
+		s2.rotation.x = 0.07 * sin(TAU * mount_t * 0.9 + p2 * 2.0)
+	if mount_ring != null:
+		var k := 1.0 + 0.06 * sin(t * 2.2)
+		mount_ring.scale = Vector3(k, 1.0, k)
+
+# 自检走真实调用链（按钮回调 -> 摇杆 -> _step_player -> _step_mount -> 骨骼骑姿），
+# 分阶段推进，才能测到位移速度而不是给变量直接赋值。
+func _selfcheck_mount() -> void:
+	var phases := []
+	for e in mount_legs:
+		phases.append("%.2f" % (e.hip.rotation.x))
+	var bones := 0
+	var sk: Skeleton3D = null
+	if char_scene != null:
+		sk = char_scene.find_child("Skeleton3D", true, false) as Skeleton3D
+	if sk != null:
+		var bi := sk.find_bone("J_Bip_L_UpperLeg")
+		if bi >= 0 and sk.get_bone_pose_rotation(bi).angle_to(Quaternion.IDENTITY) > 0.2:
+			bones += 1
+	print("[megastructure-mount-check] visible=%s riding=%s speed=%.2f state=%s parts=%d legs=%d strands=%d rider_bones=%d leg_angles=%s at=%s" % [
+		mount_visible, mount_riding, mount_speed, mount_state, mount_parts,
+		mount_legs.size(), mount_strands.size(), bones, ",".join(phases),
+		str(mount_root.position)])
+
 # 场景全是 MultiMesh 实例、没有物理碰撞体，所以按贴地实心体的 x/z 矩形做轻量阻挡。
 # 只列挡人的低空部分：巨环整条挂在 170m 以上高空，不列。
 func _build_blockers() -> void:
@@ -1438,14 +1934,16 @@ func _build_blockers() -> void:
 	]
 
 func _blocked(p: Vector3) -> bool:
+	# 骑上坐骑后体型变大，碰撞半径要跟着走，否则鹿头会插进墙里
+	var r := MOUNT_R if mount_riding else PLAYER_R
 	for b in blockers:
-		if p.x > b.x0 - PLAYER_R and p.x < b.x1 + PLAYER_R \
-				and p.z > b.z0 - PLAYER_R and p.z < b.z1 + PLAYER_R:
+		if p.x > b.x0 - r and p.x < b.x1 + r \
+				and p.z > b.z0 - r and p.z < b.z1 + r:
 			return true
 	# 站街 NPC 也是实心的，别从人身上走过去；圆判定比矩形更贴人形
 	for n in npcs:
 		var q: Vector3 = n.root.position
-		if Vector2(p.x - q.x, p.z - q.z).length() < PLAYER_R + NPC_R:
+		if Vector2(p.x - q.x, p.z - q.z).length() < r + NPC_R:
 			return true
 	return false
 
@@ -1473,7 +1971,7 @@ func _step_player(delta: float) -> void:
 		dir = Vector3(sin(face_yaw), 0.0, cos(face_yaw))
 		speed = 1.0
 	face_yaw = lerp_angle(face_yaw, atan2(dir.x, dir.z), clampf(delta * 8.0, 0.0, 1.0))
-	var step := WALK_SPEED * delta * speed * boost
+	var step := WALK_SPEED * delta * speed * boost * (MOUNT_SPEED_MUL if mount_riding else 1.0)
 	var np := figure_pos + dir * step
 	np.x = clampf(np.x, -2400.0, 2400.0)
 	np.z = clampf(np.z, -2400.0, 2400.0)
@@ -1999,6 +2497,19 @@ func _camera_and_hud() -> void:
 	shot_btn.pressed.connect(_toggle_film)
 	layer.add_child(shot_btn)
 	_sync_btn()
+	# 坐骑两个按钮放右下角：左下是固定摇杆、右半屏其余区域留给自由转视角
+	mount_btn = Button.new()
+	mount_btn.add_theme_font_size_override("font_size", 20)
+	mount_btn.size = Vector2(190, 56)
+	mount_btn.pressed.connect(_toggle_mount)
+	layer.add_child(mount_btn)
+	ride_btn = Button.new()
+	ride_btn.add_theme_font_size_override("font_size", 20)
+	ride_btn.size = Vector2(190, 56)
+	ride_btn.pressed.connect(_toggle_ride)
+	layer.add_child(ride_btn)
+	_sync_mount_buttons_pos()
+	_sync_mount_btns()
 	sticks = JoystickLayer.new()
 	sticks.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	sticks.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -2006,12 +2517,20 @@ func _camera_and_hud() -> void:
 	_restick_bases()
 	_apply_camera()
 
+func _sync_mount_buttons_pos() -> void:
+	if mount_btn == null:
+		return
+	var vp := get_viewport().get_visible_rect().size
+	mount_btn.position = Vector2(vp.x - 410.0, vp.y - 78.0)
+	ride_btn.position = Vector2(vp.x - 200.0, vp.y - 78.0)
+
 func _restick_bases() -> void:
 	if sticks == null:
 		return
 	stick_vp = get_viewport().get_visible_rect().size
 	sticks.base = Vector2(STICK_R + 54.0, stick_vp.y - STICK_R - 54.0)
 	sticks.queue_redraw()
+	_sync_mount_buttons_pos()
 
 # 左侧 40% 归属固定摇杆，其余全是自由转视角区（MMO 手机端惯例）
 func _stick_press(id: int, p: Vector2) -> void:
@@ -2097,10 +2616,13 @@ func _apply_camera() -> void:
 		# 让 1.8m 的剪影贴着画面下缘，900m 的巨构占满背景。
 		cam.fov = 58.0
 		var fwd := _forward()
-		var cp := figure_pos - fwd * (dist * cos(pitch))
-		cp.y = figure_pos.y + 1.6 + dist * sin(pitch)
+		# 骑乘后人与鹿合计约 3.4m 高，跟距与视线高度都跟着抬，别把鹿角顶出画面
+		var d := dist + (3.6 if mount_riding else 0.0)
+		var lift := 0.95 if mount_riding else 0.0
+		var cp := figure_pos - fwd * (d * cos(pitch))
+		cp.y = figure_pos.y + 1.6 + lift + d * sin(pitch)
 		cam.position = cp
-		cam.look_at(figure_pos + Vector3(0, 1.35, 0) + fwd * 8.0)
+		cam.look_at(figure_pos + Vector3(0, 1.35 + lift, 0) + fwd * 8.0)
 		if post_mat != null:
 			post_mat.set_shader_parameter("u_fade", 1.0)
 			post_mat.set_shader_parameter("u_letterbox", 0.0)
@@ -2118,6 +2640,8 @@ func _ready() -> void:
 	_bake_lightmap()
 	_camera_and_hud()
 	_selfcheck_stick()
+	# 放在自检参数解析之后：--wb-mount-off 才能真正跳过坐骑生成（A/B 基线）
+	_mount()
 	fps_t0 = Time.get_ticks_msec()
 	print("[megastructure-vulkan] ready segs=%d duration=%.0f" % [SEG, DURATION])
 
@@ -2144,6 +2668,10 @@ func _selfcheck_stick() -> void:
 			npc_check = true
 		elif a == "--wb-npc-off":
 			npc_off = true
+		elif a == "--wb-mount":
+			mount_check = true
+		elif a == "--wb-mount-off":
+			mount_off = true
 
 # 动画状态机自检：不直接改 char_state，而是按阶段走完整输入链路，让实测速度自己驱动
 # 状态转移。预期日志依次出现 idle->walk(1.60) / walk->run(2.90) / run->idle(0.00)。
@@ -2207,7 +2735,24 @@ func _process(delta: float) -> void:
 	_pose_clouds()
 	_update_halos()
 	_step_npcs(delta)
+	_step_mount(delta)
 	frame += 1
+	# 坐骑自检分阶段走真实调用链：召唤+上马+推摇杆 -> 观察位移动态 -> 下马
+	if mount_check:
+		mount_frames += 1
+		if not mount_reported and mount_root != null:
+			if mount_frames == 12:
+				_toggle_mount()
+				_toggle_ride()
+				var mp := sticks.base + Vector2(0.0, -STICK_R)
+				_stick_press(-3, mp)
+				_stick_drag(-3, mp)
+			elif mount_frames == 26:
+				_selfcheck_mount()
+			elif mount_frames >= 30:
+				_stick_release(-3)
+				_toggle_ride()
+				mount_reported = true
 	if npc_check:
 		npc_frames += 1
 	if npc_check and not npc_reported and npc_frames >= 12 and npcs.size() == 6:
@@ -2233,9 +2778,14 @@ func _process(delta: float) -> void:
 		elif npc_near >= 0:
 			var d: Dictionary = npcs[npc_near].def
 			npc_hint = "\n靠近 %s · %s · 轻点交谈" % [d.name, d.role]
-		hud.text = "巨构 · 绝对尺度 · %.0f fps · %s\n左下摇杆行走 · 右侧拖动转视角 · %s · 轻点%s%s" % [
+		var mount_hint := ""
+		if mount_riding:
+			mount_hint = "\n骑乘中 · 云鹿霜行 · %s · %.1f m/s" % [mount_state, mount_speed]
+		elif mount_visible:
+			mount_hint = "\n坐骑已召唤 · 点右下「上马」"
+		hud.text = "巨构 · 绝对尺度 · %.0f fps · %s\n左下摇杆行走 · 右侧拖动转视角 · %s · 轻点%s%s%s" % [
 			fps, ("电影 " + shot_name) if film else "第三人称", char_state,
-			"暂停" if walking else "继续", npc_hint]
+			"暂停" if walking else "继续", npc_hint, mount_hint]
 
 # 用 _input 而不是 _unhandled_input：shared/godot/web_fps_touch_base.gd 已注明，
 # 带全屏 HUD/Control 的工程里触摸衍生的输入会被 Control 先消费，后者收不到。
