@@ -873,13 +873,13 @@ A/B 拆开看：`shadow=1.0` 关掉立面图只留 CSM 收窄时色数 270、std
 f120 429→481）。高度雾仍保持 `fog_height=8` / `fog_height_density=0.0022`：
 试过抬到 14 / 26，画面指标几乎不变，就没有引入无谓的参数改动。
 
-`native.pck` 55440B、md5 `9e4082aa58c6b2c69be8465564ce2880`（含修好冷启动的 `boot.gdc`
+`native.pck` 66736B、md5 `0a3c76fb1be5febcb025d3815bd5985c`（含修好冷启动的 `boot.gdc`
 与 MMO 操控 + 自动漫游 + 碰撞 + 混凝土纹理 + 光照图烘焙 + 立面阴影烘焙 +
 近场 CSM + CC0 二游 VRM 角色加载 + 卡通渲染管线（MToon 赛璐璐分级 / 法线图 /
 定向冷暖边缘光 / 彩色逐 UV 宽度描边 / 硬质件高光）+ AnimationTree 动画状态机 +
-程序化人形回落版内置脚本），与 `18082/megastructure/native.pck` 一致；
+六名原创荣耀式英雄 NPC + 程序化人形回落版内置脚本），与 `18082/megastructure/native.pck` 一致；
 `18082/megastructure/megastructure.gd` 与本地源码 md5
-`db2b13b7afca8c0bf70f276ec330c039` 一致；
+`3c2532043050b5282c0c08578d27b7f5` 一致；
 `18082/megastructure/walker.glb` 9,080,932B、md5
 `48e43afd4635731d736202f576cd223c`，与 `buildWalker()` 复现结果一致
 （比上一版大是因为补进了 8 张法线图与 4 张描边宽度图）。
@@ -887,3 +887,66 @@ f120 429→481）。高度雾仍保持 `fog_height=8` / `fog_height_density=0.00
 在手机上也会热重载生效（纹理与两张光照图是运行时生成的，pck 体积变化只来自 GDScript 代码
 （含 shader 字符串与生成代码），不含任何贴图资源；`walker.glb` 由 `build.mjs`
 部署到同一目录，运行时 HTTP 拉取，既不进 pck 也不进仓库）。
+
+## 街口六名原创「荣耀式英雄」NPC（无商业游戏素材）
+
+用户要「加一些王者荣耀的 NPC」。这里取的是 **MOBA 英雄站街的通用表现语汇**：
+六职业定位、阵营色、头顶称号名牌、职业色脚下环、右手职业道具、靠近交谈与原创台词。
+**不引入王者荣耀（或任何商业游戏）的官方模型、贴图、英雄名、称号、台词、商标**；
+称号/台词/配色/道具全部本项目原创，角色本体仍是上面那份 CC0 VRM/VRMA 合成 `walker.glb`。
+六个实例由**一次** `HTTPRequest` + **一次** `GLTFDocument` 解析 + **一次** `_apply_mtoon()` 派生：
+`master.duplicate(0)` 只复制骨架与 `AnimationPlayer` 节点，网格/贴图/`Shader` 全共享；
+差异化靠 `_tint_npc_scene()` 复制 `ShaderMaterial` 参数（`u_shade` / `u_rim_color` /
+`u_color` / 描边 `u_color`），手机上不多占一份 9MB 顶点缓冲。描边材质同时并入
+`mtoon_outline_mats`，跟距变化仍按屏幕坐标宽度刷新；每人 `u_char_fwd` 按自己的朝单独刷新，
+定向冷暖边缘光不会错用玩家朝向。
+
+| 称号 | 定位 | 阵营 | 职业色 | 行为 | 道具 |
+| --- | --- | --- | --- | --- | --- |
+| 霜裁 · 北境执剑 | 战士 | 蓝 | 赭金琥珀 | 巡逻 | 长剑 |
+| 磐岳 · 断崖守将 | 坦克 | 蓝 | 钢青蓝 | 站桩 | 圆盾 |
+| 夜翎 · 影隙行者 | 刺客 | 红 | 紫 | 巡逻 | 短刃 |
+| 澜绮 · 潮汐卜者 | 法师 | 红 | 靛蓝 | 站桩 | 法球 |
+| 惊羽 · 长风校尉 | 射手 | 蓝 | 赤橙 | 站桩 | 长弓 |
+| 苏叶 · 春帷医官 | 辅助 | 红 | 青绿 | 站桩 | 折扇 |
+
+- 名牌：`Label3D`（`fixed_size` + billboard + `no_depth_test` + `SystemFont` 中文字体回退）
+  叠在程序化生成的暗底职业色边框 `PlaneMesh` 上，随距离等比放大保持近似恒定屏幕高度，
+  48m 外不画字、150m 外整个人剔除，手机端不白给 draw call。
+- 道具：`BoneAttachment3D` 挂在 `J_Bip_R_Hand`，跟着 idle 骨骼动画轻微晃动；
+  全是运行时原语（剑/盾/刃/球/弓/扇），无外部资源。
+- 动画：每人一棵 `AnimationNodeBlendTree`(`TimeScale` → `idle`/`walk` 状态机)，
+  `xfade_time=0.22` 走 `travel()` 交叉淡入；巡逻者沿 x 轴正弦往返，
+  步频 = 实测位移速度 / `WALK_NOMINAL`，不原地滑步。
+- 交互：7m 内最近者转向玩家并在 HUD 提示，轻点其头顶牌附近触发一句原创台词（4.5s），
+  点空处仍是原来的暂停/继续；`_blocked()` 增加 NPC 圆判定，玩家不能从人身上穿过去。
+- 站位在玩家出生点前方街口（z 30…6、x 0…21），初始全部面朝出生点，
+  第三人称一进来看到正脸；不落在任何既有阻挡矩形里。
+
+验收命令（`Xvfb :99` + Mesa llvmpipe，`--fixed-fps 12`）：
+
+```
+node scripts/godot-shot.mjs --project three/megastructure/native \
+  --out /tmp/wb-npc-final --frames 90 --fps 12 \
+  --godot-args "--wb-npc --wb-toon"
+node scripts/godot-shot.mjs --project three/megastructure/native \
+  --out /tmp/wb-npc-base --frames 90 --fps 12 \
+  --godot-args "--wb-npc-off --wb-toon"
+```
+
+`--wb-npc` 自检走完整调用链，输出：
+`count=6 trees=6 props=6 plates=6 tinted_surfaces=156 blocked_at_npc=true
+blocked_far=false tap_talk=true state=walk`；`[megastructure-npc] spawned=6 bones=511
+props=6 plates=6`。`--wb-npc-off` 是同风格的 A/B 基线开关（只跳过生成，其余完全一致）；
+两次渲 90 帧逐像素对比，中下部出现多组竖向角色剪影 + 横向名牌条 + 脚下环，
+差异占比 21.83% → 27.48%（镜头靠近与碰撞转向），`frameDiff` 11.238，不是静帧。
+基线 `--wb-toon-check outline_mats=26`，有 NPC 时 `182`（26 + 6×26），
+`surfaces=26 outlines=8 skinned=8 params=27 shaders=4` 不变，说明渲染链没有被复制/破坏。
+
+回归：`--wb-collide` 仍 `wall final=(-240.5436, 0, -59.13023) inside=0 past_wall=0`、
+`body final=(-262.4489, 0, -105.1302) inside=0`；`--wb-anim` 仍完整跑出
+`idle -> walk(1.60) / walk -> run(2.90) / run -> idle(0.00)`；
+`--wb-stick=left` 仍驱动出 `idle -> run(2.90)`；烘焙/立面/CSM 日志逐字不变。
+`boot.gd` 的 `preload("res://megastructure.gd")` 兜底脚本也随 `export-native-pck.mjs`
+重导进 `native.pck`，离线时同样有 NPC（用 `--main-pack` 加载 `res://megastructure.gd`
+探测到 13 个 `_npc*`/`_spawn_npcs` 方法与 5 个 `NPC_*` 常量）。

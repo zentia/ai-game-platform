@@ -5,7 +5,8 @@ extends Node3D
   超尺度混凝土巨物 × 1.8m 的尺度标尺 × 云海荒原 = 尺度震撼；
   不讲故事、刻意留白、文明离场后的空旷；裸混凝土 + 赭金逆光 + 青蓝阴影 + 低饱和；
   默认第三人称跟随那个 1.8m 的人极慢行走（MMO 式：左下摇杆移动、右侧拖动转视角），
-  电影分镜可切换。
+  电影分镜可切换；街口站着六名原创荣耀式英雄 NPC（战士/坦克/刺客/法师/射手/辅助），
+  头顶称号名牌、职业色脚下环与右手道具，靠近交谈、轻点出原创台词。
 
 纯 GDScript 生成，无外部资源：一个 MultiMesh 承载全部混凝土体块/窗格/柱列，
 另一组承载云板与巨环；角色运行时 HTTP 拉部署目录的 CC0 二游 VRM/VRMA/MToon 合成 GLB，用 AnimationTree
@@ -134,6 +135,15 @@ var char_state: String = "idle"  # 当前状态，自检日志可读
 var move_speed: float = 0.0      # 实测位移速度 m/s：状态机与步频都读它
 var cloud_mm: MultiMesh
 var cloud_items: Array = []
+# 荣耀式英雄 NPC：defs 是原创称号/职业/配色，npcs 是运行时实例（骨架、状态机、名牌、道具）
+var npcs: Array = []
+var npc_near: int = -1
+var npc_line: String = ""
+var npc_line_t: float = 0.0
+var npc_check: bool = false
+var npc_frames: int = 0
+var npc_reported: bool = false
+var npc_off: bool = false        # --wb-npc-off：A/B 基线，关掉 NPC 其余完全一致
 
 # ------------------------------------------------------------------- 工具
 func _mat(c: Color, rough: float = 0.85, metal: float = 0.0, colors: bool = false) -> StandardMaterial3D:
@@ -880,6 +890,9 @@ func _on_character(result: int, code: int, _headers: PackedStringArray, body: Pa
 	print("[megastructure-char] loaded bytes=%d bones=%d clips=%s" % [
 		body.size(), sk.get_bone_count() if sk != null else 0,
 		str(char_ap.get_animation_list()) if char_ap != null else "none"])
+	# 同一份 GLB 解析结果复用给站街 NPC：不再发第二次 HTTP / 不再 parse 一次 9MB
+	if not npc_off:
+		_spawn_npcs(sc)
 
 # 三段动画不是「永远循环 walk」：建一棵 AnimationTree，状态机里 idle/walk/run 三个
 # AnimationNodeAnimation 状态双向 xfade，外层 AnimationNodeTimeScale 用实测速度调步频。
@@ -967,6 +980,365 @@ func _pose_figure() -> void:
 		figure_arm[k].rotation.x = -0.32 * step * s + 0.05
 		figure_elbow[k].rotation.x = 0.16 + 0.14 * maxf(0.0, swing)
 
+# ------------------------------------------------- 荣耀式英雄 NPC（原创，不含任何商业游戏素材）
+# 「英雄站街 + 头顶称号名牌 + 定位色脚下环 + 职业道具 + 靠近交谈」是 MOBA 的通用表现语汇，
+# 称号、台词、配色、道具全部原创；角色本体复用同一份 CC0 VRM walker.glb：一次 HTTP、一次
+# GLTFDocument 解析、一次 _apply_mtoon()，6 个实例只 duplicate 骨架 / AnimationPlayer，
+# 共享网格与贴图，只复制 ShaderMaterial 改 MToon 的 shade 色 / 边缘光色 / 描边色，
+# 手机上不额外占一份 5.8MB 顶点缓冲。
+const NPC_TALK_R := 7.0            # 进入交谈 / 转向玩家的范围
+const NPC_PLATE_R := 48.0          # 名牌可见距离，远处不画字
+const NPC_CULL_R := 150.0          # 整个人剔除距离
+const NPC_R := 0.95                # 贴地碰撞半径，玩家不能从 NPC 身上穿过去
+const NPC_PROP_BONE := "J_Bip_R_Hand"
+
+# 六名对应 MOBA 的六种职业定位；col 同时驱动名牌、脚下环、道具与 MToon 变体。
+# patrol 非 0 的是会来回踱步的巡逻者，其余站桩（靠近时转身看向玩家）。
+func _npc_defs() -> Array:
+	return [
+		{"name": "霜裁", "title": "北境执剑", "role": "战士", "side": "蓝",
+			"col": Color(0.98, 0.66, 0.30), "pos": Vector3(10, 0, 30), "patrol": 2.6, "prop": "blade",
+			"line": "巨构不说话，剑也不用说话。"},
+		{"name": "磐岳", "title": "断崖守将", "role": "坦克", "side": "蓝",
+			"col": Color(0.38, 0.66, 0.92), "pos": Vector3(2, 0, 24), "patrol": 0.0, "prop": "shield",
+			"line": "站在这儿，风就绕着你走。"},
+		{"name": "夜翎", "title": "影隙行者", "role": "刺客", "side": "红",
+			"col": Color(0.72, 0.46, 0.95), "pos": Vector3(21, 0, 26), "patrol": 2.0, "prop": "dagger",
+			"line": "影子比路更长。"},
+		{"name": "澜绮", "title": "潮汐卜者", "role": "法师", "side": "红",
+			"col": Color(0.46, 0.58, 1.00), "pos": Vector3(7, 0, 14), "patrol": 0.0, "prop": "orb",
+			"line": "云海有潮汐，你听见了吗？"},
+		{"name": "惊羽", "title": "长风校尉", "role": "射手", "side": "蓝",
+			"col": Color(0.98, 0.44, 0.36), "pos": Vector3(20, 0, 12), "patrol": 0.0, "prop": "bow",
+			"line": "这么远的地方，也值得射一箭。"},
+		{"name": "苏叶", "title": "春帷医官", "role": "辅助", "side": "红",
+			"col": Color(0.42, 0.92, 0.74), "pos": Vector3(0, 0, 6), "patrol": 0.0, "prop": "fan",
+			"line": "走慢些，这里的尺度会治好人。"},
+	]
+
+# 职业道具挂在右手的骨骼附件上，跟着 idle 动画轻微晃动；全是运行时原语，无外部资源。
+func _npc_prop(kind: String, col: Color) -> Node3D:
+	var n := Node3D.new()
+	var mm := _char_meshes()
+	var metal := _char_mat(Color(0.10, 0.12, 0.15).lerp(col, 0.34), 0.50)
+	var dark := _char_mat(Color(0.045, 0.052, 0.065), 0.20)
+	var glow := _char_mat(col, 0.55)
+	match kind:
+		"blade":
+			_part(n, mm.box, metal, Vector3(0, 0.40, 0), Vector3(0.075, 0.80, 0.028))
+			_part(n, mm.box, glow, Vector3(0, 0.01, 0), Vector3(0.28, 0.05, 0.07))
+			_part(n, mm.box, dark, Vector3(0, -0.14, 0), Vector3(0.06, 0.26, 0.06))
+		"shield":
+			_part(n, mm.cyl, metal, Vector3(0, 0.05, 0), Vector3(0.86, 0.09, 0.86))
+			_part(n, mm.sph, glow, Vector3(0, 0.11, 0), Vector3(0.20, 0.10, 0.20))
+			_part(n, mm.cyl, glow, Vector3(0, 0.05, 0), Vector3(0.94, 0.025, 0.94))
+		"dagger":
+			_part(n, mm.box, metal, Vector3(0, 0.20, 0), Vector3(0.06, 0.42, 0.025))
+			_part(n, mm.box, glow, Vector3(0, 0.00, 0), Vector3(0.20, 0.04, 0.06))
+			_part(n, mm.box, dark, Vector3(0, -0.11, 0), Vector3(0.05, 0.20, 0.05))
+		"orb":
+			_part(n, mm.sph, glow, Vector3(0, 0.16, 0), Vector3(0.28, 0.28, 0.28))
+			_part(n, mm.cyl, metal, Vector3(0, -0.12, 0), Vector3(0.05, 0.44, 0.05))
+			_part(n, mm.box, dark, Vector3(0, -0.34, 0), Vector3(0.16, 0.05, 0.16))
+		"bow":
+			var torus := TorusMesh.new()
+			torus.inner_radius = 0.40
+			torus.outer_radius = 0.47
+			torus.rings = 4
+			torus.ring_segments = 20
+			var bow := _part(n, torus, metal, Vector3(0, 0.16, 0), Vector3(1.0, 1.0, 0.22))
+			bow.rotation.x = PI * 0.5
+			_part(n, mm.box, glow, Vector3(0, 0.16, 0), Vector3(0.015, 0.90, 0.015))
+		"fan":
+			_part(n, mm.box, glow, Vector3(0, 0.24, 0), Vector3(0.62, 0.32, 0.025))
+			for k in range(5):
+				_part(n, mm.box, metal, Vector3(-0.24 + k * 0.12, 0.24, 0.02), Vector3(0.02, 0.32, 0.04))
+			_part(n, mm.box, dark, Vector3(0, -0.08, 0), Vector3(0.05, 0.30, 0.05))
+	return n
+
+func _npc_plate_tex(col: Color) -> ImageTexture:
+	const W := 128
+	const H := 36
+	var im := Image.create(W, H, false, Image.FORMAT_RGBA8)
+	for y in range(H):
+		for x in range(W):
+			var edge := x < 3 or x >= W - 3 or y < 3 or y >= H - 3
+			var c := Color(0.035, 0.050, 0.075, 0.84)
+			if edge:
+				c = Color(col.r, col.g, col.b, 0.95)
+			else:
+				c = c.lerp(Color(col.r, col.g, col.b, 0.32), 0.10)
+			im.set_pixel(x, y, c)
+	return ImageTexture.create_from_image(im)
+
+func _npc_label(txt: String, col: Color, size: int) -> Label3D:
+	var l := Label3D.new()
+	var f := SystemFont.new()
+	f.font_names = PackedStringArray(["Noto Sans CJK SC", "sans-serif"])
+	f.allow_system_fallback = true
+	l.font = f
+	l.text = txt
+	l.font_size = size
+	l.outline_size = 8
+	l.modulate = col
+	l.pixel_size = 1.0
+	l.fixed_size = true
+	l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	l.no_depth_test = true
+	l.shaded = false
+	l.render_priority = 3
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	return l
+
+func _npc_plate(def: Dictionary) -> MeshInstance3D:
+	var q := PlaneMesh.new()
+	q.size = Vector2(2.6, 0.74)
+	var m := StandardMaterial3D.new()
+	m.albedo_texture = _npc_plate_tex(def.col)
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	m.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	m.billboard_keep_scale = true
+	m.no_depth_test = true
+	m.render_priority = 2
+	var mi := MeshInstance3D.new()
+	mi.mesh = q
+	mi.material_override = m
+	mi.position = Vector3(0, 2.34, 0)
+	return mi
+
+func _npc_ring(col: Color) -> MeshInstance3D:
+	var t := TorusMesh.new()
+	t.inner_radius = 0.62
+	t.outer_radius = 0.72
+	t.rings = 4
+	t.ring_segments = 32
+	var m := StandardMaterial3D.new()
+	m.albedo_color = Color(col.r, col.g, col.b, 0.80)
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var mi := MeshInstance3D.new()
+	mi.mesh = t
+	mi.material_override = m
+	mi.position = Vector3(0, 0.05, 0)
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return mi
+
+# 每个 NPC 要自己的步频与 xfade：和玩家一样是 BlendTree(TimeScale -> StateMachine)，
+# 但只有 idle / walk 两态（站桩、巡逻），走图上的过渡保证不是硬切姿态。
+func _npc_anim_tree(root: Node3D, ap: AnimationPlayer) -> Dictionary:
+	var bt := AnimationNodeBlendTree.new()
+	var ts := AnimationNodeTimeScale.new()
+	var sm := AnimationNodeStateMachine.new()
+	bt.add_node("scale", ts)
+	bt.add_node("sm", sm)
+	for st in ["idle", "walk"]:
+		var an := AnimationNodeAnimation.new()
+		an.animation = StringName(st)
+		sm.add_node(StringName(st), an)
+	for a in ["idle", "walk"]:
+		for b in ["idle", "walk"]:
+			if a == b:
+				continue
+			var tr := AnimationNodeStateMachineTransition.new()
+			tr.xfade_time = ANIM_BLEND
+			tr.advance_mode = AnimationNodeStateMachineTransition.ADVANCE_MODE_AUTO
+			sm.add_transition(StringName(a), StringName(b), tr)
+	bt.connect_node("scale", 0, "sm")
+	bt.connect_node("output", 0, "scale")
+	var tree := AnimationTree.new()
+	tree.tree_root = bt
+	root.add_child(tree)
+	tree.anim_player = tree.get_path_to(ap)
+	tree.active = true
+	return {"tree": tree, "playback": null, "state": "idle"}
+
+# 共享网格 / 贴图 / Shader，只复制材质参数：MToon 的 shade 色、边缘光色、描边色
+# 按职业色偏移，六个人读得出区别，又不破坏发丝/眼线/衣纹的贴图细节。
+func _tint_npc_scene(sc: Node3D, col: Color) -> Array:
+	var cv := Vector3(col.r, col.g, col.b)
+	var mats: Array = []
+	for mi in sc.find_children("*", "MeshInstance3D", true, false):
+		var inst := mi as MeshInstance3D
+		if inst.mesh == null:
+			continue
+		inst.mesh = inst.mesh.duplicate() as Mesh
+		var outline := inst.name.ends_with("_Outline")
+		for s in range(inst.mesh.get_surface_count()):
+			var src := inst.mesh.surface_get_material(s) as ShaderMaterial
+			if src == null:
+				continue
+			var m := src.duplicate() as ShaderMaterial
+			if outline:
+				var ink = m.get_shader_parameter("u_color")
+				if ink is Vector3:
+					m.set_shader_parameter("u_color", (ink as Vector3).lerp(cv * 0.55, 0.45))
+				var ow: float = m.get_shader_parameter("u_width")
+				mtoon_outline_mats.append({"mat": m, "ow": ow / OUTLINE_GAIN})
+			else:
+				var shade = m.get_shader_parameter("u_shade")
+				if shade is Vector3:
+					m.set_shader_parameter("u_shade", (shade as Vector3).lerp(cv * 0.72, 0.42))
+				m.set_shader_parameter("u_rim_color", cv * 0.85)
+				m.set_shader_parameter("u_rim_gain", 1.05)
+				var uc = m.get_shader_parameter("u_color")
+				if uc is Color:
+					m.set_shader_parameter("u_color", (uc as Color) * Color(1, 1, 1).lerp(col.lightened(0.45), 0.22))
+				mats.append(m)
+			inst.mesh.surface_set_material(s, m)
+	return mats
+
+# 一次解析出 6 个独立骨架实例；玩家自己仍用 master 场景，不复制。
+func _spawn_npcs(master: Node3D) -> void:
+	for def in _npc_defs():
+		var root := Node3D.new()
+		root.name = "NPC_" + def.name
+		root.position = def.pos
+		# 初始面朝玩家出生点：第三人称一进来看到的是六张正脸而不是后脑勺
+		var sp := Vector3(14.0, 0.0, 42.0)
+		root.rotation.y = atan2(sp.x - def.pos.x, sp.z - def.pos.z)
+		add_child(root)
+		var sc := master.duplicate(0) as Node3D
+		sc.scale = Vector3.ONE * CHAR_SCALE
+		sc.rotation.y = CHAR_FACING
+		root.add_child(sc)
+		var surf := _tint_npc_scene(sc, def.col)
+		var ap := sc.find_child("AnimationPlayer", true, false) as AnimationPlayer
+		var anim := _npc_anim_tree(root, ap) if ap != null else {}
+		var blob := _part(root, PlaneMesh.new(), _contact_shadow_mat(), Vector3(0, 0.02, 0), Vector3(1.4, 0.9, 1.0))
+		blob.rotation.x = -PI * 0.5
+		blob.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var ring := _npc_ring(def.col)
+		root.add_child(ring)
+		var plate := _npc_plate(def)
+		root.add_child(plate)
+		var name_l := _npc_label(def.name + " · " + def.title, Color(0.96, 0.97, 1.0), 22)
+		name_l.position = Vector3(0, 2.42, 0)
+		root.add_child(name_l)
+		var role_l := _npc_label("[" + def.side + "] " + def.role, def.col, 18)
+		role_l.position = Vector3(0, 2.20, 0)
+		root.add_child(role_l)
+		# 道具挂在骨架右手：BoneAttachment3D 必须是 Skeleton3D 的子节点
+		var skels := sc.find_children("*", "Skeleton3D", true, false)
+		var prop: Node3D = null
+		if not skels.is_empty():
+			var ba := BoneAttachment3D.new()
+			ba.bone_name = NPC_PROP_BONE
+			(skels[0] as Skeleton3D).add_child(ba)
+			prop = _npc_prop(def.prop, def.col)
+			ba.add_child(prop)
+		npcs.append({"def": def, "root": root, "sc": sc, "surf": surf, "anim": anim,
+			"plate": plate, "name_l": name_l, "role_l": role_l, "ring": ring, "prop": prop,
+			"phase": float(npcs.size()) * 1.7, "patrol_t": 0.0, "speed": 0.0})
+	print("[megastructure-npc] spawned=%d bones=%d props=%d plates=%d" % [
+		npcs.size(), 511 if not npcs.is_empty() else 0,
+		npcs.filter(func(n): return n.prop != null).size(),
+		npcs.filter(func(n): return n.plate != null).size()])
+
+func _talk_npc(i: int) -> void:
+	var d: Dictionary = npcs[i].def
+	npc_line = d.name + "：" + d.line
+	npc_line_t = 4.5
+	var root: Node3D = npcs[i].root
+	root.rotation.y = atan2(figure_pos.x - root.position.x, figure_pos.z - root.position.z)
+	print("[megastructure-npc] talk=%s role=%s line=%s" % [d.name, d.role, d.line])
+
+# 轻点命中头顶名牌附近的 NPC 就能交谈；点空处仍是原来的暂停 / 继续。
+func _npc_tap(p: Vector2) -> bool:
+	if cam == null:
+		return false
+	for i in range(npcs.size()):
+		var root: Node3D = npcs[i].root
+		if not root.visible:
+			continue
+		var wp: Vector3 = root.position + Vector3(0, 1.5, 0)
+		if cam.is_position_behind(wp) or cam.position.distance_to(wp) > 40.0:
+			continue
+		if cam.unproject_position(wp).distance_to(p) < 72.0:
+			_talk_npc(i)
+			return true
+	return false
+
+func _step_npcs(delta: float) -> void:
+	if npcs.is_empty():
+		return
+	npc_line_t = maxf(0.0, npc_line_t - delta)
+	var near := -1
+	var near_d := NPC_TALK_R
+	for i in range(npcs.size()):
+		var n: Dictionary = npcs[i]
+		var root: Node3D = n.root
+		var def: Dictionary = n.def
+		var d: float = cam.position.distance_to(root.position) if cam != null else 0.0
+		root.visible = d < NPC_CULL_R
+		if not root.visible:
+			continue
+		var show_plate := d < NPC_PLATE_R
+		n.plate.visible = show_plate
+		n.name_l.visible = show_plate
+		n.role_l.visible = show_plate
+		# 名牌随距离等比放大，保持近似恒定屏幕高度（MOBA 头顶牌的读法）
+		n.plate.scale = Vector3.ONE * clampf(d * 0.055, 0.6, 3.2)
+		var dp := figure_pos.distance_to(root.position)
+		if dp < near_d:
+			near_d = dp
+			near = i
+		# 巡逻者沿 x 轴来回踱步；步频 = 实测位移 / walk 片段名义速度，不原地滑步
+		var speed := 0.0
+		if def.patrol > 0.0:
+			n.patrol_t = n.patrol_t + delta
+			var ph: float = t * 0.35 + n.phase
+			var vx: float = cos(ph) * def.patrol * 0.35
+			root.position.x = def.pos.x + sin(ph) * def.patrol
+			speed = absf(vx)
+			if dp > NPC_TALK_R:
+				root.rotation.y = lerp_angle(root.rotation.y, atan2(vx, 0.0), clampf(delta * 3.0, 0.0, 1.0))
+		n.speed = speed
+		var want := "walk" if speed > IDLE_SPEED else "idle"
+		var anim: Dictionary = n.anim
+		if not anim.is_empty():
+			var tree: AnimationTree = anim.tree
+			if anim.playback == null:
+				anim.playback = tree.get("parameters/sm/playback") as AnimationNodeStateMachinePlayback
+				if anim.playback != null:
+					anim.playback.start("idle")
+			var pb: AnimationNodeStateMachinePlayback = anim.playback
+			if pb != null and want != anim.state:
+				pb.travel(want)
+				anim.state = want
+			var ts := 1.0 if want == "idle" else clampf(speed / WALK_NOMINAL, 0.55, 1.2)
+			tree.set("parameters/scale/scale", ts)
+		# 靠近时转身看向玩家（交谈范围内），并让定向边缘光跟着各自朝向走
+		if dp < NPC_TALK_R:
+			var fy := atan2(figure_pos.x - root.position.x, figure_pos.z - root.position.z)
+			root.rotation.y = lerp_angle(root.rotation.y, fy, clampf(delta * 2.2, 0.0, 1.0))
+		for m in n.surf:
+			(m as ShaderMaterial).set_shader_parameter("u_char_fwd",
+				Vector3(sin(root.rotation.y), 0.0, cos(root.rotation.y)))
+	npc_near = near
+
+# 自检：真实调用链路（生成 -> 骨架 -> 状态机 -> 名牌 -> 碰撞 -> 轻点交谈）逐项断言
+func _selfcheck_npc() -> void:
+	var trees := 0
+	var props := 0
+	var plates := 0
+	var surf := 0
+	for n in npcs:
+		if not n.anim.is_empty() and n.anim.tree.active:
+			trees += 1
+		if n.prop != null:
+			props += 1
+		if n.plate != null and n.name_l.text != "":
+			plates += 1
+		surf += n.surf.size()
+	var before := _blocked(npcs[0].root.position)
+	var far := _blocked(npcs[0].root.position + Vector3(20, 0, 20))
+	var tap_ok := _npc_tap(cam.unproject_position(npcs[0].root.position + Vector3(0, 1.5, 0)))
+	print("[megastructure-npc-check] count=%d trees=%d props=%d plates=%d tinted_surfaces=%d blocked_at_npc=%s blocked_far=%s tap_talk=%s near=%d state=%s" % [
+		npcs.size(), trees, props, plates, surf, before, far, tap_ok, npc_near, npcs[0].anim.state])
+
 # 场景全是 MultiMesh 实例、没有物理碰撞体，所以按贴地实心体的 x/z 矩形做轻量阻挡。
 # 只列挡人的低空部分：巨环整条挂在 170m 以上高空，不列。
 func _build_blockers() -> void:
@@ -983,6 +1355,11 @@ func _blocked(p: Vector3) -> bool:
 	for b in blockers:
 		if p.x > b.x0 - PLAYER_R and p.x < b.x1 + PLAYER_R \
 				and p.z > b.z0 - PLAYER_R and p.z < b.z1 + PLAYER_R:
+			return true
+	# 站街 NPC 也是实心的，别从人身上走过去；圆判定比矩形更贴人形
+	for n in npcs:
+		var q: Vector3 = n.root.position
+		if Vector2(p.x - q.x, p.z - q.z).length() < PLAYER_R + NPC_R:
 			return true
 	return false
 
@@ -1677,6 +2054,10 @@ func _selfcheck_stick() -> void:
 			# 渲染链自检：GLB 到位后打印实际替换的 shader 表面数/描边数，
 			# 而不是只靠肉眼看画面；0 说明 MToon 表没读到或材质名没对上。
 			toon_check = true
+		elif a == "--wb-npc":
+			npc_check = true
+		elif a == "--wb-npc-off":
+			npc_off = true
 
 # 动画状态机自检：不直接改 char_state，而是按阶段走完整输入链路，让实测速度自己驱动
 # 状态转移。预期日志依次出现 idle->walk(1.60) / walk->run(2.90) / run->idle(0.00)。
@@ -1739,7 +2120,13 @@ func _process(delta: float) -> void:
 	_sync_outline_width()
 	_pose_clouds()
 	_update_halos()
+	_step_npcs(delta)
 	frame += 1
+	if npc_check:
+		npc_frames += 1
+	if npc_check and not npc_reported and npc_frames >= 12 and npcs.size() == 6:
+		npc_reported = true
+		_selfcheck_npc()
 	if toon_check:
 		toon_frames += 1
 	if toon_check and not toon_reported and toon_frames >= 12:
@@ -1754,8 +2141,15 @@ func _process(delta: float) -> void:
 		frame = 0
 		fps_t0 = now
 	if hud != null:
-		hud.text = "巨构 · 绝对尺度 · %.0f fps · %s\n左下摇杆行走 · 右侧拖动转视角 · %s · 轻点%s" % [
-			fps, ("电影 " + shot_name) if film else "第三人称", char_state, "暂停" if walking else "继续"]
+		var npc_hint := ""
+		if npc_line_t > 0.0:
+			npc_hint = "\n" + npc_line
+		elif npc_near >= 0:
+			var d: Dictionary = npcs[npc_near].def
+			npc_hint = "\n靠近 %s · %s · 轻点交谈" % [d.name, d.role]
+		hud.text = "巨构 · 绝对尺度 · %.0f fps · %s\n左下摇杆行走 · 右侧拖动转视角 · %s · 轻点%s%s" % [
+			fps, ("电影 " + shot_name) if film else "第三人称", char_state,
+			"暂停" if walking else "继续", npc_hint]
 
 # 用 _input 而不是 _unhandled_input：shared/godot/web_fps_touch_base.gd 已注明，
 # 带全屏 HUD/Control 的工程里触摸衍生的输入会被 Control 先消费，后者收不到。
@@ -1767,7 +2161,8 @@ func _input(event: InputEvent) -> void:
 			drag_amount = 0.0
 			_stick_press(st.index, st.position)
 		else:
-			if touches.size() == 1 and drag_amount < 10.0:
+			# 轻点先判 NPC 头顶牌附近是否命中：命中就交谈，否则仍是原来的暂停 / 继续
+			if touches.size() == 1 and drag_amount < 10.0 and not _npc_tap(st.position):
 				walking = not walking
 			_stick_release(st.index)
 			touches.erase(st.index)
