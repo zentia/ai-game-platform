@@ -113,8 +113,8 @@ public class MainActivity extends Activity {
     private ValueCallback<Uri[]> filePathCallback;
     private static final int REQ_FILE_CHOOSER = 1001;
     /** WorkBuddy Web UI 的文字缩放：CLI 页面按桌面字号排版，手机上偏小；只作用于 AI 助手的 WebView。
-     *  半高全宽窗口里 130% 占行太多，收到 120% 让对话区多显示几行。 */
-    private static final int WB_TEXT_ZOOM = 120;
+     *  半高全宽窗口里 130% 占行太多，逐档收到 110% 让对话区多显示几行。 */
+    private static final int WB_TEXT_ZOOM = 110;
     private static final String GODOT_URL = "http://127.0.0.1:18082/";
     private static final String GODOT_GAMES_URL = GODOT_URL + "__games";
     private static final String GODOT_BACK_URL = GODOT_URL + "__workbuddy";

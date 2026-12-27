@@ -69,8 +69,8 @@ public class GodotGameActivity extends GodotActivity {
     private static final String WB_FLOAT_V = "wb_float_size_v";
 
     private static final int EDGE_L = 1, EDGE_T = 2, EDGE_R = 4, EDGE_B = 8;
-    // 半高全宽窗口里 130% 占行太多，收到 120% 让对话区多显示几行；只作用于助手 WebView。
-    private static final int WB_TEXT_ZOOM = 120;
+    // 半高全宽窗口里 130% 占行太多，逐档收到 110% 让对话区多显示几行；只作用于助手 WebView。
+    private static final int WB_TEXT_ZOOM = 110;
     private static final String GODOT_URL = "http://127.0.0.1:18082/";
 
     private float density;
