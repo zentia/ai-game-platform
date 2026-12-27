@@ -873,13 +873,13 @@ A/B 拆开看：`shadow=1.0` 关掉立面图只留 CSM 收窄时色数 270、std
 f120 429→481）。高度雾仍保持 `fog_height=8` / `fog_height_density=0.0022`：
 试过抬到 14 / 26，画面指标几乎不变，就没有引入无谓的参数改动。
 
-`native.pck` 66736B、md5 `0a3c76fb1be5febcb025d3815bd5985c`（含修好冷启动的 `boot.gdc`
+`native.pck` 68976B、md5 `071f689dca488b69dcfd62f1487d4ab4`（含修好冷启动的 `boot.gdc`
 与 MMO 操控 + 自动漫游 + 碰撞 + 混凝土纹理 + 光照图烘焙 + 立面阴影烘焙 +
 近场 CSM + CC0 二游 VRM 角色加载 + 卡通渲染管线（MToon 赛璐璐分级 / 法线图 /
 定向冷暖边缘光 / 彩色逐 UV 宽度描边 / 硬质件高光）+ AnimationTree 动画状态机 +
-六名原创荣耀式英雄 NPC + 程序化人形回落版内置脚本），与 `18082/megastructure/native.pck` 一致；
-`18082/megastructure/megastructure.gd` 与本地源码 md5
-`3c2532043050b5282c0c08578d27b7f5` 一致；
+六名原创荣耀式英雄 NPC + 逐实例步态相位 + 程序化人形回落版内置脚本），与
+`18082/megastructure/native.pck` 一致；`18082/megastructure/megastructure.gd` 与本地源码 md5
+`b857dfd54277d843287dc18177f462af` 一致；
 `18082/megastructure/walker.glb` 9,080,932B、md5
 `48e43afd4635731d736202f576cd223c`，与 `buildWalker()` 复现结果一致
 （比上一版大是因为补进了 8 张法线图与 4 张描边宽度图）。
@@ -949,4 +949,60 @@ props=6 plates=6`。`--wb-npc-off` 是同风格的 A/B 基线开关（只跳过�
 `--wb-stick=left` 仍驱动出 `idle -> run(2.90)`；烘焙/立面/CSM 日志逐字不变。
 `boot.gd` 的 `preload("res://megastructure.gd")` 兜底脚本也随 `export-native-pck.mjs`
 重导进 `native.pck`，离线时同样有 NPC（用 `--main-pack` 加载 `res://megastructure.gd`
-探测到 13 个 `_npc*`/`_spawn_npcs` 方法与 5 个 `NPC_*` 常量）。
+探测到 14 个 `_npc*`/`_phase_npc_anims`/`_spawn_npcs` 方法与 7 个 `NPC_*` 常量）。
+
+## 步态相位：为什么「所有人都顺拐」
+
+用户反馈「为什么所有人都顺拐」。先量上游资产，别改 CC0 动画：
+统一时间栅格（256 点）+ 相关系数（`quaternion.x` 通道）测 `walker.glb` 的
+`walk`/`run`，结果是**正常对侧步态**，不是顺拐：
+
+| 片段 | 对侧 L腿/R臂 | 对侧 R腿/L臂 | L 同侧 | R 同侧 | 左右腿 |
+| --- | --- | --- | --- | --- | --- |
+| walk T=0.767s / 1.30Hz | 0.770 | 0.732 | −0.116 | −0.624 | −0.335 |
+| run T=0.708s / 1.41Hz | 0.698 | 0.507 | −0.867 | −0.181 | −0.710 |
+
+也就是 VRMA 重定向（180° Y 翻转 + 世界增量旋转贴回原始骨架）没问题，
+不能去动 `stage-megastructure-walker.mjs`。第一条相位探针让每根轨道各自挑主频，
+结果不可比，已废弃；判断顺拐必须用统一时间栅格上的相关系数。
+
+根因在运行时：`master.duplicate(0)` 复制节点但**共用 `AnimationLibrary` / `Animation`
+资源**（探针 `PROBE ap2 lib same=true`），六棵 NPC `AnimationTree` 与玩家那棵又都在
+生成这一帧 `active=true` 从 `t=0` 起播，于是七个人同相位、同脚起落 —— 群体看起来就是
+齐步 / 顺拐。Godot 4.3 的 `AnimationNodeStateMachinePlayback` 没有相位参数
+（探针只有 `travel/start/is_playing/get_current_node/get_current_play_position`），
+所以按实例拆相位：
+
+- `_phase_npc_anims(ap, phase)`：`AnimationLibrary.duplicate()` + 每段 `Animation.duplicate()`，
+  把每条轨道的关键帧**值**按 `round(phase * 键数)` 循环平移，时间轴与周期都不变，
+  再 `remove_animation_library("")` / `add_animation_library("", nl)` 换回该实例的
+  `AnimationPlayer`。idle 240 键 / walk 24 键的时间栅格最大偏差 0.000000（run 0.024，
+  NPC 不用 run），且 idle 首尾键值完全相同、walk 首尾闭合，所以循环平移不破坏曲线形状。
+- `NPC_GAIT_PHASES = [0.17, 0.52, 0.83, 0.31, 0.68, 0.05]` 六个互异相位；
+  `NPC_GAIT_RATES = [1.00, 0.94, 1.06, 0.97, 1.03, 0.91]` 乘到各自的
+  `parameters/scale/scale`，长时间运行也不会重新漂回同相。玩家仍用 master 的库，不受影响。
+- 对侧步态关系经循环平移后不变：六个相位下 `对侧 L腿/R臂` 0.769…0.773、
+  `对侧 R腿/L臂` 0.731…0.736，与原始 0.770 / 0.732 一致（`wb-gait-shift-check.mjs`），
+  即只错开整体相位，没有把步态改成顺拐。
+
+验收（`--wb-npc` 自检新增 `[megastructure-gait-check]` 两行，走真实骨架）：
+
+```
+[megastructure-gait-check] libs=6 distinct_phase_values=6/6 player_lib_shared=false rates=0.55,0.94,0.58,0.97,1.03,0.91
+[megastructure-gait-check] runtime_poses=6 distinct_leg_poses=6 samples=...
+```
+
+`libs=6` 是六个独立库，`distinct_phase_values=6/6` 是 walk 首帧骨骼旋转值全不同，
+`player_lib_shared=false` 是玩家库没被改；第二行同一帧采样 `J_Bip_C_Hips` /
+`J_Bip_C_Spine` / `J_Bip_L_UpperLeg` / `J_Bip_R_UpperLeg` 的骨骼姿态四元数，
+六人 6 组互异值，证明资源层的相位差真的落到骨架上。
+`count=6 trees=6 props=6 plates=6 tinted_surfaces=156 blocked_at_npc=true
+blocked_far=false tap_talk=true state=walk` 与 `[megastructure-toon-check]` 全部不变。
+
+修复前后两次 90 帧实渲逐像素对比（`wb-gait-ab.mjs`）：差异只占 0.19%…0.48%，
+bbox 集中在人物肢体带 `[274,313,809,463]`…`[142,318,933,681]`，
+全图平均绝对差 0.16…0.42/255、平均亮度不变 —— 只有四肢姿态变了，
+场景 / 光照 / 渲染链没有回归。离线 `--main-pack` 碰撞回归仍是
+`wall final=(-240.5436, 0, -59.13023) inside=0 past_wall=0`、
+`body final=(-262.4489, 0, -105.1302) inside=0`，
+`[megastructure-anim] tree ready states=["idle", "walk", "run"] xfade=0.22` 不变。

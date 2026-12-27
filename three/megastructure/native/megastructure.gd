@@ -991,6 +991,11 @@ const NPC_PLATE_R := 48.0          # 名牌可见距离，远处不画字
 const NPC_CULL_R := 150.0          # 整个人剔除距离
 const NPC_R := 0.95                # 贴地碰撞半径，玩家不能从 NPC 身上穿过去
 const NPC_PROP_BONE := "J_Bip_R_Hand"
+# Node.duplicate() 会共用 AnimationLibrary/Animation 资源，七棵 AnimationTree 又在同一帧
+# 从 t=0 起播，结果所有人同相位同脚起落（集体顺拐/齐步）。按实例拆库并循环平移关键帧值，
+# 让每人处在步态周期的不同相位；再给一点步频差，长时间也不会漂回同相。
+const NPC_GAIT_PHASES := [0.17, 0.52, 0.83, 0.31, 0.68, 0.05]
+const NPC_GAIT_RATES := [1.00, 0.94, 1.06, 0.97, 1.03, 0.91]
 
 # 六名对应 MOBA 的六种职业定位；col 同时驱动名牌、脚下环、道具与 MToon 变体。
 # patrol 非 0 的是会来回踱步的巡逻者，其余站桩（靠近时转身看向玩家）。
@@ -1126,6 +1131,37 @@ func _npc_ring(col: Color) -> MeshInstance3D:
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return mi
 
+# 复制共享的 AnimationLibrary 并把每段循环动画的关键帧值按相位循环平移：时间轴不变、
+# 周期不变，只是每个人从步态周期的不同位置开始，且不改上游 CC0 VRMA 重定向出来的对侧步态。
+func _phase_npc_anims(ap: AnimationPlayer, phase: float) -> void:
+	if ap == null:
+		return
+	var lib := ap.get_animation_library("")
+	if lib == null:
+		return
+	var nl := lib.duplicate() as AnimationLibrary
+	for sn in nl.get_animation_list():
+		var a := nl.get_animation(sn) as Animation
+		if a == null:
+			continue
+		var cp := a.duplicate() as Animation
+		for tr in range(cp.get_track_count()):
+			var n := cp.track_get_key_count(tr)
+			if n < 4:
+				continue
+			var sh := int(roundf(phase * float(n))) % n
+			if sh == 0:
+				continue
+			var vals := []
+			for k in range(n):
+				vals.append(cp.track_get_key_value(tr, k))
+			for k in range(n):
+				cp.track_set_key_value(tr, k, vals[(k + sh) % n])
+		nl.remove_animation(sn)
+		nl.add_animation(sn, cp)
+	ap.remove_animation_library("")
+	ap.add_animation_library("", nl)
+
 # 每个 NPC 要自己的步频与 xfade：和玩家一样是 BlendTree(TimeScale -> StateMachine)，
 # 但只有 idle / walk 两态（站桩、巡逻），走图上的过渡保证不是硬切姿态。
 func _npc_anim_tree(root: Node3D, ap: AnimationPlayer) -> Dictionary:
@@ -1192,7 +1228,9 @@ func _tint_npc_scene(sc: Node3D, col: Color) -> Array:
 
 # 一次解析出 6 个独立骨架实例；玩家自己仍用 master 场景，不复制。
 func _spawn_npcs(master: Node3D) -> void:
-	for def in _npc_defs():
+	var defs := _npc_defs()
+	for i in range(defs.size()):
+		var def: Dictionary = defs[i]
 		var root := Node3D.new()
 		root.name = "NPC_" + def.name
 		root.position = def.pos
@@ -1206,6 +1244,10 @@ func _spawn_npcs(master: Node3D) -> void:
 		root.add_child(sc)
 		var surf := _tint_npc_scene(sc, def.col)
 		var ap := sc.find_child("AnimationPlayer", true, false) as AnimationPlayer
+		# 先按实例拆相位再挂 AnimationTree：所有 tree 都在生成这一帧 active=true 从 t=0 起播，
+		# 共用 master 的 Animation 资源会让七个人同脚起落（看起来就是集体顺拐 / 齐步）。
+		if ap != null:
+			_phase_npc_anims(ap, NPC_GAIT_PHASES[i % NPC_GAIT_PHASES.size()])
 		var anim := _npc_anim_tree(root, ap) if ap != null else {}
 		var blob := _part(root, PlaneMesh.new(), _contact_shadow_mat(), Vector3(0, 0.02, 0), Vector3(1.4, 0.9, 1.0))
 		blob.rotation.x = -PI * 0.5
@@ -1231,7 +1273,8 @@ func _spawn_npcs(master: Node3D) -> void:
 			ba.add_child(prop)
 		npcs.append({"def": def, "root": root, "sc": sc, "surf": surf, "anim": anim,
 			"plate": plate, "name_l": name_l, "role_l": role_l, "ring": ring, "prop": prop,
-			"phase": float(npcs.size()) * 1.7, "patrol_t": 0.0, "speed": 0.0})
+			"phase": float(npcs.size()) * 1.7, "patrol_t": 0.0, "speed": 0.0,
+			"gait": NPC_GAIT_RATES[i % NPC_GAIT_RATES.size()]})
 	print("[megastructure-npc] spawned=%d bones=%d props=%d plates=%d" % [
 		npcs.size(), 511 if not npcs.is_empty() else 0,
 		npcs.filter(func(n): return n.prop != null).size(),
@@ -1309,7 +1352,8 @@ func _step_npcs(delta: float) -> void:
 				pb.travel(want)
 				anim.state = want
 			var ts := 1.0 if want == "idle" else clampf(speed / WALK_NOMINAL, 0.55, 1.2)
-			tree.set("parameters/scale/scale", ts)
+			# 步频略有差别，长时间运行也不会重新漂回同相位
+			tree.set("parameters/scale/scale", ts * n.gait)
 		# 靠近时转身看向玩家（交谈范围内），并让定向边缘光跟着各自朝向走
 		if dp < NPC_TALK_R:
 			var fy := atan2(figure_pos.x - root.position.x, figure_pos.z - root.position.z)
@@ -1338,6 +1382,48 @@ func _selfcheck_npc() -> void:
 	var tap_ok := _npc_tap(cam.unproject_position(npcs[0].root.position + Vector3(0, 1.5, 0)))
 	print("[megastructure-npc-check] count=%d trees=%d props=%d plates=%d tinted_surfaces=%d blocked_at_npc=%s blocked_far=%s tap_talk=%s near=%d state=%s" % [
 		npcs.size(), trees, props, plates, surf, before, far, tap_ok, npc_near, npcs[0].anim.state])
+	# 步态相位离散度：库必须是每实例独立资源，且 walk 首帧骨骼旋转值互不相同；
+	# 否则所有人仍会在同一帧从同一姿态起步（集体顺拐 / 齐步）。
+	var libs := {}
+	var phases := []
+	var rates := PackedStringArray()
+	for n in npcs:
+		var ap := (n.sc as Node3D).find_child("AnimationPlayer", true, false) as AnimationPlayer
+		if ap == null:
+			continue
+		var lib := ap.get_animation_library("")
+		if lib == null:
+			continue
+		libs[lib.get_instance_id()] = true
+		var w := lib.get_animation("walk") as Animation
+		if w != null and w.get_track_count() > 0 and w.track_get_key_count(0) > 0:
+			phases.append(str(w.track_get_key_value(0, 0)))
+		rates.append("%.2f" % (float(n.anim.tree.get("parameters/scale/scale")) if not n.anim.is_empty() else 0.0))
+	var distinct := {}
+	for v in phases:
+		distinct[v] = true
+	var player_lib := char_ap.get_animation_library("") if char_ap != null else null
+	var player_shared := player_lib != null and libs.has(player_lib.get_instance_id())
+	# 资源层拆开了还不够，量一下同一帧的真实骨架姿态：左右大腿四元数不该是同一组值
+	var poses := PackedStringArray()
+	var pose_seen := {}
+	for n in npcs:
+		var sk := (n.sc as Node3D).find_child("Skeleton3D", true, false) as Skeleton3D
+		if sk == null:
+			continue
+		var s := ""
+		for bn in ["J_Bip_C_Hips", "J_Bip_C_Spine", "J_Bip_L_UpperLeg", "J_Bip_R_UpperLeg"]:
+			var bi := sk.find_bone(bn)
+			if bi < 0:
+				continue
+			var q := sk.get_bone_pose_rotation(bi)
+			s += "%.3f,%.3f;" % [q.y, q.z]
+		poses.append(s)
+		pose_seen[s] = true
+	print("[megastructure-gait-check] libs=%d distinct_phase_values=%d/%d player_lib_shared=%s rates=%s" % [
+		libs.size(), distinct.size(), phases.size(), player_shared, ",".join(rates)])
+	print("[megastructure-gait-check] runtime_poses=%d distinct_leg_poses=%d samples=%s" % [
+		poses.size(), pose_seen.size(), ",".join(poses)])
 
 # 场景全是 MultiMesh 实例、没有物理碰撞体，所以按贴地实心体的 x/z 矩形做轻量阻挡。
 # 只列挡人的低空部分：巨环整条挂在 170m 以上高空，不列。
