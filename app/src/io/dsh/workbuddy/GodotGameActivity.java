@@ -64,11 +64,13 @@ public class GodotGameActivity extends GodotActivity {
     private static final String WB_FLOAT_W = "wb_float_w";
     private static final String WB_FLOAT_H = "wb_float_h";
     // 与 MainActivity 共用同一份偏好：v1 的 0.44 屏宽让 Web UI 图标缩到 44%，
-    // v2 接近整屏；v3 半屏；v4 起默认半高全宽，z 按宽度比算（全宽 z=1）并保留 0.7 下限。
+    // v2 接近整屏；v3 半屏；v4 半高全宽居中；v5 起贴顶，
+    // z 按宽度比算（全宽 z=1）并保留 0.7 下限。
     private static final String WB_FLOAT_V = "wb_float_size_v";
 
     private static final int EDGE_L = 1, EDGE_T = 2, EDGE_R = 4, EDGE_B = 8;
-    private static final int WB_TEXT_ZOOM = 130;
+    // 半高全宽窗口里 130% 占行太多，收到 120% 让对话区多显示几行；只作用于助手 WebView。
+    private static final int WB_TEXT_ZOOM = 120;
     private static final String GODOT_URL = "http://127.0.0.1:18082/";
 
     private float density;
@@ -564,15 +566,16 @@ public class GodotGameActivity extends GodotActivity {
         int mh = getResources().getDisplayMetrics().heightPixels;
         wbBarH = (int) (48 * d);
         android.content.SharedPreferences p = getSharedPreferences(FAB_PREFS, MODE_PRIVATE);
-        // 默认半高全宽：宽度贴满屏幕、高度取一半并垂直居中；与 MainActivity 同键同版本。
+        // 默认半高全宽贴顶：宽度贴满屏幕、高度取一半、贴屏幕上边；
+        // 与 MainActivity 同键同版本。
         final int defW = mw;
         final int defH = mh / 2;
         final int defX = 0;
-        final int defY = (mh - defH) / 2;
-        if (p.getInt(WB_FLOAT_V, 1) < 4) {
+        final int defY = 0;
+        if (p.getInt(WB_FLOAT_V, 1) < 5) {
             p.edit().putInt(WB_FLOAT_W, defW).putInt(WB_FLOAT_H, defH)
                     .putInt(WB_FLOAT_X, defX).putInt(WB_FLOAT_Y, defY)
-                    .putInt(WB_FLOAT_V, 4).apply();
+                    .putInt(WB_FLOAT_V, 5).apply();
         }
         wbW = p.getInt(WB_FLOAT_W, defW);
         wbH = p.getInt(WB_FLOAT_H, defH);

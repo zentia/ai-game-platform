@@ -71,8 +71,8 @@ public class MainActivity extends Activity {
     private static final String WB_FLOAT_W = "wb_float_w";
     private static final String WB_FLOAT_H = "wb_float_h";
     // 浮窗默认尺寸的版本：v1 的 0.44 屏宽会把 WebView 缩到 z≈0.44，Web UI 图标只有
-    // 正常大小的 44%，极难点；v2 默认接近整屏竖屏；v3 半屏；v4 起默认半高全宽
-    // （w=sw、h=sh/2、贴左右边、垂直居中）。升级时一次性迁移旧偏好值，
+    // 正常大小的 44%，极难点；v2 默认接近整屏竖屏；v3 半屏；v4 半高全宽居中；
+    // v5 起半高全宽贴顶（w=sw、h=sh/2、x=y=0）。升级时一次性迁移旧偏好值，
     // 用户之后手动四边拖缩放仍照常持久化。
     private static final String WB_FLOAT_V = "wb_float_size_v";
     private FrameLayout wbFloat;
@@ -112,8 +112,9 @@ public class MainActivity extends Activity {
     private boolean actionModeActive = false;
     private ValueCallback<Uri[]> filePathCallback;
     private static final int REQ_FILE_CHOOSER = 1001;
-    /** WorkBuddy Web UI 的文字缩放：CLI 页面按桌面字号排版，手机上偏小；只作用于 AI 助手的 WebView。 */
-    private static final int WB_TEXT_ZOOM = 130;
+    /** WorkBuddy Web UI 的文字缩放：CLI 页面按桌面字号排版，手机上偏小；只作用于 AI 助手的 WebView。
+     *  半高全宽窗口里 130% 占行太多，收到 120% 让对话区多显示几行。 */
+    private static final int WB_TEXT_ZOOM = 120;
     private static final String GODOT_URL = "http://127.0.0.1:18082/";
     private static final String GODOT_GAMES_URL = GODOT_URL + "__games";
     private static final String GODOT_BACK_URL = GODOT_URL + "__workbuddy";
@@ -406,16 +407,17 @@ public class MainActivity extends Activity {
         final int sw = getResources().getDisplayMetrics().widthPixels;
         final int sh = getResources().getDisplayMetrics().heightPixels;
         android.content.SharedPreferences p = getSharedPreferences(FAB_PREFS, MODE_PRIVATE);
-        // 默认半高全宽：宽度贴满屏幕、高度取一半并垂直居中。
-        // 全宽时 z=1（见 applyFloatLayout），Web UI 按正常屏幕宽度排版、图标不缩放。
+        // 默认半高全宽贴顶：宽度贴满屏幕、高度取一半、贴屏幕上边，
+        // 下半屏留给键盘，输入框不被盖住。全宽时 z=1（见 applyFloatLayout），
+        // Web UI 按正常屏幕宽度排版、图标不缩放。
         final int defW = sw;
         final int defH = sh / 2;
         final int defX = 0;
-        final int defY = (sh - defH) / 2;
-        if (p.getInt(WB_FLOAT_V, 1) < 4) {
+        final int defY = 0;
+        if (p.getInt(WB_FLOAT_V, 1) < 5) {
             p.edit().putInt(WB_FLOAT_W, defW).putInt(WB_FLOAT_H, defH)
                     .putInt(WB_FLOAT_X, defX).putInt(WB_FLOAT_Y, defY)
-                    .putInt(WB_FLOAT_V, 4).apply();
+                    .putInt(WB_FLOAT_V, 5).apply();
         }
         wbFloatW = p.getInt(WB_FLOAT_W, defW);
         wbFloatH = p.getInt(WB_FLOAT_H, defH);
