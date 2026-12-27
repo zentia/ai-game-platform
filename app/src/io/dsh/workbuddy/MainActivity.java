@@ -560,7 +560,7 @@ public class MainActivity extends Activity {
         if (a == android.view.MotionEvent.ACTION_MOVE) {
             int mw = getResources().getDisplayMetrics().widthPixels;
             int mh = getResources().getDisplayMetrics().heightPixels;
-            final int minW = (int) (240 * d), minH = (int) (200 * d);
+            final int minW = (int) (160 * d), minH = (int) (200 * d);
             final int pad = (int) (12 * d);
             int l = floatStartX, t = floatStartY;
             int r = floatStartX + floatStartW, b = floatStartY + floatStartH;
@@ -624,7 +624,8 @@ public class MainActivity extends Activity {
             android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
             int mw = dm.widthPixels, mh = dm.heightPixels;
             float dd = dm.density;
-            wbFloatW = Math.max((int) (240 * dd), Math.min(wbFloatW, mw - (int) (12 * dd)));
+            // 下限要小于默认半屏宽度（常见 360dp 宽屏幕的半屏是 180dp），否则默认会被顶回 240dp。
+            wbFloatW = Math.max((int) (160 * dd), Math.min(wbFloatW, mw - (int) (12 * dd)));
             wbFloatH = Math.max((int) (200 * dd), Math.min(wbFloatH, mh - (int) (12 * dd)));
             // AI 助手的竖屏由屏幕方向决定（见 syncFloatOrientation），不再靠把浮窗
             // 自身收成 mh:mw 窄条：那只改了浮窗宽高比，屏幕依旧是横屏。

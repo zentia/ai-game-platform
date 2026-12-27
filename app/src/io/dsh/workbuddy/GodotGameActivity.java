@@ -799,7 +799,7 @@ public class GodotGameActivity extends GodotActivity {
                 if (a == android.view.MotionEvent.ACTION_MOVE) {
                     int mw = getResources().getDisplayMetrics().widthPixels;
                     int mh = getResources().getDisplayMetrics().heightPixels;
-                    final int minW = (int) (240 * density), minH = (int) (200 * density);
+                    final int minW = (int) (160 * density), minH = (int) (200 * density);
                     final int pad = (int) (12 * density);
                     int l = dragStartX, t = dragStartY;
                     int r = dragStartX + dragStartW, b = dragStartY + dragStartH;
@@ -834,7 +834,8 @@ public class GodotGameActivity extends GodotActivity {
         float d = density;
         int sw = getResources().getDisplayMetrics().widthPixels;
         int sh = getResources().getDisplayMetrics().heightPixels;
-        wbW = Math.max((int) (240 * d), Math.min(wbW, sw - (int) (12 * d)));
+        // 下限小于默认半屏宽度，避免 360dp 宽屏幕上把 180dp 的半屏顶成 240dp。
+        wbW = Math.max((int) (160 * d), Math.min(wbW, sw - (int) (12 * d)));
         wbH = Math.max((int) (200 * d), Math.min(wbH, sh - (int) (12 * d)));
         // AI 助手的竖屏由屏幕方向决定（见 syncAssistantOrientation），不再靠把浮窗
         // 自身收成 sh:sw 窄条：那只改了浮窗宽高比，屏幕依旧是横屏。
