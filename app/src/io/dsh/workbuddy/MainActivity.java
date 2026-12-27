@@ -71,8 +71,9 @@ public class MainActivity extends Activity {
     private static final String WB_FLOAT_W = "wb_float_w";
     private static final String WB_FLOAT_H = "wb_float_h";
     // 浮窗默认尺寸的版本：v1 的 0.44 屏宽会把 WebView 缩到 z≈0.44，Web UI 图标只有
-    // 正常大小的 44%，极难点；v2 默认接近整屏竖屏；v3 起默认半屏（宽高各一半、居中）。
-    // 升级时一次性迁移旧偏好值，用户之后手动四边拖缩放仍照常持久化。
+    // 正常大小的 44%，极难点；v2 默认接近整屏竖屏；v3 半屏；v4 起默认半高全宽
+    // （w=sw、h=sh/2、贴左右边、垂直居中）。升级时一次性迁移旧偏好值，
+    // 用户之后手动四边拖缩放仍照常持久化。
     private static final String WB_FLOAT_V = "wb_float_size_v";
     private FrameLayout wbFloat;
     private LinearLayout wbFloatBar;
@@ -405,16 +406,16 @@ public class MainActivity extends Activity {
         final int sw = getResources().getDisplayMetrics().widthPixels;
         final int sh = getResources().getDisplayMetrics().heightPixels;
         android.content.SharedPreferences p = getSharedPreferences(FAB_PREFS, MODE_PRIVATE);
-        // 默认半屏：宽高各取屏幕一半并居中。z 下限 0.7 让 Web UI 在半屏窗口里仍按
-        // ≥70% 绘制，不会因窗口变小又退回 44% 的小图标（见 applyFloatLayout）。
-        final int defW = sw / 2;
+        // 默认半高全宽：宽度贴满屏幕、高度取一半并垂直居中。
+        // 全宽时 z=1（见 applyFloatLayout），Web UI 按正常屏幕宽度排版、图标不缩放。
+        final int defW = sw;
         final int defH = sh / 2;
-        final int defX = (sw - defW) / 2;
+        final int defX = 0;
         final int defY = (sh - defH) / 2;
-        if (p.getInt(WB_FLOAT_V, 1) < 3) {
+        if (p.getInt(WB_FLOAT_V, 1) < 4) {
             p.edit().putInt(WB_FLOAT_W, defW).putInt(WB_FLOAT_H, defH)
                     .putInt(WB_FLOAT_X, defX).putInt(WB_FLOAT_Y, defY)
-                    .putInt(WB_FLOAT_V, 3).apply();
+                    .putInt(WB_FLOAT_V, 4).apply();
         }
         wbFloatW = p.getInt(WB_FLOAT_W, defW);
         wbFloatH = p.getInt(WB_FLOAT_H, defH);
@@ -561,7 +562,7 @@ public class MainActivity extends Activity {
             int mw = getResources().getDisplayMetrics().widthPixels;
             int mh = getResources().getDisplayMetrics().heightPixels;
             final int minW = (int) (160 * d), minH = (int) (200 * d);
-            final int pad = (int) (12 * d);
+            final int pad = 0; // 右/下边可拖到屏幕边缘，默认全宽窗口才能还原
             int l = floatStartX, t = floatStartY;
             int r = floatStartX + floatStartW, b = floatStartY + floatStartH;
             int dx = (int) (e.getRawX() - floatRawX);
@@ -624,8 +625,8 @@ public class MainActivity extends Activity {
             android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
             int mw = dm.widthPixels, mh = dm.heightPixels;
             float dd = dm.density;
-            // 下限要小于默认半屏宽度（常见 360dp 宽屏幕的半屏是 180dp），否则默认会被顶回 240dp。
-            wbFloatW = Math.max((int) (160 * dd), Math.min(wbFloatW, mw - (int) (12 * dd)));
+            // 下限小于默认半屏宽度（160dp），上限放开到整屏宽，否则全宽默认会被削掉 12dp。
+            wbFloatW = Math.max((int) (160 * dd), Math.min(wbFloatW, mw));
             wbFloatH = Math.max((int) (200 * dd), Math.min(wbFloatH, mh - (int) (12 * dd)));
             // AI 助手的竖屏由屏幕方向决定（见 syncFloatOrientation），不再靠把浮窗
             // 自身收成 mh:mw 窄条：那只改了浮窗宽高比，屏幕依旧是横屏。
@@ -648,9 +649,9 @@ public class MainActivity extends Activity {
         FrameLayout.LayoutParams wlp = (FrameLayout.LayoutParams) web.getLayoutParams();
         int sw = getResources().getDisplayMetrics().widthPixels;
         int sh = getResources().getDisplayMetrics().heightPixels;
-        // 下限 0.7：半屏窗口若按 0.44 缩放，Web UI 图标会退回原来的小点。
-        float z = floating ? Math.max(0.7f, Math.min(1f, Math.min(
-                (float) wbFloatW / sw, (float) (wbFloatH - wbFloatBarH) / sh))) : 1f;
+        // 只按宽度比缩放：全宽窗口 z=1，Web UI 按正常屏幕宽度排版、图标保持原尺寸；
+        // 高度只是窗口内容区高度，不该反过来把整页缩小。下限 0.7 防止手动缩窄时图标变小点。
+        float z = floating ? Math.max(0.7f, Math.min(1f, (float) wbFloatW / sw)) : 1f;
         // 布局视口放大到 1/z，再用 View 缩放回 z：页面按整页尺寸排版、绘制铺满浮窗。
         wlp.width = floating ? (int) (wbFloatW / z) : -1;
         wlp.height = floating ? (int) ((wbFloatH - wbFloatBarH) / z) : -1;

@@ -64,7 +64,7 @@ public class GodotGameActivity extends GodotActivity {
     private static final String WB_FLOAT_W = "wb_float_w";
     private static final String WB_FLOAT_H = "wb_float_h";
     // 与 MainActivity 共用同一份偏好：v1 的 0.44 屏宽让 Web UI 图标缩到 44%，
-    // v2 改成接近整屏竖屏；v3 起默认半屏（宽高各一半、居中），z 下限 0.7 保住图标尺寸。
+    // v2 接近整屏；v3 半屏；v4 起默认半高全宽，z 按宽度比算（全宽 z=1）并保留 0.7 下限。
     private static final String WB_FLOAT_V = "wb_float_size_v";
 
     private static final int EDGE_L = 1, EDGE_T = 2, EDGE_R = 4, EDGE_B = 8;
@@ -564,15 +564,15 @@ public class GodotGameActivity extends GodotActivity {
         int mh = getResources().getDisplayMetrics().heightPixels;
         wbBarH = (int) (48 * d);
         android.content.SharedPreferences p = getSharedPreferences(FAB_PREFS, MODE_PRIVATE);
-        // 默认半屏：宽高各取屏幕一半并居中；与 MainActivity 的偏好键/迁移版本保持一致。
-        final int defW = mw / 2;
+        // 默认半高全宽：宽度贴满屏幕、高度取一半并垂直居中；与 MainActivity 同键同版本。
+        final int defW = mw;
         final int defH = mh / 2;
-        final int defX = (mw - defW) / 2;
+        final int defX = 0;
         final int defY = (mh - defH) / 2;
-        if (p.getInt(WB_FLOAT_V, 1) < 3) {
+        if (p.getInt(WB_FLOAT_V, 1) < 4) {
             p.edit().putInt(WB_FLOAT_W, defW).putInt(WB_FLOAT_H, defH)
                     .putInt(WB_FLOAT_X, defX).putInt(WB_FLOAT_Y, defY)
-                    .putInt(WB_FLOAT_V, 3).apply();
+                    .putInt(WB_FLOAT_V, 4).apply();
         }
         wbW = p.getInt(WB_FLOAT_W, defW);
         wbH = p.getInt(WB_FLOAT_H, defH);
@@ -800,7 +800,7 @@ public class GodotGameActivity extends GodotActivity {
                     int mw = getResources().getDisplayMetrics().widthPixels;
                     int mh = getResources().getDisplayMetrics().heightPixels;
                     final int minW = (int) (160 * density), minH = (int) (200 * density);
-                    final int pad = (int) (12 * density);
+                    final int pad = 0; // 右/下边可拖到屏幕边缘，默认全宽窗口才能还原
                     int l = dragStartX, t = dragStartY;
                     int r = dragStartX + dragStartW, b = dragStartY + dragStartH;
                     int dx = (int) (e.getRawX() - dragRawX);
@@ -834,8 +834,8 @@ public class GodotGameActivity extends GodotActivity {
         float d = density;
         int sw = getResources().getDisplayMetrics().widthPixels;
         int sh = getResources().getDisplayMetrics().heightPixels;
-        // 下限小于默认半屏宽度，避免 360dp 宽屏幕上把 180dp 的半屏顶成 240dp。
-        wbW = Math.max((int) (160 * d), Math.min(wbW, sw - (int) (12 * d)));
+        // 下限小于默认半屏宽度，上限放开到整屏宽，否则全宽默认会被削掉 12dp。
+        wbW = Math.max((int) (160 * d), Math.min(wbW, sw));
         wbH = Math.max((int) (200 * d), Math.min(wbH, sh - (int) (12 * d)));
         // AI 助手的竖屏由屏幕方向决定（见 syncAssistantOrientation），不再靠把浮窗
         // 自身收成 sh:sw 窄条：那只改了浮窗宽高比，屏幕依旧是横屏。
@@ -851,8 +851,8 @@ public class GodotGameActivity extends GodotActivity {
         wbTitle.setText(wbMin ? "AI 助手（已收起）" : "AI 助手");
         for (View handle : wbHandles) handle.setVisibility(wbMin ? View.GONE : View.VISIBLE);
 
-        // 下限 0.7 与 MainActivity 一致：半屏窗口不把 Web UI 图标缩回 44%。
-        float z = Math.max(0.7f, Math.min(1f, Math.min((float) wbW / sw, (float) (wbH - wbBarH) / sh)));
+        // 与 MainActivity 一致：只按宽度比缩放，全宽 z=1；下限 0.7 保住手动缩窄时的图标尺寸。
+        float z = Math.max(0.7f, Math.min(1f, (float) wbW / sw));
         FrameLayout.LayoutParams wlp = (FrameLayout.LayoutParams) wbWeb.getLayoutParams();
         wlp.width = (int) (wbW / z);
         wlp.height = (int) ((wbH - wbBarH) / z);
