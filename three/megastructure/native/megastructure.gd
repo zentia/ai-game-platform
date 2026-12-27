@@ -1465,6 +1465,8 @@ var mount_speed := 0.0
 var mount_state := "idle"
 var mount_parts := 0
 var mount_check := false
+var mount_stay := false            # --wb-mount-stay：持续骑乘，回归「上马后被 NPC 卡死」
+var mount_stay_pos: Vector3
 var mount_off := false             # --wb-mount-off：A/B 基线，完全不生成坐骑
 var mount_frames := 0
 var mount_reported := false
@@ -1947,6 +1949,32 @@ func _blocked(p: Vector3) -> bool:
 			return true
 	return false
 
+# 骑乘时体型放大到 MOUNT_R，巡逻 NPC 的圆判定会把正面与左右分轴一起封死；
+# 于是推着摇杆却每帧都从 _step_player 的「正面顶住」分支 return，位移 / 步态 /
+# 相机同时冻结（画面看起来就是「上马后卡死」）。沿最近阻挡圆的切线滑出去脱困。
+func _npc_slide(from: Vector3, dir: Vector3, step: float) -> Vector3:
+	var r := MOUNT_R + NPC_R
+	var best := Vector3.ZERO
+	var best_d := 1e20
+	for n in npcs:
+		var q: Vector3 = n.root.position
+		var v := Vector2(from.x - q.x, from.z - q.z)
+		var d := v.length()
+		if d > r * 2.2 or d < 0.001:
+			continue
+		var out := Vector3(v.x / d, 0.0, v.y / d)
+		var tangent := Vector3(-out.z, 0.0, out.x)
+		if tangent.dot(dir) < 0.0:
+			tangent = -tangent
+		# 先退出圆外再沿切线走一步，避免 NPC 巡逻走进玩家身上把人钉在圆内
+		var cand := Vector3(q.x, from.y, q.z) + out * (r + 0.08) + tangent * step
+		if _blocked(cand):
+			continue
+		if d < best_d:
+			best_d = d
+			best = cand
+	return best
+
 # 左摇杆接管方向：按相机 yaw 拆成 forward / right（上推前进、右推向右）。
 # 不推时保持原本的极慢自动漫游，继续朝 face_yaw 走 —— 巨构的尺度标尺不能站死。
 # 人物朝移动方向平滑转身，相机 yaw 独立（MMO 手感）；暂停时世界时间与移动一起停。
@@ -1984,11 +2012,18 @@ func _step_player(delta: float) -> void:
 		elif absf(dir.z) > 0.01 and not _blocked(sz):
 			np = sz
 		else:
+			# 坐骑体型大，NPC 圆判定会把正面与两侧同时封死：沿阻挡圆切线滑出去，
+			# 否则推着摇杆一直 0 m/s，坐骑步态与相机也一起冻结（上马后「卡死」）。
+			if mount_riding:
+				var slide := _npc_slide(figure_pos, dir, step)
+				if slide != Vector3.ZERO:
+					np = slide
 			# 正面顶住：摇杆推墙就顶着（MMO 正常行为），自动漫游则掉头沿墙走，
 			# 免得尺度标尺站死、基线画面变 static
-			if v.length() <= STICK_DEAD:
-				face_yaw += 2.4 * delta
-			return
+			if _blocked(np):
+				if v.length() <= STICK_DEAD:
+					face_yaw += 2.4 * delta
+				return
 	figure_pos = np
 	# 用实际位移算速度：撞墙顶住 / 沿墙滑动时步态与状态机都跟着变，不会原地踏步
 	move_speed = (figure_pos - before).length() / maxf(delta, 0.0001)
@@ -2670,6 +2705,9 @@ func _selfcheck_stick() -> void:
 			npc_off = true
 		elif a == "--wb-mount":
 			mount_check = true
+		elif a == "--wb-mount-stay":
+			mount_check = true
+			mount_stay = true
 		elif a == "--wb-mount-off":
 			mount_off = true
 
@@ -2749,10 +2787,16 @@ func _process(delta: float) -> void:
 				_stick_drag(-3, mp)
 			elif mount_frames == 26:
 				_selfcheck_mount()
-			elif mount_frames >= 30:
+			elif mount_frames >= 30 and not mount_stay:
 				_stick_release(-3)
 				_toggle_ride()
 				mount_reported = true
+			if mount_stay and mount_frames == 30:
+				mount_stay_pos = figure_pos
+			elif mount_stay and mount_frames == 60:
+				var moved := mount_stay_pos.distance_to(figure_pos)
+				print("[megastructure-mount-slide] moved=%.2f stuck=%s speed=%.2f state=%s pos=%s" % [
+					moved, moved < 1.0, mount_speed, mount_state, str(figure_pos)])
 	if npc_check:
 		npc_frames += 1
 	if npc_check and not npc_reported and npc_frames >= 12 and npcs.size() == 6:

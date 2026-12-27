@@ -873,14 +873,14 @@ A/B 拆开看：`shadow=1.0` 关掉立面图只留 CSM 收窄时色数 270、std
 f120 429→481）。高度雾仍保持 `fog_height=8` / `fog_height_density=0.0022`：
 试过抬到 14 / 26，画面指标几乎不变，就没有引入无谓的参数改动。
 
-`native.pck` 95408B、md5 `4906e9fab158f2bd860b50d3161e7c39`（含修好冷启动的 `boot.gdc`
+`native.pck` 96336B、md5 `efd1b7d2d34aaeebedbf0753492d1869`（含修好冷启动的 `boot.gdc`
 与 MMO 操控 + 自动漫游 + 碰撞 + 混凝土纹理 + 光照图烘焙 + 立面阴影烘焙 +
 近场 CSM + CC0 二游 VRM 角色加载 + 卡通渲染管线（MToon 赛璐璐分级 / 法线图 /
 定向冷暖边缘光 / 彩色逐 UV 宽度描边 / 硬质件高光）+ AnimationTree 动画状态机 +
 六名原创荣耀式英雄 NPC + 逐实例步态相位 + 云鹿坐骑系统（loft 曲面 / MToon 同链 /
 trot·gallop 步态 / 骑姿 / 相机跟距）+ 程序化人形回落版内置脚本），与
 `18082/megastructure/native.pck` 一致；`18082/megastructure/megastructure.gd` 与本地源码 md5
-`32d7bae9c17e34376897bd6923448b7c` 一致；
+`cf3fd41d9d183c50ee5b35778507bb3b` 一致；
 `18082/megastructure/walker.glb` 9,082,248B、md5
 `8b91f30b37b79e63a53487e4827592ca`，与 `buildWalker()` 复现结果一致
 （比上一版大是因为补进了 8 张法线图与 4 张描边宽度图）。
@@ -1137,3 +1137,47 @@ Xvfb / Mesa llvmpipe 60 帧实渲（`godot-shot.mjs --godot-args "--wb-mount --w
 `[megastructure-facade] lit=35777/65536`、`[megastructure-char] bytes=9082248 bones=511`、
 `[megastructure-npc] spawned=6`、`[megastructure-anim] xfade=0.22` 全部与基线一致，
 原有几何 / 烘焙 / 角色 / NPC / 渲染链没有回归。
+
+## 「召唤上马就卡死」：骑乘碰撞死锁
+
+用户上马后画面整个冻住。先用 `--wb-mount-stay` 持续骑乘钩子（不下马、推满摇杆）
+在 Xvfb 里复现，不是看代码猜的：每帧探针显示
+`walking=true stick=(0, -1) riding=true speed=0.00 blocked_next=true`
+且 `pos=(14, 0, 30.95083)`、`mount_t=3.98`、`cam.position` 连续几十帧完全不变，
+日志无任何 `SCRIPT ERROR`。
+
+根因是**碰撞与步态共用 `move_speed` 的连锁死锁**：
+- 骑乘把 `_blocked()` 的半径从 `PLAYER_R` 放大到 `MOUNT_R=1.35`，NPC 圆判定阈值变成
+  `1.35 + NPC_R(0.95) = 2.30`；街口巡逻 NPC「霜裁」在 `(10,0,30)` 沿 x 踱步到 12.6 时，
+  正好把 `(14, ~30.6)` 的下一帧位置封住；位移步长 `WALK_SPEED * MOUNT_SPEED_MUL / 12 = 0.56m`
+  又大于剩余间隙，分轴滑动的 x / z 两条候选同样落在圆内。
+- 于是每帧都走 `_step_player()` 的「摇杆推墙就顶着」分支直接 `return`，
+  `move_speed` 留在帧首的 `0`；`_step_mount()` 取 `mount_speed = move_speed` 判定 `idle`，
+  不再推进 `mount_t`，躯干起伏、四肢、鬃尾、脚下环全停；相机跟着 `figure_pos` 也不动。
+  角色 `AnimationTree` 本来就被 `_apply_rider_pose()` 冻结，所以**画面里所有会动的东西
+  同时停住**，主观就是「卡死」，而不是被墙挡住的正常顶墙感（顶墙时云海与 NPC 仍在动）。
+- 巡逻 NPC 的相位只有 `t*0.35`，要十几秒才挪开；静止 NPC 则永远脱不了困。
+
+修法：`_npc_slide(from, dir, step)` 找最近的阻挡 NPC 圆，先沿径向退到
+`MOUNT_R + NPC_R + 0.08` 之外，再沿与来向同侧的切线走一步，并复用 `_blocked()` 复核候选；
+`_step_player()` 在分轴滑动都失败时优先用它给 `np`，只有**仍然**被挡才 `return`。
+这样骑手贴着 NPC 绕过去而不是被钉住，位移照旧按 `(figure_pos - before)/delta` 实测，
+`mount_speed` 与步态自然恢复。改动只在 `mount_riding` 分支，非骑乘路径逐字不动。
+
+新增 `--wb-mount-stay` 长期回归钩子（召唤 → 上马 → 推满摇杆 → 不下马，第 30/60 帧比较位移）：
+
+```
+# 修前
+[megastructure-mount-stay] frame=30 fps=0.64 riding=true speed=0.00 mt=3.98 pos=(14, 0, 30.95083) cam=(14, 4.805773, 43.34726)
+[megastructure-mount-stay] frame=60 fps=0.69 riding=true speed=0.00 mt=3.98 pos=(14, 0, 30.95083) cam=(14, 4.805773, 43.34726)
+# 修后
+[megastructure-mount-slide] moved=16.68 stuck=false speed=6.67 state=gallop pos=(14.33946, 0, 13.82046)
+```
+
+`moved=16.68m` 且 `state=gallop`，即 30→60 帧持续按 6.67 m/s 前进、没有再被圆判定钉住。
+`--wb-mount` 原有自检（`summon` / `ride` / `mount-check` / `dismount`）、
+`[megastructure-toon-check] outline_mats=229`、`--wb-collide` 的
+`wall final=(-240.5436, 0, -59.13023) inside=0 past_wall=0` /
+`body final=(-262.4489, 0, -105.1302) inside=0` 全部不变；
+`--wb-mount-off` 基线 f20 与修前逐像素比只有 567 / 3,686,400 个通道差（0.015%，
+渲染噪声量级），非骑乘画面没有回归。pck 探针仍能读到全部 `MOUNT_*` 常量与坐骑方法。
