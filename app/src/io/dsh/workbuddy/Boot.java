@@ -890,25 +890,6 @@ public final class Boot {
         return new int[] { dm.widthPixels, dm.heightPixels };
     }
 
-    /** 刘海 / 状态栏顶部安全区：标题栏按钮要避开，浮窗本身仍从 y=0 铺到真实屏幕顶部。 */
-    public static int cutoutTop(android.app.Activity a) {
-        if (Build.VERSION.SDK_INT >= 30) {
-            android.view.WindowInsets in =
-                    a.getWindowManager().getCurrentWindowMetrics().getWindowInsets();
-            android.graphics.Insets i = in.getInsets(
-                    android.view.WindowInsets.Type.displayCutout()
-                            | android.view.WindowInsets.Type.statusBars());
-            return Math.max(0, i.top);
-        }
-        if (Build.VERSION.SDK_INT >= 28 && a.getWindow().peekDecorView() != null) {
-            android.view.WindowInsets in = a.getWindow().getDecorView().getRootWindowInsets();
-            if (in != null && in.getDisplayCutout() != null) {
-                return Math.max(0, in.getDisplayCutout().getSafeInsetTop());
-            }
-        }
-        return 0;
-    }
-
     /** 沉浸式真全屏：窗口铺到刘海与系统栏背后，两个 Activity 用同一套设置。 */
     public static void setupFullscreen(android.app.Activity a) {
         android.view.Window win = a.getWindow();

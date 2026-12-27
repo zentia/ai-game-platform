@@ -82,7 +82,7 @@ public class MainActivity extends Activity {
     private TextView wbFloatTitle;
     private boolean wbFloatVisible = false;
     private boolean wbFloatMin = false;
-    private int wbFloatX, wbFloatY, wbFloatW, wbFloatH, wbFloatBarH, wbCutoutTop;
+    private int wbFloatX, wbFloatY, wbFloatW, wbFloatH, wbFloatBarH;
     // 浮窗打开时把屏幕锁成竖屏之前记下的游戏方向；MIN_VALUE 表示当前没锁。
     private int savedFloatOrientation = Integer.MIN_VALUE;
     private float floatRawX, floatRawY;
@@ -114,9 +114,9 @@ public class MainActivity extends Activity {
     private boolean actionModeActive = false;
     private ValueCallback<Uri[]> filePathCallback;
     private static final int REQ_FILE_CHOOSER = 1001;
-    /** WorkBuddy Web UI 的文字缩放：CLI 页面按桌面字号排版，手机上偏小；只作用于 AI 助手的 WebView。
-     *  半高全宽窗口里 130% 占行太多，逐档收到 100%（WebView 原生字号）让对话区多显示几行。 */
-    private static final int WB_TEXT_ZOOM = 100;
+    /** WorkBuddy Web UI 的文字缩放：CLI 页面按桌面字号排版，手机上偏小；只作用于 AI 助手的 WebView.
+     *  半高全宽窗口里 130% 占行太多，逐档收到 90%（比 WebView 原生字号再小一档）让对话区多显示几行。 */
+    private static final int WB_TEXT_ZOOM = 90;
     private static final String GODOT_URL = "http://127.0.0.1:18082/";
     private static final String GODOT_GAMES_URL = GODOT_URL + "__games";
     private static final String GODOT_BACK_URL = GODOT_URL + "__workbuddy";
@@ -183,8 +183,7 @@ public class MainActivity extends Activity {
         // 之前按 imeBottom 给 root 加底部 padding，键盘弹出时 WebView 被压短、输入框上移；
         // 而返回给子 View 的 ime inset 又被归零，收起键盘时拿不到变化事件，padding 卡住不复位。
         // 现在 padding 恒为 0（每次 inset 分发都显式重置），IME inset 继续归零；
-        // 刘海顶部安全区由浮窗标题栏和整页 WebView 的 topMargin 在原生层避让，
-        // 不依赖 WebView 的 CSS env(safe-area-inset-*)（没有 viewport-fit=cover 时拿不到）。
+        // 刘海背后也照常铺内容，不为挖孔留白（用户明确不要为刘海让位）。
         root.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
             @Override
             public WindowInsets onApplyWindowInsets(View v, WindowInsets insets) {
@@ -231,9 +230,8 @@ public class MainActivity extends Activity {
         setContentView(root);
         // getInsetsController() 依赖已安装的 DecorView，必须等 setContentView 之后再隐藏系统栏
         hideSystemBars();
-        // DecorView 装好后 WindowInsets / WindowMetrics 才稳定，再取一次真实边界与安全区，
+        // DecorView 装好后 WindowMetrics 才稳定，再按真实窗口边界重算一次默认形态，
         // 修正 createWorkbuddyFloat() 在 onCreate 早期拿到的初始值。
-        refreshCutout();
         resetDefaultFloatRect(false);
 
         Intent svc = new Intent(this, ServerService.class);
@@ -412,24 +410,6 @@ public class MainActivity extends Activity {
     private int realW() { return Boot.realWindowBounds(this)[0]; }
     private int realH() { return Boot.realWindowBounds(this)[1]; }
 
-    /** 方向变化后刘海会换边，标题栏高度和左右缩放把手都要按新安全区重算。 */
-    private void refreshCutout() {
-        wbCutoutTop = Boot.cutoutTop(this);
-        wbFloatBarH = (int) (48 * getResources().getDisplayMetrics().density) + wbCutoutTop;
-        if (wbFloatBar != null) {
-            wbFloatBar.setPadding(0, wbCutoutTop, 0, 0);
-            FrameLayout.LayoutParams bp = (FrameLayout.LayoutParams) wbFloatBar.getLayoutParams();
-            bp.height = wbFloatBarH;
-            wbFloatBar.requestLayout();
-        }
-        for (View handle : wbFloatHandles) {
-            FrameLayout.LayoutParams hp = (FrameLayout.LayoutParams) handle.getLayoutParams();
-            int hg = hp.gravity & Gravity.HORIZONTAL_GRAVITY_MASK;
-            if (hg == Gravity.LEFT || hg == Gravity.RIGHT) hp.topMargin = wbFloatBarH;
-        }
-        if (wbFloat != null) wbFloat.requestLayout();
-    }
-
     /** 默认形态按当前真实窗口重算；用户手动拖过之后就不动，只做钳位。 */
     private void resetDefaultFloatRect(boolean force) {
         android.content.SharedPreferences p = getSharedPreferences(FAB_PREFS, MODE_PRIVATE);
@@ -443,9 +423,9 @@ public class MainActivity extends Activity {
     /** AI 助手悬浮容器：标题栏拖动移窗、四边与右下角拖动缩放（Android 自由窗口式）、可收起/关闭。 */
     private FrameLayout createWorkbuddyFloat() {
         final float d = getResources().getDisplayMetrics().density;
-        // 标题栏整体仍在 y=0，但按钮压到刘海/状态栏安全区下面，避免挖孔挡住收起/关闭。
-        final int cutout = wbCutoutTop = Boot.cutoutTop(this);
-        wbFloatBarH = (int) (48 * d) + cutout;
+        // 标题栏直接贴在 y=0 的真实屏幕顶部，不为刘海/状态栏留安全区（用户明确不要为刘海让位），
+        // 省下的高度全部给对话区。
+        wbFloatBarH = (int) (48 * d);
         final int sw = realW();
         final int sh = realH();
         android.content.SharedPreferences p = getSharedPreferences(FAB_PREFS, MODE_PRIVATE);
@@ -481,7 +461,6 @@ public class MainActivity extends Activity {
         barBg.setColor(0xFF243252);
         barBg.setCornerRadii(new float[] {14*d,14*d,14*d,14*d,0,0,0,0});
         wbFloatBar.setBackground(barBg);
-        wbFloatBar.setPadding(0, cutout, 0, 0);
         wbFloatBar.setVisibility(View.GONE);
         box.addView(wbFloatBar, new FrameLayout.LayoutParams(-1, wbFloatBarH, Gravity.TOP));
 
@@ -659,7 +638,6 @@ public class MainActivity extends Activity {
         // configChanges 里声明了 orientation|screenSize，锁方向不重建 Activity；
         // 横屏游戏里弹出助手会锁竖屏，这里按新真实窗口把默认半高全宽贴顶形态重算一遍，
         // 否则会留着横屏时存下的宽高。用户手动拖过/缩过则只做钳位。
-        refreshCutout();
         resetDefaultFloatRect(false);
         applyFloatLayout();
         bumpFab();
@@ -703,8 +681,8 @@ public class MainActivity extends Activity {
         // 布局视口放大到 1/z，再用 View 缩放回 z：页面按整页尺寸排版、绘制铺满浮窗。
         wlp.width = floating ? (int) (wbFloatW / z) : -1;
         wlp.height = floating ? (int) ((wbFloatH - wbFloatBarH) / z) : -1;
-        // 整页模式没有标题栏，但窗口已铺到刘海背后，页面内容仍要避开顶部安全区。
-        wlp.topMargin = floating && !wbFloatMin ? wbFloatBarH : (floating ? 0 : wbCutoutTop);
+        // 不为刘海留白：整页模式标题栏隐藏，页面直接从 y=0 铺起。
+        wlp.topMargin = floating && !wbFloatMin ? wbFloatBarH : 0;
         web.setPivotX(0);
         web.setPivotY(0);
         web.setScaleX(z);
@@ -1386,7 +1364,7 @@ public class MainActivity extends Activity {
         super.onActivityResult(requestCode, resultCode, data);
     }
 
-    /** 真全屏：隐藏状态栏 / 导航栏，窗口仍铺到刘海背后（由标题栏的 cutoutTop 避让）。 */
+    /** 真全屏：隐藏状态栏 / 导航栏，窗口与标题栏直接铺到刘海背后（不为刘海让位）。 */
     private void setupFullscreen() { Boot.setupFullscreen(this); }
 
     private void hideSystemBars() { Boot.hideSystemBars(this); }
