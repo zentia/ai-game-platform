@@ -64,9 +64,12 @@ public class GodotGameActivity extends GodotActivity {
     private static final String WB_FLOAT_W = "wb_float_w";
     private static final String WB_FLOAT_H = "wb_float_h";
     // 与 MainActivity 共用同一份偏好：v1 的 0.44 屏宽让 Web UI 图标缩到 44%，
-    // v2 接近整屏；v3 半屏；v4 半高全宽居中；v5 起贴顶，
+    // v2 接近整屏；v3 半屏；v4 半高全宽居中；v5 贴顶；
+    // v6 起尺寸基于真实窗口边界（全面屏）并在方向变化时重算默认形态。
     // z 按宽度比算（全宽 z=1）并保留 0.7 下限。
     private static final String WB_FLOAT_V = "wb_float_size_v";
+    /** true 表示还是默认半高全宽贴顶形态；用户拖过/缩过就置 false，方向变化不再覆盖。 */
+    private static final String WB_FLOAT_DEFAULT = "wb_float_is_default";
 
     private static final int EDGE_L = 1, EDGE_T = 2, EDGE_R = 4, EDGE_B = 8;
     // 半高全宽窗口里 130% 占行太多，逐档收到 100%（原生字号）让对话区多显示几行；只作用于助手 WebView。
@@ -86,7 +89,7 @@ public class GodotGameActivity extends GodotActivity {
     private TextView wbTitle;
     private LinearLayout wbBar;
     private final List<View> wbHandles = new ArrayList<View>();
-    private int wbX, wbY, wbW, wbH, wbBarH;
+    private int wbX, wbY, wbW, wbH, wbBarH, wbCutoutTop;
     private boolean wbMin;
     private float dragRawX, dragRawY;
     private int dragStartX, dragStartY, dragStartW, dragStartH;
@@ -115,6 +118,11 @@ public class GodotGameActivity extends GodotActivity {
     protected void onCreate(Bundle savedInstanceState) {
         installCrashLog();
         super.onCreate(savedInstanceState);
+        // Godot 引擎自己不全屏时，content(android.R.id.content) 会缩在状态栏/导航栏之间，
+        // 浮窗 y=0 就落在状态栏下面；和 MainActivity 一样铺到刘海与系统栏背后，
+        // 浮窗几何才能用真实窗口边界做坐标系。
+        Boot.setupFullscreen(this);
+        Boot.hideSystemBars(this);
         density = getResources().getDisplayMetrics().density;
         voice = new VoiceInput(this);
         addOverlay();
@@ -123,6 +131,13 @@ public class GodotGameActivity extends GodotActivity {
         // 切后台就会被系统连 Godot 引擎一起杀掉。startForegroundService 对已运行服务是幂等的。
         startServiceChain();
         markLifecycle("GodotGameActivity.onCreate");
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        // 系统栏被下拉滑出后重新隐藏，保证 content 高度与真实窗口边界一致。
+        if (hasFocus) Boot.hideSystemBars(this);
     }
 
     @Override
@@ -177,9 +192,13 @@ public class GodotGameActivity extends GodotActivity {
         // 但屏幕尺寸变了，浮窗/☰/面板要按新的屏幕尺寸重新钳位；
         // 助手已经开着时用户手动转到横屏，也要在这里补上竖屏锁。
         syncAssistantOrientation(wbBox != null);
+        // 横屏游戏里弹出助手会锁竖屏，这里按新真实窗口把默认半高全宽贴顶形态重算一遍，
+        // 否则会留着横屏时存下的宽高。用户手动拖过/缩过则只做钳位。
+        refreshCutout();
+        resetDefaultWbRect(false);
         applyWorkbuddyLayout();
-        int mw = getResources().getDisplayMetrics().widthPixels;
-        int mh = getResources().getDisplayMetrics().heightPixels;
+        int mw = realW();
+        int mh = realH();
         if (fab != null) {
             FrameLayout.LayoutParams fp = (FrameLayout.LayoutParams) fab.getLayoutParams();
             fp.leftMargin = Math.max(0, Math.min(mw - fab.getWidth(), fp.leftMargin));
@@ -302,8 +321,8 @@ public class GodotGameActivity extends GodotActivity {
         final float d = density;
         FrameLayout content = content();
         final int size = (int) (60 * d);
-        int mw = getResources().getDisplayMetrics().widthPixels;
-        int mh = getResources().getDisplayMetrics().heightPixels;
+        int mw = realW();
+        int mh = realH();
 
         fab = new TextView(this);
         fab.setText("☰");
@@ -339,8 +358,8 @@ public class GodotGameActivity extends GodotActivity {
                     float dy = e.getRawY() - fabRawY;
                     if (!fabDragged && Math.abs(dx) + Math.abs(dy) < 12) return true;
                     fabDragged = true;
-                    int maxX = getResources().getDisplayMetrics().widthPixels - v.getWidth();
-                    int maxY = getResources().getDisplayMetrics().heightPixels - v.getHeight();
+                    int maxX = realW() - v.getWidth();
+                    int maxY = realH() - v.getHeight();
                     lp.leftMargin = Math.max(0, Math.min(maxX, (int) (fabStartX + dx)));
                     lp.topMargin = Math.max(0, Math.min(maxY, (int) (fabStartY + dy)));
                     v.requestLayout();
@@ -363,7 +382,7 @@ public class GodotGameActivity extends GodotActivity {
         // 按钮变多后给面板一个有界高度，内部滚动，横屏也不会顶出屏幕。
         FrameLayout.LayoutParams pp = new FrameLayout.LayoutParams(
                 (int) (240 * d),
-                (int) Math.min(400 * d, getResources().getDisplayMetrics().heightPixels * 0.85f),
+                (int) Math.min(400 * d, realH() * 0.85f),
                 Gravity.TOP | Gravity.START);
         content.addView(panel, pp);
         panel.setVisibility(View.GONE);
@@ -546,8 +565,8 @@ public class GodotGameActivity extends GodotActivity {
         }
         FrameLayout.LayoutParams fp = (FrameLayout.LayoutParams) fab.getLayoutParams();
         FrameLayout.LayoutParams pp = (FrameLayout.LayoutParams) panel.getLayoutParams();
-        int mw = getResources().getDisplayMetrics().widthPixels;
-        int mh = getResources().getDisplayMetrics().heightPixels;
+        int mw = realW();
+        int mh = realH();
         pp.leftMargin = Math.max(0, Math.min(mw - pp.width, fp.leftMargin + fab.getWidth() - pp.width));
         pp.topMargin = Math.max(0, Math.min(mh - pp.height,
                 fp.topMargin + fab.getHeight() + (int) (8 * density)));
@@ -558,29 +577,66 @@ public class GodotGameActivity extends GodotActivity {
 
     // ---------------------------------------------------------------- WorkBuddy 浮窗
 
+    /** 全面屏下 getResources().getDisplayMetrics() 是应用可用区（扣掉状态栏/导航栏），
+     *  不是窗口真实边界；浮窗几何、z 缩放、拖动钳位一律用真实边界做坐标系。 */
+    private int realW() { return Boot.realWindowBounds(this)[0]; }
+    private int realH() { return Boot.realWindowBounds(this)[1]; }
+
+    /** 方向变化后刘海会换边，标题栏高度和左右缩放把手都要按新安全区重算。 */
+    private void refreshCutout() {
+        wbCutoutTop = Boot.cutoutTop(this);
+        wbBarH = (int) (48 * density) + wbCutoutTop;
+        if (wbBar != null) {
+            wbBar.setPadding(0, wbCutoutTop, 0, 0);
+            FrameLayout.LayoutParams bp = (FrameLayout.LayoutParams) wbBar.getLayoutParams();
+            bp.height = wbBarH;
+            wbBar.requestLayout();
+        }
+        for (View handle : wbHandles) {
+            FrameLayout.LayoutParams hp = (FrameLayout.LayoutParams) handle.getLayoutParams();
+            int hg = hp.gravity & Gravity.HORIZONTAL_GRAVITY_MASK;
+            if (hg == Gravity.LEFT || hg == Gravity.RIGHT) hp.topMargin = wbBarH;
+        }
+        if (wbBox != null) wbBox.requestLayout();
+    }
+
+    /** 默认形态按当前真实窗口重算；用户手动拖过之后就不动，只做钳位。 */
+    private void resetDefaultWbRect(boolean force) {
+        android.content.SharedPreferences p = getSharedPreferences(FAB_PREFS, MODE_PRIVATE);
+        if (!force && !p.getBoolean(WB_FLOAT_DEFAULT, true)) return;
+        int w = realW(), h = realH() / 2;
+        wbW = w; wbH = h; wbX = 0; wbY = 0;
+        p.edit().putInt(WB_FLOAT_W, w).putInt(WB_FLOAT_H, h)
+                .putInt(WB_FLOAT_X, 0).putInt(WB_FLOAT_Y, 0).apply();
+    }
+
     /** 点「AI助手」才创建 WebView；再点一次或点 ✕ 就 destroy 掉，把内存还回去。 */
     private void toggleWorkbuddy() {
         if (wbBox != null) { closeWorkbuddy(); return; }
         float d = density;
-        int mw = getResources().getDisplayMetrics().widthPixels;
-        int mh = getResources().getDisplayMetrics().heightPixels;
-        wbBarH = (int) (48 * d);
+        int mw = realW();
+        int mh = realH();
+        // 标题栏整体仍在 y=0，按钮压到刘海/状态栏安全区下面，避免挖孔挡住收起/关闭。
+        wbCutoutTop = Boot.cutoutTop(this);
+        wbBarH = (int) (48 * d) + wbCutoutTop;
         android.content.SharedPreferences p = getSharedPreferences(FAB_PREFS, MODE_PRIVATE);
-        // 默认半高全宽贴顶：宽度贴满屏幕、高度取一半、贴屏幕上边；
+        // 默认半高全宽贴顶：宽度贴满真实窗口、高度取真实窗口的一半、贴屏幕上边；
         // 与 MainActivity 同键同版本。
         final int defW = mw;
         final int defH = mh / 2;
         final int defX = 0;
         final int defY = 0;
-        if (p.getInt(WB_FLOAT_V, 1) < 5) {
+        if (p.getInt(WB_FLOAT_V, 1) < 6) {
             p.edit().putInt(WB_FLOAT_W, defW).putInt(WB_FLOAT_H, defH)
                     .putInt(WB_FLOAT_X, defX).putInt(WB_FLOAT_Y, defY)
-                    .putInt(WB_FLOAT_V, 5).apply();
+                    .putBoolean(WB_FLOAT_DEFAULT, true)
+                    .putInt(WB_FLOAT_V, 6).apply();
         }
         wbW = p.getInt(WB_FLOAT_W, defW);
         wbH = p.getInt(WB_FLOAT_H, defH);
         wbX = p.getInt(WB_FLOAT_X, defX);
         wbY = p.getInt(WB_FLOAT_Y, defY);
+        resetDefaultWbRect(false);
 
         wbBox = new FrameLayout(this);
         GradientDrawable bg = new GradientDrawable();
@@ -626,6 +682,7 @@ public class GodotGameActivity extends GodotActivity {
         barBg.setColor(0xFF243252);
         barBg.setCornerRadii(new float[] {14*d,14*d,14*d,14*d,0,0,0,0});
         wbBar.setBackground(barBg);
+        wbBar.setPadding(0, wbCutoutTop, 0, 0);
         wbBox.addView(wbBar, new FrameLayout.LayoutParams(-1, wbBarH, Gravity.TOP));
 
         wbTitle = new TextView(this);
@@ -644,8 +701,8 @@ public class GodotGameActivity extends GodotActivity {
                     return true;
                 }
                 if (a == android.view.MotionEvent.ACTION_MOVE) {
-                    int sw = getResources().getDisplayMetrics().widthPixels;
-                    int sh = getResources().getDisplayMetrics().heightPixels;
+                    int sw = realW();
+                    int sh = realH();
                     wbX = Math.max(0, Math.min(sw - Math.min(wbW, sw / 3),
                             (int) (dragStartX + e.getRawX() - dragRawX)));
                     wbY = Math.max(0, Math.min(sh - wbBarH,
@@ -800,8 +857,8 @@ public class GodotGameActivity extends GodotActivity {
                     return true;
                 }
                 if (a == android.view.MotionEvent.ACTION_MOVE) {
-                    int mw = getResources().getDisplayMetrics().widthPixels;
-                    int mh = getResources().getDisplayMetrics().heightPixels;
+                    int mw = realW();
+                    int mh = realH();
                     final int minW = (int) (160 * density), minH = (int) (200 * density);
                     final int pad = 0; // 右/下边可拖到屏幕边缘，默认全宽窗口才能还原
                     int l = dragStartX, t = dragStartY;
@@ -828,15 +885,16 @@ public class GodotGameActivity extends GodotActivity {
     private void saveWbRect() {
         getSharedPreferences(FAB_PREFS, MODE_PRIVATE).edit()
                 .putInt(WB_FLOAT_X, wbX).putInt(WB_FLOAT_Y, wbY)
-                .putInt(WB_FLOAT_W, wbW).putInt(WB_FLOAT_H, wbH).apply();
+                .putInt(WB_FLOAT_W, wbW).putInt(WB_FLOAT_H, wbH)
+                .putBoolean(WB_FLOAT_DEFAULT, false).apply();
     }
 
     /** 与 MainActivity 的 applyFloatLayout 同一套：布局视口放大 1/z，再 View 缩放回 z。 */
     private void applyWorkbuddyLayout() {
         if (wbBox == null || wbWeb == null) return;
         float d = density;
-        int sw = getResources().getDisplayMetrics().widthPixels;
-        int sh = getResources().getDisplayMetrics().heightPixels;
+        int sw = realW();
+        int sh = realH();
         // 下限小于默认半屏宽度，上限放开到整屏宽，否则全宽默认会被削掉 12dp。
         wbW = Math.max((int) (160 * d), Math.min(wbW, sw));
         wbH = Math.max((int) (200 * d), Math.min(wbH, sh - (int) (12 * d)));

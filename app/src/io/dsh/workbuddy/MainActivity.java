@@ -72,15 +72,17 @@ public class MainActivity extends Activity {
     private static final String WB_FLOAT_H = "wb_float_h";
     // 浮窗默认尺寸的版本：v1 的 0.44 屏宽会把 WebView 缩到 z≈0.44，Web UI 图标只有
     // 正常大小的 44%，极难点；v2 默认接近整屏竖屏；v3 半屏；v4 半高全宽居中；
-    // v5 起半高全宽贴顶（w=sw、h=sh/2、x=y=0）。升级时一次性迁移旧偏好值，
-    // 用户之后手动四边拖缩放仍照常持久化。
+    // v5 半高全宽贴顶；v6 起尺寸基于真实窗口边界（全面屏），并在方向变化时重算默认形态。
+    // 升级时一次性迁移旧偏好值，用户之后手动四边拖缩放仍照常持久化。
     private static final String WB_FLOAT_V = "wb_float_size_v";
+    /** true 表示还是默认半高全宽贴顶形态；用户拖过/缩过就置 false，方向变化不再覆盖。 */
+    private static final String WB_FLOAT_DEFAULT = "wb_float_is_default";
     private FrameLayout wbFloat;
     private LinearLayout wbFloatBar;
     private TextView wbFloatTitle;
     private boolean wbFloatVisible = false;
     private boolean wbFloatMin = false;
-    private int wbFloatX, wbFloatY, wbFloatW, wbFloatH, wbFloatBarH;
+    private int wbFloatX, wbFloatY, wbFloatW, wbFloatH, wbFloatBarH, wbCutoutTop;
     // 浮窗打开时把屏幕锁成竖屏之前记下的游戏方向；MIN_VALUE 表示当前没锁。
     private int savedFloatOrientation = Integer.MIN_VALUE;
     private float floatRawX, floatRawY;
@@ -180,8 +182,9 @@ public class MainActivity extends Activity {
         // 真全屏：不为已隐藏的系统栏 / 刘海留白，内容铺满整屏。
         // 之前按 imeBottom 给 root 加底部 padding，键盘弹出时 WebView 被压短、输入框上移；
         // 而返回给子 View 的 ime inset 又被归零，收起键盘时拿不到变化事件，padding 卡住不复位。
-        // 现在 padding 恒为 0（每次 inset 分发都显式重置），IME inset 继续归零，
-        // systemBars / displayCutout 原样下发由 CSS env(safe-area-inset-*) 避让。
+        // 现在 padding 恒为 0（每次 inset 分发都显式重置），IME inset 继续归零；
+        // 刘海顶部安全区由浮窗标题栏和整页 WebView 的 topMargin 在原生层避让，
+        // 不依赖 WebView 的 CSS env(safe-area-inset-*)（没有 viewport-fit=cover 时拿不到）。
         root.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
             @Override
             public WindowInsets onApplyWindowInsets(View v, WindowInsets insets) {
@@ -228,6 +231,10 @@ public class MainActivity extends Activity {
         setContentView(root);
         // getInsetsController() 依赖已安装的 DecorView，必须等 setContentView 之后再隐藏系统栏
         hideSystemBars();
+        // DecorView 装好后 WindowInsets / WindowMetrics 才稳定，再取一次真实边界与安全区，
+        // 修正 createWorkbuddyFloat() 在 onCreate 早期拿到的初始值。
+        refreshCutout();
+        resetDefaultFloatRect(false);
 
         Intent svc = new Intent(this, ServerService.class);
         if (Build.VERSION.SDK_INT >= 26) startForegroundService(svc); else startService(svc);
@@ -400,24 +407,60 @@ public class MainActivity extends Activity {
         return sb.toString();
     }
 
+    /** 全面屏下 getResources().getDisplayMetrics() 是应用可用区（扣掉状态栏/导航栏），
+     *  不是窗口真实边界；浮窗几何、z 缩放、拖动钳位一律用真实边界做坐标系。 */
+    private int realW() { return Boot.realWindowBounds(this)[0]; }
+    private int realH() { return Boot.realWindowBounds(this)[1]; }
+
+    /** 方向变化后刘海会换边，标题栏高度和左右缩放把手都要按新安全区重算。 */
+    private void refreshCutout() {
+        wbCutoutTop = Boot.cutoutTop(this);
+        wbFloatBarH = (int) (48 * getResources().getDisplayMetrics().density) + wbCutoutTop;
+        if (wbFloatBar != null) {
+            wbFloatBar.setPadding(0, wbCutoutTop, 0, 0);
+            FrameLayout.LayoutParams bp = (FrameLayout.LayoutParams) wbFloatBar.getLayoutParams();
+            bp.height = wbFloatBarH;
+            wbFloatBar.requestLayout();
+        }
+        for (View handle : wbFloatHandles) {
+            FrameLayout.LayoutParams hp = (FrameLayout.LayoutParams) handle.getLayoutParams();
+            int hg = hp.gravity & Gravity.HORIZONTAL_GRAVITY_MASK;
+            if (hg == Gravity.LEFT || hg == Gravity.RIGHT) hp.topMargin = wbFloatBarH;
+        }
+        if (wbFloat != null) wbFloat.requestLayout();
+    }
+
+    /** 默认形态按当前真实窗口重算；用户手动拖过之后就不动，只做钳位。 */
+    private void resetDefaultFloatRect(boolean force) {
+        android.content.SharedPreferences p = getSharedPreferences(FAB_PREFS, MODE_PRIVATE);
+        if (!force && !p.getBoolean(WB_FLOAT_DEFAULT, true)) return;
+        int w = realW(), h = realH() / 2;
+        wbFloatW = w; wbFloatH = h; wbFloatX = 0; wbFloatY = 0;
+        p.edit().putInt(WB_FLOAT_W, w).putInt(WB_FLOAT_H, h)
+                .putInt(WB_FLOAT_X, 0).putInt(WB_FLOAT_Y, 0).apply();
+    }
+
     /** AI 助手悬浮容器：标题栏拖动移窗、四边与右下角拖动缩放（Android 自由窗口式）、可收起/关闭。 */
     private FrameLayout createWorkbuddyFloat() {
         final float d = getResources().getDisplayMetrics().density;
-        wbFloatBarH = (int) (48 * d);
-        final int sw = getResources().getDisplayMetrics().widthPixels;
-        final int sh = getResources().getDisplayMetrics().heightPixels;
+        // 标题栏整体仍在 y=0，但按钮压到刘海/状态栏安全区下面，避免挖孔挡住收起/关闭。
+        final int cutout = wbCutoutTop = Boot.cutoutTop(this);
+        wbFloatBarH = (int) (48 * d) + cutout;
+        final int sw = realW();
+        final int sh = realH();
         android.content.SharedPreferences p = getSharedPreferences(FAB_PREFS, MODE_PRIVATE);
-        // 默认半高全宽贴顶：宽度贴满屏幕、高度取一半、贴屏幕上边，
+        // 默认半高全宽贴顶：宽度贴满真实窗口、高度取真实窗口的一半、贴屏幕上边，
         // 下半屏留给键盘，输入框不被盖住。全宽时 z=1（见 applyFloatLayout），
         // Web UI 按正常屏幕宽度排版、图标不缩放。
         final int defW = sw;
         final int defH = sh / 2;
         final int defX = 0;
         final int defY = 0;
-        if (p.getInt(WB_FLOAT_V, 1) < 5) {
+        if (p.getInt(WB_FLOAT_V, 1) < 6) {
             p.edit().putInt(WB_FLOAT_W, defW).putInt(WB_FLOAT_H, defH)
                     .putInt(WB_FLOAT_X, defX).putInt(WB_FLOAT_Y, defY)
-                    .putInt(WB_FLOAT_V, 5).apply();
+                    .putBoolean(WB_FLOAT_DEFAULT, true)
+                    .putInt(WB_FLOAT_V, 6).apply();
         }
         wbFloatW = p.getInt(WB_FLOAT_W, defW);
         wbFloatH = p.getInt(WB_FLOAT_H, defH);
@@ -438,6 +481,7 @@ public class MainActivity extends Activity {
         barBg.setColor(0xFF243252);
         barBg.setCornerRadii(new float[] {14*d,14*d,14*d,14*d,0,0,0,0});
         wbFloatBar.setBackground(barBg);
+        wbFloatBar.setPadding(0, cutout, 0, 0);
         wbFloatBar.setVisibility(View.GONE);
         box.addView(wbFloatBar, new FrameLayout.LayoutParams(-1, wbFloatBarH, Gravity.TOP));
 
@@ -457,8 +501,8 @@ public class MainActivity extends Activity {
                     return true;
                 }
                 if (a == android.view.MotionEvent.ACTION_MOVE) {
-                    int mw = getResources().getDisplayMetrics().widthPixels;
-                    int mh = getResources().getDisplayMetrics().heightPixels;
+                    int mw = realW();
+                    int mh = realH();
                     wbFloatX = Math.max(0, Math.min(mw - Math.min(wbFloatW, mw / 3),
                             (int) (floatStartX + e.getRawX() - floatRawX)));
                     wbFloatY = Math.max(0, Math.min(mh - wbFloatBarH,
@@ -561,8 +605,8 @@ public class MainActivity extends Activity {
             return true;
         }
         if (a == android.view.MotionEvent.ACTION_MOVE) {
-            int mw = getResources().getDisplayMetrics().widthPixels;
-            int mh = getResources().getDisplayMetrics().heightPixels;
+            int mw = realW();
+            int mh = realH();
             final int minW = (int) (160 * d), minH = (int) (200 * d);
             final int pad = 0; // 右/下边可拖到屏幕边缘，默认全宽窗口才能还原
             int l = floatStartX, t = floatStartY;
@@ -588,7 +632,8 @@ public class MainActivity extends Activity {
     private void saveFloatRect() {
         getSharedPreferences(FAB_PREFS, MODE_PRIVATE).edit()
                 .putInt(WB_FLOAT_X, wbFloatX).putInt(WB_FLOAT_Y, wbFloatY)
-                .putInt(WB_FLOAT_W, wbFloatW).putInt(WB_FLOAT_H, wbFloatH).apply();
+                .putInt(WB_FLOAT_W, wbFloatW).putInt(WB_FLOAT_H, wbFloatH)
+                .putBoolean(WB_FLOAT_DEFAULT, false).apply();
     }
 
     /** 横屏/竖屏只看屏幕方向（Configuration.orientation），不看浮窗自身的宽高比。
@@ -612,7 +657,10 @@ public class MainActivity extends Activity {
     public void onConfigurationChanged(Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
         // configChanges 里声明了 orientation|screenSize，锁方向不重建 Activity；
-        // 屏幕尺寸变了要重新钳浮窗位置，必要时再补一次竖屏锁。
+        // 横屏游戏里弹出助手会锁竖屏，这里按新真实窗口把默认半高全宽贴顶形态重算一遍，
+        // 否则会留着横屏时存下的宽高。用户手动拖过/缩过则只做钳位。
+        refreshCutout();
+        resetDefaultFloatRect(false);
         applyFloatLayout();
         bumpFab();
     }
@@ -624,9 +672,8 @@ public class MainActivity extends Activity {
         // 浮窗位置/尺寸会持久化：横屏会话存下来的值在竖屏大厅可能完全落在屏幕外，
         // 于是点「AI助手」只关掉面板、看不到浮窗。每次布局都钳到当前屏幕并回写。
         if (floating) {
-            android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
-            int mw = dm.widthPixels, mh = dm.heightPixels;
-            float dd = dm.density;
+            int mw = realW(), mh = realH();
+            float dd = getResources().getDisplayMetrics().density;
             // 下限小于默认半屏宽度（160dp），上限放开到整屏宽，否则全宽默认会被削掉 12dp。
             wbFloatW = Math.max((int) (160 * dd), Math.min(wbFloatW, mw));
             wbFloatH = Math.max((int) (200 * dd), Math.min(wbFloatH, mh - (int) (12 * dd)));
@@ -649,15 +696,15 @@ public class MainActivity extends Activity {
             handle.setVisibility(floating && !wbFloatMin ? View.VISIBLE : View.GONE);
         }
         FrameLayout.LayoutParams wlp = (FrameLayout.LayoutParams) web.getLayoutParams();
-        int sw = getResources().getDisplayMetrics().widthPixels;
-        int sh = getResources().getDisplayMetrics().heightPixels;
+        int sw = realW();
         // 只按宽度比缩放：全宽窗口 z=1，Web UI 按正常屏幕宽度排版、图标保持原尺寸；
         // 高度只是窗口内容区高度，不该反过来把整页缩小。下限 0.7 防止手动缩窄时图标变小点。
         float z = floating ? Math.max(0.7f, Math.min(1f, (float) wbFloatW / sw)) : 1f;
         // 布局视口放大到 1/z，再用 View 缩放回 z：页面按整页尺寸排版、绘制铺满浮窗。
         wlp.width = floating ? (int) (wbFloatW / z) : -1;
         wlp.height = floating ? (int) ((wbFloatH - wbFloatBarH) / z) : -1;
-        wlp.topMargin = floating && !wbFloatMin ? wbFloatBarH : 0;
+        // 整页模式没有标题栏，但窗口已铺到刘海背后，页面内容仍要避开顶部安全区。
+        wlp.topMargin = floating && !wbFloatMin ? wbFloatBarH : (floating ? 0 : wbCutoutTop);
         web.setPivotX(0);
         web.setPivotY(0);
         web.setScaleX(z);
@@ -677,7 +724,10 @@ public class MainActivity extends Activity {
     /** 面板按钮：游戏页里弹出/收起悬浮 WorkBuddy，不再整页切走。 */
     private void toggleWorkbuddyFloat() {
         wbFloatVisible = !wbFloatVisible;
-        if (wbFloatVisible) wbFloatMin = false;
+        if (wbFloatVisible) {
+            wbFloatMin = false;
+            resetDefaultFloatRect(false);
+        }
         gamePanel.setVisibility(View.GONE);
         applyFloatLayout();
         bumpFab();
@@ -700,8 +750,8 @@ public class MainActivity extends Activity {
         int size = (int) (60 * d);
         FrameLayout.LayoutParams fp = new FrameLayout.LayoutParams(size, size, Gravity.TOP | Gravity.START);
         // 默认在右上方（避开底部输入框与顶部标题栏），位置可拖动并持久化。
-        int mw = getResources().getDisplayMetrics().widthPixels;
-        int mh = getResources().getDisplayMetrics().heightPixels;
+        int mw = realW();
+        int mh = realH();
         int defX = mw - size - (int) (20 * d);
         int defY = (int) (100 * d);
         android.content.SharedPreferences prefs = getSharedPreferences(FAB_PREFS, MODE_PRIVATE);
@@ -726,8 +776,8 @@ public class MainActivity extends Activity {
                     float dy = e.getRawY() - fabRawY;
                     if (!fabDragged && Math.abs(dx) + Math.abs(dy) < 12) return true;
                     fabDragged = true;
-                    int maxX = getResources().getDisplayMetrics().widthPixels - v.getWidth();
-                    int maxY = getResources().getDisplayMetrics().heightPixels - v.getHeight();
+                    int maxX = realW() - v.getWidth();
+                    int maxY = realH() - v.getHeight();
                     lp.leftMargin = Math.max(0, Math.min(maxX, (int) (fabStartX + dx)));
                     lp.topMargin = Math.max(0, Math.min(maxY, (int) (fabStartY + dy)));
                     v.requestLayout();
@@ -1336,53 +1386,16 @@ public class MainActivity extends Activity {
         super.onActivityResult(requestCode, resultCode, data);
     }
 
-    /** 真全屏：隐藏状态栏 / 导航栏，窗口仍铺到刘海背后（由 root 的 padding 避让）。 */
-    private void setupFullscreen() {
-        android.view.Window win = getWindow();
-        win.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
-        win.setStatusBarColor(Color.TRANSPARENT);
-        win.setNavigationBarColor(Color.TRANSPARENT);
-        if (Build.VERSION.SDK_INT >= 29) win.setNavigationBarContrastEnforced(false);
+    /** 真全屏：隐藏状态栏 / 导航栏，窗口仍铺到刘海背后（由标题栏的 cutoutTop 避让）。 */
+    private void setupFullscreen() { Boot.setupFullscreen(this); }
 
-        if (Build.VERSION.SDK_INT >= 30) {
-            win.setDecorFitsSystemWindows(false);
-            // 隐藏系统栏放到 setContentView 之后（此时 DecorView 才安装好）
-        } else {
-            applyLegacyImmersive();
-        }
-        if (Build.VERSION.SDK_INT >= 28) {
-            WindowManager.LayoutParams lp = win.getAttributes();
-            lp.layoutInDisplayCutoutMode =
-                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
-            win.setAttributes(lp);
-        }
-    }
-
-    private void hideSystemBars() {
-        // PhoneWindow.getInsetsController() 在 DecorView 未安装时会直接解引用 mDecor 抛 NPE
-        if (Build.VERSION.SDK_INT < 30 || getWindow().peekDecorView() == null) return;
-        android.view.WindowInsetsController c = getWindow().getInsetsController();
-        if (c == null) return;
-        c.setSystemBarsBehavior(
-                android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
-        c.hide(android.view.WindowInsets.Type.systemBars());
-    }
-
-    private void applyLegacyImmersive() {
-        getWindow().getDecorView().setSystemUiVisibility(
-                View.SYSTEM_UI_FLAG_LAYOUT_STABLE
-                | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
-                | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
-                | View.SYSTEM_UI_FLAG_FULLSCREEN
-                | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
-                | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
-    }
+    private void hideSystemBars() { Boot.hideSystemBars(this); }
 
     @Override
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
-        if (!hasFocus) return;
-        if (Build.VERSION.SDK_INT >= 30) hideSystemBars(); else applyLegacyImmersive();
+        // 系统栏被下拉滑出后要重新隐藏，否则 content 高度与真实窗口边界又对不上。
+        if (hasFocus) hideSystemBars();
     }
 
     /** 渲染进程消失后 WebView 实例不可再用，必须整个换掉并重新走一遍等待/加载 */

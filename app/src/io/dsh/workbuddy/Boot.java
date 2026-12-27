@@ -1,6 +1,7 @@
 package io.dsh.workbuddy;
 
 import android.content.Context;
+import android.os.Build;
 import android.util.Log;
 
 import java.io.BufferedReader;
@@ -870,6 +871,77 @@ public final class Boot {
             return n > 0 ? new String(buf, 0, n, StandardCharsets.UTF_8) : "";
         } catch (Throwable t) {
             return "";
+        }
+    }
+
+    // ---------------------------------------------------------------- 全面屏 / 真实窗口尺寸
+
+    /** 真实窗口边界（含状态栏 / 导航栏 / 刘海背后的区域）。
+     *  Resources.getDisplayMetrics() 给的是「应用可用区」，全面屏沉浸式下比真实窗口矮一截，
+     *  用它算半高浮窗会既不贴物理顶部、也到不了半高；Activity 的 content 在
+     *  setDecorFitsSystemWindows(false) 后正是按这套真实边界铺开的，两者必须用同一坐标系。 */
+    public static int[] realWindowBounds(android.app.Activity a) {
+        if (Build.VERSION.SDK_INT >= 30) {
+            android.graphics.Rect b = a.getWindowManager().getCurrentWindowMetrics().getBounds();
+            return new int[] { b.width(), b.height() };
+        }
+        android.util.DisplayMetrics dm = new android.util.DisplayMetrics();
+        a.getWindowManager().getDefaultDisplay().getRealMetrics(dm);
+        return new int[] { dm.widthPixels, dm.heightPixels };
+    }
+
+    /** 刘海 / 状态栏顶部安全区：标题栏按钮要避开，浮窗本身仍从 y=0 铺到真实屏幕顶部。 */
+    public static int cutoutTop(android.app.Activity a) {
+        if (Build.VERSION.SDK_INT >= 30) {
+            android.view.WindowInsets in =
+                    a.getWindowManager().getCurrentWindowMetrics().getWindowInsets();
+            android.graphics.Insets i = in.getInsets(
+                    android.view.WindowInsets.Type.displayCutout()
+                            | android.view.WindowInsets.Type.statusBars());
+            return Math.max(0, i.top);
+        }
+        if (Build.VERSION.SDK_INT >= 28 && a.getWindow().peekDecorView() != null) {
+            android.view.WindowInsets in = a.getWindow().getDecorView().getRootWindowInsets();
+            if (in != null && in.getDisplayCutout() != null) {
+                return Math.max(0, in.getDisplayCutout().getSafeInsetTop());
+            }
+        }
+        return 0;
+    }
+
+    /** 沉浸式真全屏：窗口铺到刘海与系统栏背后，两个 Activity 用同一套设置。 */
+    public static void setupFullscreen(android.app.Activity a) {
+        android.view.Window win = a.getWindow();
+        win.addFlags(android.view.WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
+        win.setStatusBarColor(android.graphics.Color.TRANSPARENT);
+        win.setNavigationBarColor(android.graphics.Color.TRANSPARENT);
+        if (Build.VERSION.SDK_INT >= 29) win.setNavigationBarContrastEnforced(false);
+        if (Build.VERSION.SDK_INT >= 30) win.setDecorFitsSystemWindows(false);
+        if (Build.VERSION.SDK_INT >= 28) {
+            android.view.WindowManager.LayoutParams lp = win.getAttributes();
+            lp.layoutInDisplayCutoutMode = android.view.WindowManager.LayoutParams
+                    .LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+            win.setAttributes(lp);
+        }
+    }
+
+    /** 隐藏系统栏；DecorView 未安装时（setContentView 之前）调用会 NPE，故先 peek。 */
+    public static void hideSystemBars(android.app.Activity a) {
+        if (Build.VERSION.SDK_INT >= 30 && a.getWindow().peekDecorView() != null) {
+            android.view.WindowInsetsController c = a.getWindow().getInsetsController();
+            if (c != null) {
+                c.setSystemBarsBehavior(android.view.WindowInsetsController
+                        .BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                c.hide(android.view.WindowInsets.Type.systemBars());
+            }
+        } else if (Build.VERSION.SDK_INT < 30) {
+            a.getWindow().getDecorView().setSystemUiVisibility(
+                    android.view.View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                            | android.view.View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                            | android.view.View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                            | android.view.View.SYSTEM_UI_FLAG_FULLSCREEN
+                            | android.view.View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                            | android.view.View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
         }
     }
 }
