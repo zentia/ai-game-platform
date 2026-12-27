@@ -880,8 +880,8 @@ f120 429→481）。高度雾仍保持 `fog_height=8` / `fog_height_density=0.00
 六名原创荣耀式英雄 NPC + 逐实例步态相位 + 程序化人形回落版内置脚本），与
 `18082/megastructure/native.pck` 一致；`18082/megastructure/megastructure.gd` 与本地源码 md5
 `b857dfd54277d843287dc18177f462af` 一致；
-`18082/megastructure/walker.glb` 9,080,932B、md5
-`48e43afd4635731d736202f576cd223c`，与 `buildWalker()` 复现结果一致
+`18082/megastructure/walker.glb` 9,082,248B、md5
+`8b91f30b37b79e63a53487e4827592ca`，与 `buildWalker()` 复现结果一致
 （比上一版大是因为补进了 8 张法线图与 4 张描边宽度图）。
 `three-watch.mjs` 会在源码/导出变化后自动部署并 bump `__build`，所以这次角色改动
 在手机上也会热重载生效（纹理与两张光照图是运行时生成的，pck 体积变化只来自 GDScript 代码
@@ -1006,3 +1006,53 @@ bbox 集中在人物肢体带 `[274,313,809,463]`…`[142,318,933,681]`，
 `wall final=(-240.5436, 0, -59.13023) inside=0 past_wall=0`、
 `body final=(-262.4489, 0, -105.1302) inside=0`，
 `[megastructure-anim] tree ready states=["idle", "walk", "run"] xfade=0.22` 不变。
+
+## run / walk 首尾帧闭环（VRMA 采样少一帧）
+
+用户指出「run 动画有问题，首尾帧没有循环起来」。量了源片段与产物，确实是独立第二个问题
+（与上面的同相位齐步无关）：`idle` 的 VRMA 首尾姿态完全相同（gap=0），
+`walk`/`run` 不闭合，且**不是动作本身变了，而是一个完整周期采样少了一帧**：
+
+| 片段 | 采样率 / 帧数 | 末帧时间 | 真实周期 | 首末姿态差 | 片段内相邻步长中位数 |
+| --- | --- | --- | --- | --- | --- |
+| idle | 30fps / 240 | 239/30 = 7.9667 | 8.0（首帧本身就是末帧） | 0 | — |
+| walk | 30fps / 24 | 23/30 = 0.7667 | 24/30 = 0.8 | 0.0814 | 0.0423 |
+| run | 24fps / 18 | 17/24 = 0.7083 | 18/24 = 0.75 | 0.0939 | 0.0965 |
+
+Godot 的 `Animation.length` 取末帧时间，`AnimationTree` 循环到 length 立刻回 `t=0`，
+所以循环点每次都跳一次姿态（run 最大 0.188 rad ≈ 10.8°、20 轨里 19 轨不闭合；
+walk 0.163 rad ≈ 9.3°、48 轨里 36 轨不闭合）。上一章说的「不要动
+`stage-megastructure-walker.mjs`」指的是**别改重定向数学**（180° Y 翻转那套），
+这里改的是导出时的采样闭环，两者不冲突。
+
+`buildWalker()` 在每条通道算出 `conv` 后，若首末值差 > 1e-4 就追加一帧
+`t = 末帧 + 均匀步长`、`值 = 首帧值`：时长回到真实周期 0.8 / 0.75s，
+最后一个插值步长与正常步长同量级，循环点既不跳也不顿；上游 VRMA 的 sha256 校验不动，
+四元数重定向、MToon extras、法线图 / 描边宽度图全部原样。
+
+验收：
+
+```
+# GLB 层：三段 gap>0.02 的通道数
+node /tmp/wb-loopcheck.mjs /tmp/wb-walker-repro.glb   # idle 0 / walk 9 / run 10
+node /tmp/wb-loopcheck.mjs /tmp/wb-walker-loop.glb    # idle 0 / walk 0 / run 0
+# Godot 运行时层：GLTFDocument 生成场景后读 AnimationPlayer
+LOOPRT anim=idle len=7.9667 tracks=49 nonclosed=0 worst=0.000000
+LOOPRT anim=run  len=0.7083 tracks=20 nonclosed=19 worst=0.187910   # 修前
+LOOPRT anim=walk len=0.7667 tracks=48 nonclosed=36 worst=0.162816   # 修前
+LOOPRT anim=run  len=0.7500 tracks=20 nonclosed=0 worst=0.000000    # 修后
+LOOPRT anim=walk len=0.8000 tracks=48 nonclosed=0 worst=0.000000    # 修后
+```
+
+对侧步态关系不受影响（统一栅格相关，修前 → 修后）：walk `对侧 L腿/R臂`
+0.770 → 0.758、`R腿/L臂` 0.732 → 0.724；run 0.698 → 0.712、0.507 → 0.482；
+`L同侧` 仍为负，没有把步态改成顺拐。Godot 导入后 `walk` 25 键 / `run` 24 键栅格均匀，
+`NPC_GAIT_PHASES` 的循环平移量随之变但仍 6 个互异，`[megastructure-gait-check]`
+仍 `libs=6 distinct_phase_values=6/6 player_lib_shared=false`、
+`runtime_poses=6 distinct_leg_poses=6`。`--wb-anim` 仍完整跑出
+`idle -> walk(1.60) / walk -> run(2.90) / run -> idle(0.00)`，
+`--wb-npc-check` / `--wb-toon-check` 逐字不变。闭环前后 40 帧实渲 A/B 差异仅 0.06%、
+bbox 集中在人物带、全图平均亮度不变。
+`WALK_NOMINAL=1.6` / `RUN_NOMINAL=2.9` 是设计上的名义速度（用于 `scale` 归一与移动
+`boost`），不是从片段周期反推的，所以没动；周期回到 0.8 / 0.75s 后 `scale=1` 的脚频
+比截短版慢 4% / 6%，这是修掉循环跳帧的必然结果，偏差在原有 `clampf` 范围内。

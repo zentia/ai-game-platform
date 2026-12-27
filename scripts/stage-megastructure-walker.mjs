@@ -405,9 +405,26 @@ export function buildWalker(vrmBuf, clips) {
                     return [-w[0] * scale, w[1] * scale, -w[2] * scale];
                 });
             } else continue;
-            duration = Math.max(duration, times.values.at(-1)?.[0] || 0);
-            const inAcc = addAccessor(times.values, times.type, times.n);
-            const outAcc = addAccessor(conv, vals.type, vals.n);
+            // 循环闭合：VRMA 的 walk/run 是「一个完整步态周期的等间隔采样，却省掉了 t=T
+            // 那一帧」。idle 240 帧 @30fps 到 239/30，末帧与首帧完全相同（gap=0）；
+            // walk 24 帧 @30fps 只到 23/30（真实周期 24/30=0.8s），首末差 0.0814；
+            // run 18 帧 @24fps 只到 17/24（真实周期 18/24=0.75s），首末差 0.0939，
+            // 而片段内相邻帧步长中位数 0.0965 —— 正好是少了一帧，不是动作变了。
+            // Godot 的 Animation.length 取末帧时间，循环到 length 立刻回到 t=0，
+            // 于是循环点会跳一次姿态。补上 t=T 的首帧值：时长回到真实周期，最后一帧
+            // 插值步长与正常步长同量级，不会在循环点顿一下；上游 VRMA 的 sha256 不动。
+            let outTimes = times.values, outVals = conv;
+            if (times.values.length > 2) {
+                const dt = times.values[1][0] - times.values[0][0];
+                const gap = Math.hypot(...conv.at(-1).map((x, k) => x - conv[0][k]));
+                if (dt > 0 && gap > 1e-4) {
+                    outTimes = [...times.values, [times.values.at(-1)[0] + dt]];
+                    outVals = [...conv, conv[0]];
+                }
+            }
+            duration = Math.max(duration, outTimes.at(-1)[0]);
+            const inAcc = addAccessor(outTimes, times.type, times.n);
+            const outAcc = addAccessor(outVals, vals.type, vals.n);
             samplers.push({ input: inAcc, output: outAcc, interpolation: s.interpolation || 'LINEAR' });
             chans.push({ sampler: samplers.length - 1, target: { node: humanBones[bone], path: c.target.path } });
             driven.add(bone);
