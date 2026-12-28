@@ -97,12 +97,24 @@ class JoystickLayer extends Control:
 const SETTINGS_FILE := "user://megastructure_settings.cfg"
 const DEFAULT_FPS := 30
 const FPS_CHOICES := [30, 45, 60, 90, 0]   # 0 = 不限制，跟随屏幕刷新率
+const SPEED_CHOICES := [1, 2, 4, 8]        # 移速倍率档位（加速功能）
+const FLY_STEP := 6.0                      # 每次点「升 / 降」改变的高度 m
+const FLY_MAX := 520.0                     # 飞行高度上限，与巨构量级一致
 var fps_cap: int = DEFAULT_FPS
+var speed_mul: int = 1
+var flying := false
+var fly_alt: float = 0.0
 var settings_btn: Button
 var settings_panel: Panel
 var settings_close_btn: Button
 var fps_value_label: Label
+var speed_value_label: Label
 var fps_buttons: Array = []
+var speed_buttons: Array = []
+var fly_btn: Button
+var fly_up_btn: Button
+var fly_down_btn: Button
+var boost_btn: Button
 
 var cam: Camera3D
 var hud: Label
@@ -2098,6 +2110,9 @@ func _build_blockers() -> void:
 	]
 
 func _blocked(p: Vector3) -> bool:
+	# 飞行时离开贴地层，建筑/NPC 的地面判定全部跳过（仍受世界边界钳制）
+	if flying:
+		return false
 	# 骑上坐骑后体型变大，碰撞半径要跟着走，否则鹿头会插进墙里
 	var r := MOUNT_R if mount_riding else PLAYER_R
 	for b in blockers:
@@ -2198,10 +2213,13 @@ func _step_player(delta: float) -> void:
 		dir = Vector3(sin(face_yaw), 0.0, cos(face_yaw))
 		speed = 1.0
 	face_yaw = lerp_angle(face_yaw, atan2(dir.x, dir.z), clampf(delta * 8.0, 0.0, 1.0))
-	var step := WALK_SPEED * delta * speed * boost * (MOUNT_SPEED_MUL if mount_riding else 1.0)
+	var step := WALK_SPEED * delta * speed * boost * float(speed_mul) \
+		* (MOUNT_SPEED_MUL if mount_riding else 1.0)
 	var np := figure_pos + dir * step
 	np.x = clampf(np.x, -2400.0, 2400.0)
 	np.z = clampf(np.z, -2400.0, 2400.0)
+	# 飞行高度由「升 / 降」按钮给的目标值平滑插值，点一次 +6m / -6m 不会瞬移。
+	np.y = lerpf(figure_pos.y, fly_alt, clampf(delta * 3.0, 0.0, 1.0))
 	if _blocked(np):
 		# 先试沿墙滑动（分轴），撞角也不会卡死
 		var sx := figure_pos + Vector3(dir.x, 0.0, 0.0) * step
@@ -2224,8 +2242,10 @@ func _step_player(delta: float) -> void:
 					face_yaw += 2.4 * delta
 				return
 	figure_pos = np
-	# 用实际位移算速度：撞墙顶住 / 沿墙滑动时步态与状态机都跟着变，不会原地踏步
-	move_speed = (figure_pos - before).length() / maxf(delta, 0.0001)
+	# 用实际水平位移算速度：撞墙顶住 / 沿墙滑动时步态与状态机都跟着变，
+	# 且飞行升降的 y 变化不会被误读成奔跑速度。
+	move_speed = Vector2(figure_pos.x - before.x, figure_pos.z - before.z).length() \
+		/ maxf(delta, 0.0001)
 	if figure_halo != null:
 		figure_halo.p = figure_pos + Vector3(0, 2.2, 0)
 
@@ -2766,40 +2786,77 @@ func _settings_ui(layer: CanvasLayer, vp: Vector2) -> void:
 	sb.border_color = Color(0.42, 0.52, 0.62, 0.75)
 	sb.set_border_width_all(2)
 	settings_panel.add_theme_stylebox_override("panel", sb)
-	settings_panel.size = Vector2(560, 470)
+	settings_panel.size = Vector2(900, 540)
 	settings_panel.position = (vp - settings_panel.size) * 0.5
 	settings_panel.visible = false
 	layer.add_child(settings_panel)
 
 	var title := Label.new()
-	title.text = "设置 · 渲染"
+	title.text = "设置 · 渲染 / 移动"
 	title.add_theme_font_size_override("font_size", 30)
 	title.add_theme_color_override("font_color", Color(0.92, 0.95, 1.0))
 	title.position = Vector2(30, 20)
-	title.size = Vector2(500, 44)
+	title.size = Vector2(840, 44)
 	settings_panel.add_child(title)
 
 	fps_value_label = Label.new()
 	fps_value_label.add_theme_font_size_override("font_size", 20)
 	fps_value_label.add_theme_color_override("font_color", Color(0.70, 0.80, 0.90))
 	fps_value_label.position = Vector2(30, 70)
-	fps_value_label.size = Vector2(500, 34)
+	fps_value_label.size = Vector2(400, 34)
 	settings_panel.add_child(fps_value_label)
+	speed_value_label = Label.new()
+	speed_value_label.add_theme_font_size_override("font_size", 20)
+	speed_value_label.add_theme_color_override("font_color", Color(0.70, 0.80, 0.90))
+	speed_value_label.position = Vector2(470, 70)
+	speed_value_label.size = Vector2(400, 34)
+	settings_panel.add_child(speed_value_label)
 
 	for i in range(FPS_CHOICES.size()):
 		var b := Button.new()
 		b.add_theme_font_size_override("font_size", 22)
 		b.position = Vector2(30, 118 + i * 62)
-		b.size = Vector2(500, 52)
+		b.size = Vector2(400, 52)
 		settings_panel.add_child(b)
 		fps_buttons.append({"btn": b, "fps": int(FPS_CHOICES[i])})
+	for i in range(SPEED_CHOICES.size()):
+		var b2 := Button.new()
+		b2.add_theme_font_size_override("font_size", 22)
+		b2.position = Vector2(470, 118 + i * 62)
+		b2.size = Vector2(400, 52)
+		settings_panel.add_child(b2)
+		speed_buttons.append({"btn": b2, "mul": int(SPEED_CHOICES[i])})
 
 	settings_close_btn = Button.new()
 	settings_close_btn.text = "关闭"
 	settings_close_btn.add_theme_font_size_override("font_size", 22)
-	settings_close_btn.position = Vector2(30, 400)
-	settings_close_btn.size = Vector2(500, 52)
+	settings_close_btn.position = Vector2(30, 470)
+	settings_close_btn.size = Vector2(840, 52)
 	settings_panel.add_child(settings_close_btn)
+
+	# 左下按钮区：镜头 / 设置 / 飞行 / 升 / 降 / 加速，右下仍是坐骑两个按钮。
+	fly_btn = Button.new()
+	fly_btn.add_theme_font_size_override("font_size", 20)
+	fly_btn.position = Vector2(550, vp.y - 78.0)
+	fly_btn.size = Vector2(190, 56)
+	layer.add_child(fly_btn)
+	fly_up_btn = Button.new()
+	fly_up_btn.text = "升"
+	fly_up_btn.add_theme_font_size_override("font_size", 20)
+	fly_up_btn.position = Vector2(750, vp.y - 78.0)
+	fly_up_btn.size = Vector2(90, 56)
+	layer.add_child(fly_up_btn)
+	fly_down_btn = Button.new()
+	fly_down_btn.text = "降"
+	fly_down_btn.add_theme_font_size_override("font_size", 20)
+	fly_down_btn.position = Vector2(850, vp.y - 78.0)
+	fly_down_btn.size = Vector2(90, 56)
+	layer.add_child(fly_down_btn)
+	boost_btn = Button.new()
+	boost_btn.add_theme_font_size_override("font_size", 20)
+	boost_btn.position = Vector2(950, vp.y - 78.0)
+	boost_btn.size = Vector2(190, 56)
+	layer.add_child(boost_btn)
 	_sync_fps_ui()
 
 func _fps_text(v: int) -> String:
@@ -2810,10 +2867,25 @@ func _sync_fps_ui() -> void:
 		settings_btn.text = "设置 · %s" % ("%d帧" % fps_cap if fps_cap > 0 else "不限制")
 	if fps_value_label != null:
 		fps_value_label.text = "帧率上限：%s   ·   实测 %.0f fps" % [_fps_text(fps_cap), fps]
+	if speed_value_label != null:
+		speed_value_label.text = "移速倍率：%d×   ·   飞行 %s" % [
+			speed_mul, "开 · %.0f m" % fly_alt if flying else "关"]
 	for e in fps_buttons:
 		var b: Button = e.btn
 		var v: int = e.fps
 		b.text = ("●  " if v == fps_cap else "○  ") + _fps_text(v)
+	for e in speed_buttons:
+		var sb2: Button = e.btn
+		var m: int = e.mul
+		sb2.text = ("●  " if m == speed_mul else "○  ") + "%d× 移速" % m
+	if fly_btn != null:
+		fly_btn.text = "飞行：开 %.0fm" % fly_alt if flying else "飞行：关"
+	if boost_btn != null:
+		boost_btn.text = "加速：%d×" % speed_mul
+	if fly_up_btn != null:
+		fly_up_btn.visible = flying
+	if fly_down_btn != null:
+		fly_down_btn.visible = flying
 
 # 引擎侧 max_fps 直接决定 _process 的节奏；有上限时关掉 VSync，
 # 否则屏幕刷新率会抢在 max_fps 之前把帧率锁死。
@@ -2824,20 +2896,55 @@ func _apply_fps_cap() -> void:
 	_sync_fps_ui()
 	print("[megastructure-settings] max_fps=%d" % fps_cap)
 
+func _save_settings() -> void:
+	var cfg := ConfigFile.new()
+	cfg.set_value("render", "max_fps", fps_cap)
+	cfg.set_value("render", "speed_mul", speed_mul)
+	cfg.save(SETTINGS_FILE)
+
 func _load_settings() -> void:
 	var cfg := ConfigFile.new()
 	if cfg.load(SETTINGS_FILE) == OK:
 		fps_cap = int(cfg.get_value("render", "max_fps", DEFAULT_FPS))
+		speed_mul = int(cfg.get_value("render", "speed_mul", 1))
 	else:
 		fps_cap = DEFAULT_FPS
+		speed_mul = 1
 	_apply_fps_cap()
 
 func _save_fps_cap(v: int) -> void:
 	fps_cap = v
-	var cfg := ConfigFile.new()
-	cfg.set_value("render", "max_fps", v)
-	cfg.save(SETTINGS_FILE)
+	_save_settings()
 	_apply_fps_cap()
+
+func _save_speed_mul(v: int) -> void:
+	speed_mul = v
+	_save_settings()
+	_sync_fps_ui()
+	print("[megastructure-settings] speed_mul=%d" % speed_mul)
+
+func _cycle_boost() -> void:
+	var i := SPEED_CHOICES.find(speed_mul)
+	_save_speed_mul(int(SPEED_CHOICES[(i + 1) % SPEED_CHOICES.size()] if i >= 0 else 0))
+
+# 飞行只改 figure_pos.y（相机 / 小人 / 坐骑 / halo 全都跟着这个向量走）；
+# 空中忽略贴地矩形阻挡，但保留世界边界钳制。
+func _toggle_fly() -> void:
+	flying = not flying
+	fly_alt = 12.0 if flying else 0.0
+	# 暂停时 _step_player 不跑，开关也要立刻见效；之后升降由 _step_player 平滑插值
+	figure_pos.y = fly_alt
+	_sync_fps_ui()
+	print("[megastructure-settings] flying=%s alt=%.1f" % [str(flying), fly_alt])
+
+func _change_alt(d: float) -> void:
+	if not flying:
+		return
+	fly_alt = clampf(fly_alt + d, 0.0, FLY_MAX)
+	if fly_alt <= 0.01:
+		flying = false
+		fly_alt = 0.0
+	_sync_fps_ui()
 
 func _toggle_settings() -> void:
 	if settings_panel == null:
@@ -3133,9 +3240,15 @@ func _process(delta: float) -> void:
 			mount_hint = "\n坐骑已召唤 · 点右下「上马」"
 		var diag := "\n[diag] %.0f fps · %.2f m/s · riding=%s · blocked=%s · stick=%.2f" % [
 			fps, move_speed, str(mount_riding), str(_blocked(figure_pos)), stick_l.length()]
-		hud.text = "巨构 · 绝对尺度 · %.0f fps · %s\n左下摇杆行走 · 右侧拖动转视角 · %s · 轻点%s%s%s%s" % [
+		var fly_hint := ""
+		if flying:
+			fly_hint = "\n飞行中 · 高度 %.0fm · 移速 %d× · 升/降 每次 ±%dm" % [
+				fly_alt, speed_mul, FLY_STEP]
+		elif speed_mul > 1:
+			fly_hint = "\n加速 %d×（点「加速」循环档位）" % speed_mul
+		hud.text = "巨构 · 绝对尺度 · %.0f fps · %s\n左下摇杆行走 · 右侧拖动转视角 · %s · 轻点%s%s%s%s%s" % [
 			fps, ("电影 " + shot_name) if film else "第三人称", char_state,
-			"暂停" if walking else "继续", npc_hint, mount_hint, diag]
+			"暂停" if walking else "继续", npc_hint, mount_hint, fly_hint, diag]
 
 # 用 _input 而不是 _unhandled_input：shared/godot/web_fps_touch_base.gd 已注明，
 # 带全屏 HUD/Control 的工程里触摸衍生的输入会被 Control 先消费，后者收不到。
@@ -3147,6 +3260,10 @@ func _ui_tap(p: Vector2) -> String:
 			var fb: Control = e.btn
 			if Rect2(settings_panel.position + fb.position, fb.size).has_point(p):
 				return "fps:%d" % int(e.fps)
+		for e in speed_buttons:
+			var sb2: Control = e.btn
+			if Rect2(settings_panel.position + sb2.position, sb2.size).has_point(p):
+				return "mul:%d" % int(e.mul)
 		if settings_close_btn != null and is_instance_valid(settings_close_btn) \
 				and Rect2(settings_panel.position + settings_close_btn.position,
 					settings_close_btn.size).has_point(p):
@@ -3155,10 +3272,11 @@ func _ui_tap(p: Vector2) -> String:
 		if Rect2(settings_panel.position, settings_panel.size).has_point(p):
 			return "settings_block"
 		return "settings_close"
-	for pair in [["film", shot_btn], ["settings", settings_btn],
+	for pair in [["film", shot_btn], ["settings", settings_btn], ["fly", fly_btn],
+			["fly_up", fly_up_btn], ["fly_down", fly_down_btn], ["boost", boost_btn],
 			["mount", mount_btn], ["ride", ride_btn]]:
 		var b: Control = pair[1]
-		if b != null and is_instance_valid(b) \
+		if b != null and is_instance_valid(b) and b.visible \
 				and Rect2(b.position, b.size).has_point(p):
 			return pair[0]
 	return ""
@@ -3173,6 +3291,16 @@ func _dispatch_ui_tap(which: String) -> void:
 		pass
 	elif which.begins_with("fps:"):
 		_save_fps_cap(int(which.substr(4)))
+	elif which.begins_with("mul:"):
+		_save_speed_mul(int(which.substr(4)))
+	elif which == "fly":
+		_toggle_fly()
+	elif which == "fly_up":
+		_change_alt(FLY_STEP)
+	elif which == "fly_down":
+		_change_alt(-FLY_STEP)
+	elif which == "boost":
+		_cycle_boost()
 	elif which == "film":
 		_toggle_film()
 	elif which == "mount":
