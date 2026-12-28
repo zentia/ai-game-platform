@@ -299,3 +299,19 @@ dl/rdoc-mcp-venv/Scripts/python.exe scripts/rdoc-mcp-147.py
 至此「headless TargetControl 抓帧 → 1.47 MCP 工具读帧」闭环，AI 可直接
 用 `get_frame_overview` / `list_actions` 查 shadow pass 与 draw call，
 不再受 1.30 Replay 运行时版本限制。
+
+### 抓帧后必须恢复日常状态
+
+`workbuddy-rdoc.apk`（debuggable）+ `VK_LAYER_RENDERDOC_Capture` 会让 RenderDoc
+GLES layer 把 `Unsupported function used: glGetGraphicsResetStatusKHR` 之类的
+警告画成屏幕 overlay，与游戏 HUD 叠成文字重影，看起来像"残影"；状态栏还会出现
+`Capturing OpenGL ES.`。排查完务必：
+
+```bash
+adb shell settings put global enable_gpu_debug_layers 0
+adb install -r workbuddy.apk   # 换回 release 包，同签名可直接覆盖
+```
+
+2026-12-28 实测：恢复后左上角 HUD 干净，无叠加文字。此前巨构的 CSM 长影
+（关角色 cast_shadow）、人物复制/描边错位、快速甩视角的 glow 拖尾均已排除
+（119 帧 10fps 抽帧 + 9 帧人物区域放大复核）。
