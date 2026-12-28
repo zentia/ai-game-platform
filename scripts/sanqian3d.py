@@ -232,6 +232,21 @@ def build_request(inner, model, face_count, pbr, seed):
     return body
 
 
+def asset_md5(row):
+    """资产行的 img_md5：queryImg 行把它藏在 content.parameters 的 hash 键里。"""
+    md5 = row.get('img_md5') or ''
+    if isinstance(md5, list):
+        md5 = md5[0] if md5 else ''
+    if md5:
+        return md5
+    try:
+        params = (json.loads(row.get('content') or '{}').get('parameters') or {})
+        return next((k for k, v in params.items()
+                     if isinstance(v, dict) and 'glb_url' in v), '')
+    except (ValueError, TypeError):
+        return ''
+
+
 def download(c, task_id, md5, fmt, out_path, tool):
     res = c.call('/ihub.php?c=GaitSanQian&a=Download3DModel', {
         'username': c.whoami(), 'model': tool, 'id': task_id,
@@ -296,9 +311,7 @@ def cmd_generate(args):
     if row is None:
         die('等待超时，任务可能仍在生成；用 assets 查看')
     dump(row)
-    md5 = args.md5 or row.get('img_md5') or ''
-    if isinstance(md5, list):
-        md5 = md5[0] if md5 else ''
+    md5 = args.md5 or asset_md5(row)
     if args.out and md5:
         download(c, row.get('id'), md5, args.format, args.out,
                  row.get('tool_name') or row.get('toolName') or 'Hunyuan3D')
@@ -311,7 +324,7 @@ def cmd_download(args):
     md5 = args.md5
     if not md5:
         row = c.call('/ihub.php?c=GaitUser&a=getImgTask', {'id': args.id})['data']
-        md5 = row.get('img_md5') or ''
+        md5 = asset_md5(row)
     if not md5:
         die('需要 --md5（见 assets 输出的 img_md5）')
     download(c, args.id, md5, args.format, args.out, args.tool)

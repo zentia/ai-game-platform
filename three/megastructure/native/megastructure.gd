@@ -1980,6 +1980,11 @@ func _blocked(p: Vector3) -> bool:
 		if p.x > b.x0 - r and p.x < b.x1 + r \
 				and p.z > b.z0 - r and p.z < b.z1 + r:
 			return true
+	# 骑乘时碰撞半径放大到 MOUNT_R，NPC 圆判定会把正面与左右分轴一起封死：
+	# 每帧 np 都 _blocked，_step_player 直接 return，位移 0 但相机输入独立，
+	# 表现就是「召唤并上马后人物卡住、还能转镜头」。骑乘只保留建筑矩形阻挡。
+	if mount_riding:
+		return false
 	# 站街 NPC 也是实心的，别从人身上走过去；圆判定比矩形更贴人形
 	for n in npcs:
 		var q: Vector3 = n.root.position
