@@ -216,7 +216,7 @@ func _world() -> void:
 	env.fog_sky_affect = 0.28
 	env.fog_height = 8.0            # 贴地雾，让巨构底部融进云海
 	env.fog_height_density = 0.0022
-	env.glow_enabled = false
+	env.glow_enabled = true
 	env.glow_intensity = 0.48
 	env.glow_bloom = 0.20
 	env.glow_hdr_threshold = 0.80
@@ -241,7 +241,7 @@ func _world() -> void:
 	# 再叠默认 2m 的 normal_bias，立面上就是 acne 与脱离的接触阴影。
 	# 所以实时阴影只管近场（小人 / 车 / 脚下的地），远场巨构阴影交给烘焙立面图。
 	key.directional_shadow_max_distance = 90.0
-	key.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+	key.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
 	key.directional_shadow_split_1 = 0.25
 	key.directional_shadow_split_2 = 0.50
 	key.directional_shadow_split_3 = 0.75
