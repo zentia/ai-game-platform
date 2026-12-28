@@ -56,6 +56,9 @@ import java.util.Set;
  *  关闭浮窗时 destroy WebView 把内存还回去。只有切换到另一个 godot-vulkan 游戏时，
  *  --main-pack 在引擎启动时就固定了，才走 ProcessPhoenix 重启。 */
 public class GodotGameActivity extends GodotActivity {
+    /** 进程级标记：Godot 4 Java 层是单例，GodotLib.setup 每进程只能调用一次。
+     *  getCommandLine() 由 Godot.kt 在 setup 之前调用，正好用于置位。 */
+    public static volatile boolean engineInitialized = false;
     private static final String FAB_PREFS = "wb_ui";
     private static final String FAB_X = "fab_x";
     private static final String FAB_Y = "fab_y";
@@ -109,6 +112,7 @@ public class GodotGameActivity extends GodotActivity {
 
     @Override
     public List<String> getCommandLine() {
+        engineInitialized = true;
         List<String> args = new ArrayList<String>();
         args.add("--main-pack");
         args.add(new java.io.File(getFilesDir(), "native.pck").getAbsolutePath());
