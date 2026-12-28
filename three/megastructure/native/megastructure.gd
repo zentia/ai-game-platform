@@ -1839,6 +1839,11 @@ func _toggle_ride() -> void:
 
 func _set_riding(on: bool) -> void:
 	mount_riding = on
+	# 上马把碰撞半径从 PLAYER_R(0.8) 突变到 MOUNT_R(1.35)：玩家可能瞬间
+	# 落进 NPC 圆判定内，此后 _step_player 每帧都从「正面顶住」分支 return，
+	# 位移 0 但相机输入独立，表现就是「人物卡住还能转镜头」。
+	if on and _blocked(figure_pos):
+		figure_pos = _unstuck(figure_pos)
 	_apply_rider_pose(on)
 	_sync_mount_btns()
 	print("[megastructure-mount] %s saddle_y=%.2f rider_y=%.2f" % [
@@ -1980,6 +1985,23 @@ func _blocked(p: Vector3) -> bool:
 # 骑乘时体型放大到 MOUNT_R，巡逻 NPC 的圆判定会把正面与左右分轴一起封死；
 # 于是推着摇杆却每帧都从 _step_player 的「正面顶住」分支 return，位移 / 步态 /
 # 相机同时冻结（画面看起来就是「上马后卡死」）。沿最近阻挡圆的切线滑出去脱困。
+# 上马瞬间半径变大后，把落进 NPC 圆内的人沿多个径向角度推到最近安全点。
+func _unstuck(p: Vector3) -> Vector3:
+	var r := MOUNT_R + NPC_R + 0.25
+	for n in npcs:
+		var q: Vector3 = n.root.position
+		var v := Vector2(p.x - q.x, p.z - q.z)
+		var d := v.length()
+		if d >= r:
+			continue
+		var out := Vector2(1.0, 0.0) if d < 0.001 else v / d
+		for k in range(16):
+			var o := out.rotated(k * TAU / 16.0)
+			var cand := Vector3(q.x, p.y, q.z) + Vector3(o.x, 0.0, o.y) * r
+			if not _blocked(cand):
+				return cand
+	return p
+
 func _npc_slide(from: Vector3, dir: Vector3, step: float) -> Vector3:
 	var r := MOUNT_R + NPC_R
 	var best := Vector3.ZERO
@@ -1988,9 +2010,9 @@ func _npc_slide(from: Vector3, dir: Vector3, step: float) -> Vector3:
 		var q: Vector3 = n.root.position
 		var v := Vector2(from.x - q.x, from.z - q.z)
 		var d := v.length()
-		if d > r * 2.2 or d < 0.001:
+		if d > r * 2.2:
 			continue
-		var out := Vector3(v.x / d, 0.0, v.y / d)
+		var out := Vector3(1.0, 0.0, 0.0) if d < 0.001 else Vector3(v.x / d, 0.0, v.y / d)
 		var tangent := Vector3(-out.z, 0.0, out.x)
 		if tangent.dot(dir) < 0.0:
 			tangent = -tangent
@@ -2860,9 +2882,11 @@ func _process(delta: float) -> void:
 			mount_hint = "\n骑乘中 · 云鹿霜行 · %s · %.1f m/s" % [mount_state, mount_speed]
 		elif mount_visible:
 			mount_hint = "\n坐骑已召唤 · 点右下「上马」"
-		hud.text = "巨构 · 绝对尺度 · %.0f fps · %s\n左下摇杆行走 · 右侧拖动转视角 · %s · 轻点%s%s%s" % [
+		var diag := "\n[diag] %.0f fps · %.2f m/s · riding=%s · blocked=%s · stick=%.2f" % [
+			fps, move_speed, str(mount_riding), str(_blocked(figure_pos)), stick_l.length()]
+		hud.text = "巨构 · 绝对尺度 · %.0f fps · %s\n左下摇杆行走 · 右侧拖动转视角 · %s · 轻点%s%s%s%s" % [
 			fps, ("电影 " + shot_name) if film else "第三人称", char_state,
-			"暂停" if walking else "继续", npc_hint, mount_hint]
+			"暂停" if walking else "继续", npc_hint, mount_hint, diag]
 
 # 用 _input 而不是 _unhandled_input：shared/godot/web_fps_touch_base.gd 已注明，
 # 带全屏 HUD/Control 的工程里触摸衍生的输入会被 Control 先消费，后者收不到。
