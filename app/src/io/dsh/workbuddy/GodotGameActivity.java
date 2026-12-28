@@ -347,7 +347,7 @@ public class GodotGameActivity extends GodotActivity {
         FrameLayout content = content();
 
         // 常驻快捷按钮：一键拉起 WorkBuddy CLI 悬浮窗 / 3000 几何生成页。
-        // 贴在右上角，横竖屏都靠 Gravity 自动跟随。
+        // 右上角贴边，但顶距要大于浮窗标题栏的 48dp，否则会盖住标题栏右侧的 ✕。
         quickBar = new LinearLayout(this);
         quickBar.setOrientation(LinearLayout.HORIZONTAL);
         quickBar.addView(quickButton("CLI", 0x884C8DFF, new Runnable() {
@@ -358,7 +358,7 @@ public class GodotGameActivity extends GodotActivity {
         }));
         FrameLayout.LayoutParams qp = new FrameLayout.LayoutParams(-2, (int) (42 * d),
                 Gravity.TOP | Gravity.END);
-        qp.topMargin = (int) (16 * d);
+        qp.topMargin = (int) (64 * d);
         qp.rightMargin = (int) (16 * d);
         content.addView(quickBar, qp);
         fitCutout(quickBar, (int) (16 * d), true);
@@ -540,7 +540,8 @@ public class GodotGameActivity extends GodotActivity {
 
     /** 全面屏挖孔：把 displayCutout 安全区加到标题栏 padding 或快捷按钮 margin，
      *  避免 CLI / 3000 与浮窗的 ✕ 落在挖孔或曲面屏遮挡区。横屏挖孔通常在长边左右侧。
-     *  useMargins=true 时按 Gravity.TOP|END 的 quickBar 处理 top/right margin。 */
+     *  useMargins=true 时按 Gravity.TOP|END 的 quickBar 处理 top/right margin
+     *  （top 保持 64dp，避开浮窗标题栏的 ✕）。 */
     private void fitCutout(final View v, final int pad, final boolean useMargins) {
         v.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
             @Override public WindowInsets onApplyWindowInsets(View view, WindowInsets insets) {
@@ -551,7 +552,7 @@ public class GodotGameActivity extends GodotActivity {
                 }
                 if (useMargins) {
                     FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) view.getLayoutParams();
-                    int nl = l, nt = (int) (16 * density) + t, nr = pad + r;
+                    int nl = l, nt = (int) (64 * density) + t, nr = pad + r;
                     if (lp.leftMargin != nl || lp.topMargin != nt || lp.rightMargin != nr) {
                         lp.leftMargin = nl;
                         lp.topMargin = nt;
