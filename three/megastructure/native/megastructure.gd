@@ -2811,7 +2811,7 @@ func _process(delta: float) -> void:
 		if perf_last_us > 0:
 			var gap := pu - perf_last_us
 			if perf_frames % 20 == 0 or gap > 50000:
-				print("[megastructure-perf] frame=%d gap_us=%d delta_ms=%.1f parts=%d surf=%d outlines=%d" % [
+				print("[megastructure-perf] frame=%d gap_us=%d delta_ms=%.1f vis=%s parts=%d surf=%d outlines=%d" % [
 					perf_frames, gap, delta * 1000.0, str(mount_visible), mount_parts,
 					mtoon_surf_mats.size(), mtoon_outline_mats.size()])
 		perf_last_us = pu
