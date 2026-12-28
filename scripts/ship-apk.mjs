@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 /** PC 侧出包闭环：触发 release.yml -> 等 run 成功 -> 下 workbuddy.apk -> adb 安装并启动。
  *
- *    node scripts/ship-apk.mjs                     # 完整闭环
+ *    node scripts/ship-apk.mjs --tag v2.6.124      # 推荐：在 origin/main 尖端打 tag 并出包安装
  *    node scripts/ship-apk.mjs --no-trigger        # CI 已手动触发 / 已打 v* tag，只等结果
+ *    node scripts/ship-apk.mjs                     # workflow_dispatch（只构建，不发布 Release，见下）
  *    node scripts/ship-apk.mjs --no-install        # 只出包下载，不装到设备
  *    node scripts/ship-apk.mjs --install-only --out build/workbuddy.apk
  *    node scripts/ship-apk.mjs --ref main --serial <设备号> --timeout 3600
@@ -10,7 +11,11 @@
  * token 只从 GITHUB_TOKEN / .github-token / ~/.github-token / /sdcard/Download/.github-token
  * 读（与 scripts/ai_loop.mjs 一致，绝不入库、不出现在命令行参数里），需要 actions: write。
  * 下载复用仓库的 pdl.js 分片断点续传；adb 用 PATH 里的 adb，或用 ADB 指定路径。
- * 不自动 git tag / git push / 建 Release。
+ *
+ * release.yml 的 softprops/action-gh-release 要求 github.ref 是 tag：
+ * workflow_dispatch 在 main 上跑会报 "GitHub Releases requires a tag"（APK 造出来但发不出），
+ * 所以只有 --tag 或用户自己打 v* tag 才能走通完整闭环；默认 dispatch 只用于验证构建链。
+ * --tag 会在 origin/main 尖端建 annotated tag 并 push（需 PAT 的 contents + workflows 写权限）。
  */
 import fs from 'node:fs';
 import os from 'node:os';
@@ -33,7 +38,8 @@ const REF = get('--ref', 'main');
 const SERIAL = get('--serial', '');
 const TIMEOUT_MS = parseInt(get('--timeout', '3600'), 10) * 1000;
 const INSTALL_ONLY = has('--install-only');
-const TRIGGER = !has('--no-trigger');
+const TAG = get('--tag', '');
+const TRIGGER = !has('--no-trigger') && !TAG;
 const INSTALL = !has('--no-install');
 const ALLOW_STALE = has('--allow-stale');
 
@@ -135,6 +141,19 @@ async function download(a) {
     return apk;
 }
 
+/** 在 origin/main 尖端打 annotated tag 并 push：tag 触发的 release.yml 才能创建 Release。
+ *  token 走 GIT_CONFIG_* 环境变量，不出现在命令行参数与日志里。 */
+async function publishTag(tag) {
+    const env = { ...process.env,
+        GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'http.extraHeader',
+        GIT_CONFIG_VALUE_0: 'Authorization: Basic '
+            + Buffer.from('zentia:' + TOKEN).toString('base64') };
+    await run('git', ['-c', 'credential.helper=', 'fetch', 'origin', 'main'], { env });
+    await run('git', ['tag', '-a', tag, '-m', 'ship-apk: ' + tag, 'FETCH_HEAD'], { env });
+    await run('git', ['-c', 'credential.helper=', 'push', 'origin', tag], { env });
+    log('已推送 tag ' + tag + '（基于 origin/main 尖端），等 run 出现…');
+}
+
 async function main() {
     if (INSTALL_ONLY) {
         const p = await installAndVerify(OUT);
@@ -146,7 +165,18 @@ async function main() {
     const dead = Date.now() + TIMEOUT_MS;
     const started = Date.now();
     let run;
-    if (TRIGGER) {
+    if (TAG) {
+        await publishTag(TAG);
+        while (true) {
+            deadline(dead, 'tag run 出现');
+            const j = await gh(`/repos/${REPO}/actions/workflows/${WORKFLOW}/runs?per_page=10`);
+            run = (j.workflow_runs || []).find((x) => x.head_branch === TAG && x.event === 'push');
+            if (run) break;
+            await sleep(5000);
+        }
+    } else if (TRIGGER) {
+        log('注意：workflow_dispatch 在分支上跑，softprops 会因缺 tag 发布失败；'
+            + '要完整出包请用 --tag <v*>');
         const before = await gh(`/repos/${REPO}/actions/workflows/${WORKFLOW}/runs?per_page=1`);
         const maxId = before.workflow_runs?.[0]?.id || 0;
         await gh(`/repos/${REPO}/actions/workflows/${WORKFLOW}/dispatches`,
