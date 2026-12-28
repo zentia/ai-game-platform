@@ -3413,6 +3413,16 @@ func _apply_camera() -> void:
 
 # ------------------------------------------------------------------ 生命周期
 func _tpc_spawn() -> void:
+	# 模板 Player 是 CharacterBody3D + move_and_slide，需要物理地面；
+	# 巨构的地面只是 MultiMesh 盒子，补一层与它同位置的 StaticBody3D。
+	var floor_body := StaticBody3D.new()
+	var cs := CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	box.size = Vector3(6000.0, 4.0, 6000.0)
+	cs.shape = box
+	floor_body.add_child(cs)
+	floor_body.position = Vector3(0.0, -2.1, -600.0)
+	add_child(floor_body)
 	tpc_player = TPC_PLAYER_SCENE.instantiate() as CharacterBody3D
 	tpc_player.global_position = Vector3(14.0, 0.0, -20.0)
 	add_child(tpc_player)
@@ -3545,17 +3555,6 @@ func _process(delta: float) -> void:
 			look_last = Vector2(stick_vp.x * 0.8, stick_vp.y * 0.5)
 		# 传「新位置」进去，_stick_drag 内部才会算出非零 rel 并更新 look_last
 		_stick_drag(-1, look_last + Vector2(look_auto * delta, 0.0))
-	if tpc_player != null and frame % 30 == 0:
-		var ctl := tpc_player.get_node_or_null("Controls")
-		if ctl != null:
-			var sm := tpc_player.get_node_or_null("Movement")
-			var stick := tpc_player.get_node_or_null("Controls/MobileControls/MoveStick")
-			var mc := tpc_player.get_node_or_null("Controls/MobileControls")
-			print("[tpc-debug] move=%s vel=%s state=%s stick_val=%s dragging=%s idx=%s mc=%s touch=%s" % [
-				str(ctl.call("get_movement_vector")), str(tpc_player.velocity), str(sm.get("_state") if sm != null else "?"),
-				str(stick.get("_value") if stick != null else "?"), str(stick.get("_is_dragging") if stick != null else "?"),
-				str(stick.get("_touch_index") if stick != null else "?"), str(mc.call("get_movement_vector") if mc != null else "?"),
-				str(ctl.get("_is_touchscreen"))])
 	_step_player(delta)
 	_apply_camera()
 	_pose_figure()
@@ -3691,10 +3690,6 @@ func _dispatch_ui_tap(which: String) -> void:
 		_toggle_ride()
 
 func _input(event: InputEvent) -> void:
-	if event is InputEventScreenTouch and event.is_pressed() and tpc_player != null:
-		var stick := tpc_player.get_node_or_null("Controls/MobileControls/MoveStick") as Control
-		if stick != null:
-			print("[tpc-debug] rect=%s visible=%s pos=%s val=%s" % [str(stick.get_global_rect()), str(stick.is_visible_in_tree()), str(event.position), str(stick.call("get_value"))])
 	if event is InputEventScreenTouch:
 		var st := event as InputEventScreenTouch
 		if st.pressed:
