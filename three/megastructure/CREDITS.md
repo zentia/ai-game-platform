@@ -1207,3 +1207,13 @@ Xvfb / Mesa llvmpipe 60 帧实渲（`godot-shot.mjs --godot-args "--wb-mount --w
 `body final=(-262.4489, 0, -105.1302) inside=0` 全部不变；
 `--wb-mount-off` 基线 f20 与修前逐像素比只有 567 / 3,686,400 个通道差（0.015%，
 渲染噪声量级），非骑乘画面没有回归。pck 探针仍能读到全部 `MOUNT_*` 常量与坐骑方法。
+
+## 第三人称控制器输入/相机抽象（selgesel）
+
+`native/megastructure.gd` 的 `TPC_*` / `_tpc_*` 部分移植自
+`selgesel/godot4-third-person-controller`（MIT，Copyright (c) selgesel）：
+`Controls.gd` 的统一 movement_vector / camera_rotation / zoom_scale 抽象、
+`MobileControls.gd` 的双指 pinch `log(距离比)` 缩放、`ControllableCamera.gd` 的
+`lerpf(rotate_speed*delta)` / `lerpf(zoom_speed*delta)` gimbal 平滑。
+pck 仍只有 GDScript、走 `boot.gd` 热重载，所以只移植逻辑，未搬 `.tscn`、
+`class_name` 脚本与自带角色资产；当前 3000 主角与三态动画状态机不变。

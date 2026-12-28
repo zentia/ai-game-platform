@@ -143,6 +143,18 @@ var shot_name: String = ""
 var yaw: float = PI              # 朝向：PI 表示朝向 −z 的巨构
 var pitch: float = 0.18          # 第三人称相机仰角
 var dist: float = 9.0            # 相机跟在小人身后的距离
+# selgesel/godot4-third-person-controller（MIT）的 Controls / MobileControls /
+# ControllableCamera 抽象：统一产出 movement_vector / camera_rotation / zoom_scale，
+# 双指 pinch 按 log(距离比) 换算 zoom delta，相机角度与距离再做 lerp 平滑。
+# pck 仍只有 GDScript、走 boot.gd 热重载，所以只移植逻辑、不搬 .tscn / class_name 脚本。
+const TPC_ROTATE_SPEED := 10.0
+const TPC_ZOOM_SPEED := 10.0
+var tpc_touch_begin: Dictionary = {}
+var tpc_touch_cur: Dictionary = {}
+var tpc_zoom_delta: float = 0.0
+var tpc_rot_h: float = 0.0
+var tpc_rot_v: float = 0.0
+var tpc_dist: float = 0.0
 var figure_pos: Vector3
 var figure_halo: Dictionary
 var touches: Dictionary = {}
@@ -2223,7 +2235,7 @@ func _step_player(delta: float) -> void:
 		return
 	var before := figure_pos
 	move_speed = 0.0
-	var v := stick_l
+	var v := _tpc_movement_vector()
 	var dir: Vector3
 	var speed: float
 	var boost := 1.0
@@ -3164,7 +3176,10 @@ func _camera_and_hud() -> void:
 	sticks.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	layer.add_child(sticks)
 	_restick_bases()
-	_apply_camera()
+	tpc_rot_h = yaw
+	tpc_rot_v = pitch
+	tpc_dist = dist
+	_apply_camera(0.0)
 
 # 设置按钮挨着左下「镜头」按钮；面板是模态的，打开时摇杆/转视角不吃输入，
 # 命中分发仍走 _ui_tap -> _dispatch_ui_tap，和现有三个按钮同一套链路。
@@ -3431,7 +3446,36 @@ func _drift(p: Vector3, tg: Vector3) -> Vector3:
 	var hy := (sin(t * 0.53 + 2.9) + 0.5 * sin(t * 1.11 + 1.7)) * hd * 0.6
 	return Vector3(hx, hy, hx * 0.5)
 
-func _apply_camera() -> void:
+func _tpc_movement_vector() -> Vector2:
+	return stick_l
+
+func _tpc_camera_rotation() -> Vector2:
+	return Vector2(yaw, pitch)
+
+func _tpc_zoom_scale() -> float:
+	return clampf((dist - CAM_MIN) / (CAM_MAX - CAM_MIN), 0.0, 1.0)
+
+func _tpc_set_zoom_scale(v: float) -> void:
+	dist = clampf(v * (CAM_MAX - CAM_MIN) + CAM_MIN, CAM_MIN, CAM_MAX)
+
+# 模板 MobileControls 的双指缩放：两指当前距离/起始距离取 log，抬手后一次性提交
+func _tpc_pinch() -> void:
+	if tpc_touch_cur.size() == 2:
+		var keys := tpc_touch_cur.keys()
+		var b1: Vector2 = tpc_touch_begin.get(keys[0], tpc_touch_cur[keys[0]])
+		var b2: Vector2 = tpc_touch_begin.get(keys[1], tpc_touch_cur[keys[1]])
+		var bd: float = b2.distance_to(b1)
+		if bd > 0.001:
+			var c1: Vector2 = tpc_touch_cur[keys[0]]
+			var c2: Vector2 = tpc_touch_cur[keys[1]]
+			var ratio: float = c2.distance_to(c1) / bd
+			if ratio > 0.0:
+				tpc_zoom_delta = -log(ratio) * 0.15
+	elif tpc_zoom_delta != 0.0:
+		_tpc_set_zoom_scale(_tpc_zoom_scale() + tpc_zoom_delta)
+		tpc_zoom_delta = 0.0
+
+func _apply_camera(delta: float) -> void:
 	if film:
 		var sh := _eval_shot(fmod(t, DURATION))
 		shot_name = String(sh.name)
@@ -3448,12 +3492,20 @@ func _apply_camera() -> void:
 		# 第三人称：相机永远在小人身后、略高于头顶，看向小人前方一点，
 		# 让 1.8m 的剪影贴着画面下缘，900m 的巨构占满背景。
 		cam.fov = 58.0
-		var fwd := _forward()
+		# 模板 ControllableCamera 的 GimbalH/GimbalV/Camera 行为：角度与距离各按
+		# rotate_speed / zoom_speed 做 lerp，转视角与双指缩放不再瞬间到位。
+		var cr := _tpc_camera_rotation()
+		var k := clampf(TPC_ROTATE_SPEED * delta, 0.0, 1.0)
+		var kz := clampf(TPC_ZOOM_SPEED * delta, 0.0, 1.0)
+		tpc_rot_h = lerp_angle(tpc_rot_h, cr.x, k)
+		tpc_rot_v = lerpf(tpc_rot_v, cr.y, k)
+		tpc_dist = lerpf(tpc_dist, dist, kz)
+		var fwd := Vector3(sin(tpc_rot_h), 0.0, cos(tpc_rot_h))
 		# 骑乘后人与鹿合计约 3.4m 高，跟距与视线高度都跟着抬，别把鹿角顶出画面
-		var d := dist + (3.6 if mount_riding else 0.0)
+		var d := tpc_dist + (3.6 if mount_riding else 0.0)
 		var lift := 0.95 if mount_riding else 0.0
-		var cp := figure_pos - fwd * (d * cos(pitch))
-		cp.y = figure_pos.y + 1.6 + lift + d * sin(pitch)
+		var cp := figure_pos - fwd * (d * cos(tpc_rot_v))
+		cp.y = figure_pos.y + 1.6 + lift + d * sin(tpc_rot_v)
 		cam.position = cp
 		cam.look_at(figure_pos + Vector3(0, 1.35 + lift, 0) + fwd * 8.0)
 		if post_mat != null:
@@ -3583,7 +3635,8 @@ func _process(delta: float) -> void:
 		# 传「新位置」进去，_stick_drag 内部才会算出非零 rel 并更新 look_last
 		_stick_drag(-1, look_last + Vector2(look_auto * delta, 0.0))
 	_step_player(delta)
-	_apply_camera()
+	_tpc_pinch()
+	_apply_camera(delta)
 	_pose_figure()
 	_sync_outline_width()
 	_pose_clouds()
@@ -3721,6 +3774,8 @@ func _input(event: InputEvent) -> void:
 		var st := event as InputEventScreenTouch
 		if st.pressed:
 			touches[st.index] = st.position
+			tpc_touch_begin[st.index] = st.position
+			tpc_touch_cur[st.index] = st.position
 			drag_amount = 0.0
 			_stick_press(st.index, st.position)
 		else:
@@ -3736,9 +3791,12 @@ func _input(event: InputEvent) -> void:
 					walking = not walking
 			_stick_release(st.index)
 			touches.erase(st.index)
+			tpc_touch_begin.erase(st.index)
+			tpc_touch_cur.erase(st.index)
 	elif event is InputEventScreenDrag:
 		var sd := event as InputEventScreenDrag
 		drag_amount += sd.relative.length()
+		tpc_touch_cur[sd.index] = sd.position
 		_stick_drag(sd.index, sd.position)
 	elif event is InputEventMouseMotion:
 		if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
