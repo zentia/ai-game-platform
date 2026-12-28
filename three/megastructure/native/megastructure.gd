@@ -3545,6 +3545,11 @@ func _process(delta: float) -> void:
 			look_last = Vector2(stick_vp.x * 0.8, stick_vp.y * 0.5)
 		# 传「新位置」进去，_stick_drag 内部才会算出非零 rel 并更新 look_last
 		_stick_drag(-1, look_last + Vector2(look_auto * delta, 0.0))
+	if tpc_player != null and frame % 30 == 0:
+		var ctl := tpc_player.get_node_or_null("Controls")
+		if ctl != null:
+			var sm := tpc_player.get_node_or_null("Movement")
+			print("[tpc-debug] move=%s vel=%s state=%s" % [str(ctl.call("get_movement_vector")), str(tpc_player.velocity), str(sm.get("_state") if sm != null else "?")])
 	_step_player(delta)
 	_apply_camera()
 	_pose_figure()
@@ -3683,7 +3688,7 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch and event.is_pressed() and tpc_player != null:
 		var stick := tpc_player.get_node_or_null("Controls/MobileControls/MoveStick") as Control
 		if stick != null:
-			print("[tpc-debug] rect=%s visible=%s pos=%s" % [str(stick.get_global_rect()), str(stick.is_visible_in_tree()), str(event.position)])
+			print("[tpc-debug] rect=%s visible=%s pos=%s val=%s" % [str(stick.get_global_rect()), str(stick.is_visible_in_tree()), str(event.position), str(stick.call("get_value"))])
 	if event is InputEventScreenTouch:
 		var st := event as InputEventScreenTouch
 		if st.pressed:
