@@ -24,7 +24,7 @@ import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const REPO = process.env.ZENGINE_REPO || 'zentia/ai-game-platform';
+const REPO = process.env.ZENGINE_REPO || 'zentia/megastructure';
 const WORKFLOW = 'release.yml';
 const ADB = process.env.ADB || 'adb';
 const API = 'https://api.github.com';

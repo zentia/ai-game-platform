@@ -1,6 +1,6 @@
 **AI 小游戏平台（Android）**：把 WorkBuddy Code CLI、Node.js、迷你 Linux、内置 git 运行时与平台工作树一起打进 APK。装上就能在手机/平板的竖屏大厅里玩 18 个小游戏，同时保留 WorkBuddy Web UI、内置终端与 AI 会话，不需要电脑。
 
-> 非官方项目：CLI 由构建脚本从 npm 官方包下载，仓库只提供构建脚本，不分发二进制。产品层已与 WorkBuddy 品牌脱钩（`zentia/ai-game-platform`），但底层仍依赖 CLI 与其 `SessionStart` hook。
+> 非官方项目：CLI 由构建脚本从 npm 官方包下载，仓库只提供构建脚本，不分发二进制。产品层已与 WorkBuddy 品牌脱钩（`zentia/megastructure`），但底层仍依赖 CLI 与其 `SessionStart` hook。
 
 ## 适用环境
 

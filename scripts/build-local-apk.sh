@@ -113,7 +113,7 @@ fi
 
 # ---------------------------------------------------------------- 4. Godot 运行时 AAR
 log "准备 build/godot-lib-arm64.aar（$AAR_TAG）"
-fetch "https://github.com/zentia/ai-game-platform/releases/download/$AAR_TAG/godot-lib-arm64.aar" \
+fetch "https://github.com/zentia/megastructure/releases/download/$AAR_TAG/godot-lib-arm64.aar" \
   build/godot-lib-arm64.aar
 
 # ---------------------------------------------------------------- 5. Gradle 8.9

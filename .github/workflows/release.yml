@@ -78,7 +78,7 @@ jobs:
 
       - name: Gradle 化构建（统一资源分配）
         run: |
-          curl -sfL --retry 3 -o build/godot-lib-arm64.aar https://github.com/zentia/ai-game-platform/releases/download/v2.6.54/godot-lib-arm64.aar
+          curl -sfL --retry 3 -o build/godot-lib-arm64.aar https://github.com/zentia/megastructure/releases/download/v2.6.54/godot-lib-arm64.aar
           # 用已有的 aarch64 工具拼出 ANDROID_HOME，AGP 统一编译 AAR 资源并生成 R
           export ANDROID_HOME="$PWD/dl/android-sdk"
           mkdir -p "$ANDROID_HOME/platforms/android-30" "$ANDROID_HOME/build-tools/34.0.0/lib"

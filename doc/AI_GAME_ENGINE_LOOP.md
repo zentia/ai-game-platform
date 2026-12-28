@@ -43,7 +43,7 @@ AI 会话、内置终端、悬浮框与 `.mcp.json` 都还在。因此保留 180
   把摘要 POST 到 18082 的 `/__notify` 队列；`app/src/io/dsh/workbuddy/ServerService.java` 每 10s
   轮询取走，用 `ai-task-done` 渠道发一条可点开 App 的通知。服务未就绪时队列请求会被忽略，
   下一轮再试，不阻塞 CLI。
-- GitHub 仓库已改名为 `zentia/ai-game-platform`，旧 URL 由 GitHub 301 重定向；打包脚本里的
+- GitHub 仓库已改名为 `zentia/megastructure`，旧 URL 由 GitHub 301 重定向；打包脚本里的
   git remote 与 4 个脚本的 `DEFAULT_REPO` 已更新。代码内 `workbuddy-godot` 仍作为
   `persist/workspace/` 下的设备目录与包名标识保留，避免迁移工作树。
 
