@@ -1488,6 +1488,7 @@ var mount_off := false             # --wb-mount-off：A/B 基线，完全不生�
 var mount_frames := 0
 var mount_reported := false
 var mount_warmup_frames := 0        # 启动时预热 MToon/描边 shader pipeline
+const DIAG_NO_OUTLINE := true   # 临时 A/B：跳过坐骑描边
 var diag_frames := 0
 var diag_done := false
 var perf_probe := false
@@ -1575,6 +1576,9 @@ func _mount_mat(col: Color, shade: Color, metal: float = 0.0) -> ShaderMaterial:
 # _sync_outline_width() 会按跟距把线宽钳成近似恒定像素宽度，缩放镜头不会变成粗黑边。
 func _mount_part(parent: Node, mesh: Mesh, mat: ShaderMaterial, p: Vector3, s: Vector3, ink: Color) -> MeshInstance3D:
 	var mi := _part(parent, mesh, mat, p, s)
+	if DIAG_NO_OUTLINE:
+		mount_parts += 1
+		return mi
 	# 47 个主部件若投影，会在 SHADOW_PARALLEL_4_SPLITS 里每帧多 47×4 次 draw，
 	# 召唤后帧率骤降；坐骑已有贴地软接触阴影 blob + 光环，不需要 CSM 实影。
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
