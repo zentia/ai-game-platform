@@ -10,14 +10,17 @@
 
 本工程把这套规则写成**程序化几何 + 第三人称漫游**，而不是 AI 出图：所有体块、窗格、柱列、
 巨环与云板都在 `native/megastructure.gd` 里由确定性随机生成，纹理、光照图、立面阴影图也全是
-运行时生成的。`native.pck` 只有 46KB 且只含 GDScript；主角与坐骑是部署目录里单独的
-`megastructure-character.glb` / `megastructure-mount.glb`（3000 混元3D 生成的原创几何，
-运行时 HTTP 拉取 + `GLTFDocument` 解析），**不进 pck**，拉不到就退回程序化人形 / loft 曲面坐骑。
+运行时生成的。`native.pck` 只有 46KB 且只含 GDScript；角色与坐骑都是部署目录里
+单独的 glb（运行时 HTTP 拉取 + `GLTFDocument` 解析），**不进 pck**，
+拉不到就分别退回程序化人形 / loft 曲面坐骑。
 
-> 2026-12-28 起主角与坐骑换成 3000 生成的静态 glb（无骨骼、无动画、无 VRM/MToon 扩展），
-> 挂到原有 `figure_body` / `mount_body` pivot 上继承起伏；下文关于 `walker.glb`、
-> CC0 VRM + VRMA 重定向、MToon 27 组材质与 idle/walk/run 状态机的章节，描述的是
-> **替换前的旧角色链**，`build.mjs` 仍保留它作历史回落，游戏运行时不再请求 `walker.glb`。
+> 2026-12-28 最终形态：主角接回 `walker.glb`（CC0 VRM + VRMA，511 骨骼、
+> idle/walk/run 动画状态机、MToon 渲染链、NPC 步态与骑姿全部恢复）；
+> 坐骑换成 3000 生成的 `megastructure-mount.glb`（单图生3D + PBR，自带三张贴图，
+> 但无骨骼/动画），挂到 `mount_body` 继承 `_step_mount` 的起伏。
+> 3000 生成的 `megastructure-character.glb` 保留在目录里备用，等有绑骨/动画方案再接。
+> 下文关于 `walker.glb`、CC0 VRM + VRMA 重定向、MToon 27 组材质与状态机的章节，
+> 描述的就是**当前主角链**；`build.mjs` 负责在部署时合成它。
 >
 > **3000 动画能力的实测边界（2026-12-28）**：三谦的动画能力在 VISVISE
 > （`GaitDraw&a=Create3D&plat_flag=Visvise`，`type=text2motion`，`MotusAI-T2M-V1.5`）

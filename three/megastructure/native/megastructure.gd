@@ -48,17 +48,18 @@ const STICK_ZONE := 0.4           # 屏幕左侧 40% 归属移动摇杆（模板
 const LOOK_SENS := 0.005          # 右拖动 rad/像素，模板同值
 const LOOK_PITCH := 0.004
 const PLAYER_R := 0.8             # 小人贴地碰撞半径（1.8m 高、肩宽 0.45m）
-# 主角与坐骑都换成 3000（混元3D）生成的 GLB：与 boot.gd 同一个本地服务目录，
-# three-watch 把 three/megastructure/*.glb 部署到 18082，运行时 HTTP 拉字节后
-# 交给 GLTFDocument 解析（设备内嵌的就是完整 Godot，gltf 模块在）。pck 仍只有 GDScript，
-# 拉不到就退回程序化人形 / loft 曲面坐骑，离线照样能玩。
-# 这两份是静态网格（无骨骼、无动画、无 VRM/MToon 扩展），所以挂到原有 pivot 上
-# 继承 _pose_figure / _step_mount 的轻微起伏，不再跑 idle/walk/run 状态机。
-const CHAR_URL := "http://127.0.0.1:18082/megastructure/megastructure-character.glb"
+# 主角接回带骨骼动画的 CC0 VRM walker.glb（511 骨骼 + idle/walk/run VRMA），
+# 坐骑用 3000「单图生3D + PBR」的静态 glb：两者都与 boot.gd 同一个本地服务目录，
+# three-watch 把部署目录同步到 18082，运行时 HTTP 拉字节后交给 GLTFDocument 解析
+# （设备内嵌的就是完整 Godot，gltf 模块在）。pck 仍只有 GDScript，拉不到就分别
+# 退回程序化人形 / loft 曲面坐骑。
+# 3000 生成的静态 glb 无骨骼/动画，目前挂到 mount_body 继承 _step_mount 的起伏；
+# 主角的骨骼状态机、MToon 渲染链、NPC 步态与骑姿由 walker.glb 那条链恢复。
+const CHAR_URL := "http://127.0.0.1:18082/megastructure/walker.glb"
 const MOUNT_URL := "http://127.0.0.1:18082/megastructure/megastructure-mount.glb"
-const CHAR_SCALE := 1.565         # glb 绑定高 1.150m，缩放到 1.8m 尺度标尺
-const MOUNT_SCALE := 1.82         # glb 绑定高 1.043m，放大到约 1.9m 鞍座高度
-const CHAR_FACING := PI          # 沿用原 VRM 朝向，对齐 figure_root 的 +z 前方
+const CHAR_SCALE := 1.106         # CC0 VRM 绑定高 1.627m，缩放到 1.8m 尺度标尺
+const MOUNT_SCALE := 1.82         # 3000 glb 绑定高 1.043m，放大到约 1.9m 鞍座高度
+const CHAR_FACING := PI          # VRM 0.x 正面 −z，转 PI 对齐 figure_root 的 +z 前方
 # 动画状态机：idle / walk / run 三段 CC0 VRMA 片段，按**实测位移速度**切换并交叉淡入。
 # 片段名义速度用来把步频对齐移动速度，避免原地滑步；推满摇杆会加速到 run 的名义速度。
 const ANIM_STATES := ["idle", "walk", "run"]
@@ -907,11 +908,8 @@ func _on_character(result: int, code: int, _headers: PackedStringArray, body: Pa
 	char_scene = sc
 	sc.scale = Vector3.ONE * CHAR_SCALE
 	sc.rotation.y = CHAR_FACING
-	# 静态 glb 没有骨架/动画：只隐藏程序化关节的网格，保留 figure_body 这个 pivot，
-	# 让 glb 继承 _pose_figure 的上下起伏 / 前倾 / 侧摆，不至于完全站死。
-	for mi in figure_body.find_children("*", "MeshInstance3D", true, false):
-		(mi as MeshInstance3D).visible = false
-	figure_body.add_child(sc)
+	figure_root.add_child(sc)
+	figure_body.visible = false     # 程序化身体退位，贴地软阴影继续用
 	char_ap = sc.find_child("AnimationPlayer", true, false) as AnimationPlayer
 	_setup_char_anim()
 	var sk := sc.find_child("Skeleton3D", true, false) as Skeleton3D

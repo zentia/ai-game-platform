@@ -1,17 +1,18 @@
 #!/usr/bin/env node
-/** 部署时准备旧的 CC0 VRM 回落资产 walker.glb，写进 three-watch 的部署目录。
+/** 部署时合成主角的 CC0 VRM walker.glb，写进 three-watch 的部署目录。
  *
  *  用法：node build.mjs <输出目录>（由 scripts/three-watch.mjs 传入）
  *
- *  主角与坐骑已改用 3000（混元3D）生成的 megastructure-character.glb /
- *  megastructure-mount.glb：它们就在本目录，three-watch 的 deploy() 会连同其它
- *  源文件一起复制到部署目录，megastructure.gd 运行时用 GLTFDocument HTTP 解析。
+ *  主角接回带骨骼动画的 walker.glb（511 骨骼 + idle/walk/run VRMA + MToon 参数）；
+ *  坐骑是 3000「单图生3D + PBR」产出的 megastructure-mount.glb，就在本目录，
+ *  three-watch 的 deploy() 会连同其它源文件一起复制过去。
+ *  3000 生成的 megastructure-character.glb 保留备用（等有绑骨/动画方案再接）。
  *  native.pck 里的 boot.gd 仍只热重载 megastructure.gd。
  *
- *  下面这条 walker.glb 链保留作历史回落（CC0 VRM + VRMA 合成，二进制不入库）：
- *  素材在部署时从上游取到 gitignored 的 dl/megastructure/，由
- *  scripts/stage-megastructure-walker.mjs 合成后写进部署目录。
- *  拉不到上游素材时直接退出，不让整轮部署失败。
+ *  沿用「二进制不入库」策略：CC0 VRM + VRMA 素材在部署时从上游取到 gitignored 的
+ *  dl/megastructure/，由 scripts/stage-megastructure-walker.mjs 重定向、裁剪、
+ *  保留 VRM/MToon 材质参数后合成 walker.glb。拉不到上游素材时直接退出，
+ *  不让整轮部署失败（游戏会回落程序化人形）。
  */
 import fs from 'node:fs';
 import path from 'node:path';
