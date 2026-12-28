@@ -3068,7 +3068,7 @@ func _update_halos() -> void:
 		shafts = clampf(0.90 - (suv - Vector2(0.5, 0.5)).length() * 0.85, 0.0, 0.90)
 	else:
 		post_mat.set_shader_parameter("u_sun", Vector2(0.5, 0.5))
-	post_mat.set_shader_parameter("u_shafts", 0.0)  # DIAG
+	post_mat.set_shader_parameter("u_shafts", shafts)
 	post_mat.set_shader_parameter("u_frame", float(frame))
 
 # ------------------------------------------------------------------ 电影分镜
@@ -3566,8 +3566,8 @@ func _process(delta: float) -> void:
 		if mount_warmup_frames == 0 and mount_root != null:
 			mount_root.visible = false
 			mount_root.scale = Vector3.ONE
-	if walking:
-		t += delta
+	# 站定只停玩家位移：世界时间照常走，云海漂移/电影分镜/后处理不会冻成静止稳态
+	t += delta
 	if sticks != null and get_viewport().get_visible_rect().size != stick_vp:
 		_restick_bases()
 	if anim_stage > 0:
