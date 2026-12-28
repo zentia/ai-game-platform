@@ -1228,3 +1228,23 @@ dash/surge/crouch 等），但骨架（68 nodes、Mixamo 命名）与 3000 主�
 `InAir/*` → jump、`Swimming/*` → swim。模板的 `DeepWaterDetector` /
 `WaterSurfaceDetector` 是 `collision_mask=4` 的 Area3D，`_tpc_water()` 在两片湖泊
 与远处海面补 `collision_layer=4` 的水体检测区，才能进入 `Swimming/*` 状态。
+
+## 修正：3000 动画此前根本没有驱动网格（2026-12-28 用户指出）
+
+之前 `blender-merge-anims.py` 合并出来的 `megastructure-character.glb` 虽然带
+5 段 animation 与 22 骨 Armature，但 `Mesh_0` 的 primitive 只有
+POSITION/NORMAL/TEXCOORD_0，**没有 JOINTS_0/WEIGHTS_0、没有 node 引用 skin**：
+骨架 action 在播、网格是刚体。所以 `AnimationNodeStateMachine` 的
+`idle -> walk -> run` 日志只是状态转移，画面里人物始终静态站姿；上一轮把日志
+当成"动画已适配"是错误判断。
+
+根因链：3000 单图生3D 的几何无骨骼；`blender-rig.py` 补的 22 骨 HIK 骨架
+（`megastructure-character-hik.fbx`）也没写顶点权重（291456 verts，weighted=0）；
+VISVISE 回传 FBX 只有骨架 + action。Bone Heat（ARMATURE_AUTO）对这个 29 万顶点
+复杂单体 mesh 报 `failed to find solution for one or more bones`，权重为 0；
+`ARMATURE_ENVELOPE` 封套绑定能给全部 291456 个顶点分到 22 根骨骼。
+
+新增 `scripts/blender-skin-anims.py`：以 hik.fbx 为几何/骨架主体做封套蒙皮，
+把 5 段 VISVISE action 挂成 NLA tracks，贴图从已降采样 glb 赋回，导出真正带
+`JOINTS_0`/`WEIGHTS_0` + skin 的 glb。真机截图对比：idle 时双臂下垂并腿站立，
+摇杆推满 run 时双臂抬起张开、身体前倾、腿迈步，网格确实随骨骼动画变形。
