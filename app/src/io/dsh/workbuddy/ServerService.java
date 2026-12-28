@@ -31,7 +31,7 @@ public class ServerService extends Service {
         if (Build.VERSION.SDK_INT >= 26) {
             NotificationManager nm = getSystemService(NotificationManager.class);
             if (nm != null) {
-                nm.createNotificationChannel(new NotificationChannel(CH, "AI 小游戏平台",
+                nm.createNotificationChannel(new NotificationChannel(CH, "巨构",
                         NotificationManager.IMPORTANCE_MIN));
                 nm.createNotificationChannel(new NotificationChannel(CH_DONE, "任务完成",
                         NotificationManager.IMPORTANCE_DEFAULT));
@@ -101,8 +101,8 @@ public class ServerService extends Service {
         Notification.Builder b;
         if (Build.VERSION.SDK_INT >= 26) b = new Notification.Builder(this, CH);
         else b = new Notification.Builder(this);
-        b.setContentTitle("AI 小游戏平台")
-                .setContentText("后台服务运行中 · 点击打开游戏大厅")
+        b.setContentTitle("巨构")
+                .setContentText("后台服务运行中 · 点击打开巨构")
                 .setSmallIcon(android.R.drawable.ic_dialog_info)
                 .setContentIntent(openApp())
                 .setOngoing(true);

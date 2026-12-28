@@ -71,8 +71,10 @@ jobs:
           # afpc 放最后，让它作为 asset-compile-report / asset-geometry 的发布内容。
           python3 scripts/godot-asset-compiler.py --project godot/afpc --platform android-vulkan --editor dl/godot-editor/Godot_v4.3-stable_linux.arm64 --export-preset Android --out build/afpc-android.pck
           cat build/asset-compile-report.json
-          # 资产编译器产出的 pck 作为主 APK 内置初始包（后续由 auto-sync 热更覆盖）
-          cp build/afpc-android.pck app/assets/native.pck
+          # 单游戏形态：APK 内置初始 pck 必须是巨构。启动直接拉起 GodotGameActivity，
+          # 18082 尚未就绪时 --main-pack 用的就是这一份；就绪后由 auto-sync 热更覆盖。
+          # 与 three-watch 部署的 /megastructure/native.pck 同源，离线冷启动也进巨构。
+          cp three/megastructure/native.pck app/assets/native.pck
 
       - name: Gradle 化构建（统一资源分配）
         run: |

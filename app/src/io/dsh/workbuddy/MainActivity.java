@@ -104,8 +104,10 @@ public class MainActivity extends Activity {
     private static final String HIDE_BACK_LINK =
             "(function(){var a=document.querySelector('a.back');if(a)a.remove();})()";
 
-    private volatile String currentGameId = ""; // 空 = 游戏大厅
-    private int currentTab = 1; // 主界面就是游戏大厅；WorkBuddy 只以悬浮框出现
+    /** 单游戏形态：启动即进入巨构，不再经过游戏大厅。18082 的大厅/清单仍保留作调试与热更通道。 */
+    private static final String GAME_ID = "megastructure";
+    private volatile String currentGameId = GAME_ID;
+    private int currentTab = 1; // 底层仍是 WebView 页，但默认被原生巨构 Activity 盖住
     /** 各游戏在 /__games 里声明的方向（portrait/landscape），未声明默认横屏。 */
     private final java.util.Map<String, String> gameOrient = new java.util.HashMap<String, String>();
     private final java.util.Map<String, String> gameRuntime = new java.util.HashMap<String, String>();
@@ -174,8 +176,9 @@ public class MainActivity extends Activity {
         wbFloat = createWorkbuddyFloat();
         loadGames();   // 启动时拉一次 /__games，runtime 路由才生效
         root.addView(wbFloat, 0, new FrameLayout.LayoutParams(-1, -1));
-        // 游戏大厅是主界面（竖屏）；WorkBuddy 仍会加载，但只作为悬浮框内容。
-        setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT);
+        // 巨构是横屏；启动页、底层 WebView 与随后拉起的 GodotGameActivity 用同一方向，
+        // 避免冷启动时先竖屏再横屏把 Vulkan surface 重建一次。
+        setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
         godotWeb = createWebView(false);
         root.addView(godotWeb, 0, new FrameLayout.LayoutParams(-1, -1));
 
@@ -203,7 +206,7 @@ public class MainActivity extends Activity {
         godotHint.setTextColor(0xFFCCCCCC);
         godotHint.setTextSize(15);
         godotHint.setPadding(48, 200, 48, 48);
-        godotHint.setText("小游戏平台服务（18082）没起来。\n"
+        godotHint.setText("巨构热更服务（18082）没起来。\n"
                 + "在内置终端运行 node scripts/ensure-universe.mjs\n"
                 + "后点此重试");
         godotHint.setVisibility(View.GONE);
@@ -802,7 +805,7 @@ public class MainActivity extends Activity {
         body.addView(titleRow, new LinearLayout.LayoutParams(-1, -2));
 
         TextView title = new TextView(this);
-        title.setText("AI 小游戏平台");
+        title.setText("巨构");
         title.setTextColor(Color.WHITE);
         title.setTextSize(19);
         title.setTypeface(Typeface.DEFAULT_BOLD);
@@ -1030,14 +1033,25 @@ public class MainActivity extends Activity {
                 try {
                     java.io.File dest = new java.io.File(getFilesDir(), "native.pck");
                     java.io.InputStream in = null;
-                    try {
-                        HttpURLConnection c = (HttpURLConnection)
-                            new URL(GODOT_URL + id + "/native.pck").openConnection();
-                        c.setConnectTimeout(4000);
-                        c.setReadTimeout(15000);
-                        if (c.getResponseCode() == 200) in = c.getInputStream();
-                        else c.disconnect();
-                    } catch (Throwable ignored) {}
+                    // 冷启动直接进游戏时 18081(CLI) 可能先于 18082 就绪；给热更 pck 12 次机会，
+                    // 否则会拿 APK 内置的初始 pck 顶上，进游戏后才发现没吃到最新脚本。
+                    for (int i = 0; i < 12 && in == null; i++) {
+                        HttpURLConnection c = null;
+                        try {
+                            c = (HttpURLConnection)
+                                new URL(GODOT_URL + id + "/native.pck").openConnection();
+                            c.setConnectTimeout(2000);
+                            c.setReadTimeout(15000);
+                            if (c.getResponseCode() == 200) in = c.getInputStream();
+                            else c.disconnect();
+                        } catch (Throwable ignored) {
+                        } finally {
+                            if (in == null && c != null) c.disconnect();
+                        }
+                        if (in == null) {
+                            try { Thread.sleep(1000); } catch (InterruptedException e) { break; }
+                        }
+                    }
                     if (in == null) in = getAssets().open("native.pck");
                     try {
                         java.io.OutputStream out = new java.io.FileOutputStream(dest);
@@ -1479,12 +1493,11 @@ public class MainActivity extends Activity {
     private boolean routeUrl(String url) {
         if (url == null) return false;
         if (url.startsWith(GODOT_BACK_URL)) {
-            // 没有 WorkBuddy 整页了：这个链接改成收起悬浮框并回游戏大厅（竖屏）。
+            // 单游戏形态没有大厅可回：只收起悬浮框，游戏继续在前台。
             h.post(new Runnable() {
                 @Override public void run() {
                     wbFloatVisible = false;
                     applyFloatLayout();
-                    switchGame("");
                 }
             });
             return true;
@@ -1516,13 +1529,16 @@ public class MainActivity extends Activity {
                             @Override public void run() {
                                 if (loaded) return;
                                 loaded = true;
-                                status.setText("[10/10] 正在载入游戏大厅…\n" + key);
-                                // CLI 页面仍要加载（悬浮框要用），但主界面是游戏大厅。
+                                status.setText("[10/10] 正在进入巨构…\n" + key);
+                                // CLI Web UI 仍由 proot 提供（游戏页的 CLI 快捷按钮要用），
+                                // 但 MainActivity 只做启动底座：服务一就绪就拉起内嵌 Godot 原生运行时。
                                 web.loadUrl(Boot.webUiUrl());
                                 applyFloatLayout();
-                                if (!godotLoaded) {
+                                // 调试 intent / ProcessPhoenix 带 game 时由 handleGameIntent 自己接管，
+                                // 别和这里抢着启动两次 GodotGameActivity。
+                                if (!godotLoaded && !getIntent().hasExtra("game")) {
                                     godotLoaded = true;
-                                    godotWeb.loadUrl(godotUrl()); // 竖屏大厅
+                                    launchEmbeddedGodotAsync(GAME_ID);
                                 }
                                 h.postDelayed(new Runnable() {
                                     @Override public void run() { hideSplash(); }
@@ -1567,9 +1583,8 @@ public class MainActivity extends Activity {
             // 有悬浮 WorkBuddy 时先收起它，游戏继续留在前台。
             wbFloatVisible = false;
             applyFloatLayout();
-        } else if (!currentGameId.isEmpty()) {
-            switchGame(""); // 游戏中：回大厅（竖屏）
         } else {
+            // 启动即巨构：底层 MainActivity 不再有大厅可退，返回键直接切后台。
             WebView cur = currentWebView();
             if (cur != null && cur.canGoBack()) cur.goBack();
             else moveTaskToBack(true);

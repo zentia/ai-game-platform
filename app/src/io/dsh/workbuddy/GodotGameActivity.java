@@ -7,6 +7,7 @@ import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Build;
@@ -19,6 +20,7 @@ import android.view.SurfaceView;
 import android.view.View;
 import android.view.ViewGroup;
 import android.os.Message;
+import android.webkit.CookieManager;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
@@ -79,9 +81,13 @@ public class GodotGameActivity extends GodotActivity {
     // 半高全宽窗口里 130% 占行太多，逐档收到 90%（比原生字号再小一档）让对话区多显示几行；只作用于助手 WebView。
     private static final int WB_TEXT_ZOOM = 90;
     private static final String GODOT_URL = "http://127.0.0.1:18082/";
+    /** 三谦 / 混元3D 几何生成页：手机 iOA 开 VPN 后可达，登录态由 OA 快速登录给。 */
+    private static final String SANQIAN_URL =
+            "https://3000.woa.com/ai/#/dashboard/3d/hunyuan/geometry";
 
     private float density;
     private TextView fab;
+    private LinearLayout quickBar;   // 常驻快捷按钮：WorkBuddy CLI / 3000
     private View panel;
     private float fabRawX, fabRawY;
     private int fabStartX, fabStartY;
@@ -103,6 +109,9 @@ public class GodotGameActivity extends GodotActivity {
     // 大厅 WebView：同样是叠在 Godot 上的原生 View，回大厅不销毁 Godot 引擎。
     private FrameLayout hallBox;
     private WebView hallWeb;
+    // 3000 快捷按钮打开的 WebView：叠在引擎上，不重启 Godot，也不离开本 App。
+    private FrameLayout sanqianBox;
+    private WebView sanqianWeb;
     private final Set<String> nativeGames = new HashSet<String>();
     private VoiceInput voice;
     private TextView voiceReadoutBtn;
@@ -164,6 +173,7 @@ public class GodotGameActivity extends GodotActivity {
         super.onPause();
         if (wbWeb != null) wbWeb.onPause();
         if (hallWeb != null) hallWeb.onPause();
+        if (sanqianWeb != null) sanqianWeb.onPause();
         markLifecycle("onPause done");
     }
 
@@ -173,6 +183,7 @@ public class GodotGameActivity extends GodotActivity {
         super.onResume();
         if (wbWeb != null) wbWeb.onResume();
         if (hallWeb != null) hallWeb.onResume();
+        if (sanqianWeb != null) sanqianWeb.onResume();
         markLifecycle("onResume done");
     }
 
@@ -240,6 +251,7 @@ public class GodotGameActivity extends GodotActivity {
                 || level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL) {
             closeWorkbuddy();
             closeHall();
+            closeSanqian();
         }
     }
 
@@ -249,6 +261,7 @@ public class GodotGameActivity extends GodotActivity {
         super.onLowMemory();
         closeWorkbuddy();
         closeHall();
+        closeSanqian();
     }
 
     @Override
@@ -262,6 +275,7 @@ public class GodotGameActivity extends GodotActivity {
         markLifecycle("onDestroy begin");
         closeWorkbuddy();
         closeHall();
+        closeSanqian();
         if (voice != null) voice.destroy();
         markLifecycle("onDestroy before super");
         super.onDestroy();
@@ -280,6 +294,20 @@ public class GodotGameActivity extends GodotActivity {
             return;
         }
         super.onActivityResult(req, res, data);
+    }
+
+    /** 单游戏形态：返回键逐层收起叠加层，最后直接切后台；
+     *  不要 finish 掉引擎 Activity 退回底层 MainActivity（启动后它只是 proot 启动底座）。 */
+    @Override
+    public void onBackPressed() {
+        if (panel != null && panel.getVisibility() == View.VISIBLE) {
+            panel.setVisibility(View.GONE);
+            return;
+        }
+        if (sanqianBox != null) { closeSanqian(); return; }
+        if (hallBox != null) { closeHall(); return; }
+        if (wbBox != null) { closeWorkbuddy(); return; }
+        moveTaskToBack(true);
     }
 
     /** 这台设备拿不到 logcat，把原生层的 Java 崩溃栈落到「下载」目录便于排查。 */
@@ -314,11 +342,13 @@ public class GodotGameActivity extends GodotActivity {
         return (FrameLayout) findViewById(android.R.id.content);
     }
 
-    /** 层级：大厅 < WorkBuddy 浮窗 < 面板 < ☰，保证 ☰ 永远能点到。 */
+    /** 层级：大厅/3000 < WorkBuddy 浮窗 < 面板 < 快捷按钮/☰，保证 ☰ 永远能点到。 */
     private void raiseChrome() {
         if (hallBox != null) hallBox.bringToFront();
+        if (sanqianBox != null) sanqianBox.bringToFront();
         if (wbBox != null) wbBox.bringToFront();
         if (panel != null) panel.bringToFront();
+        if (quickBar != null) quickBar.bringToFront();
         if (fab != null) fab.bringToFront();
     }
 
@@ -385,6 +415,22 @@ public class GodotGameActivity extends GodotActivity {
             }
         });
 
+        // 常驻快捷按钮：一键拉起 WorkBuddy CLI 悬浮窗 / 3000 几何生成页，
+        // 不必先点 ☰ 再翻面板。贴在右上角、☰ 默认位置上方，横竖屏都靠 Gravity 自动跟随。
+        quickBar = new LinearLayout(this);
+        quickBar.setOrientation(LinearLayout.HORIZONTAL);
+        quickBar.addView(quickButton("CLI", 0x884C8DFF, new Runnable() {
+            @Override public void run() { toggleWorkbuddy(); }
+        }));
+        quickBar.addView(quickButton("3000", 0xBBD2763C, new Runnable() {
+            @Override public void run() { toggleSanqian(); }
+        }));
+        FrameLayout.LayoutParams qp = new FrameLayout.LayoutParams(-2, (int) (42 * d),
+                Gravity.TOP | Gravity.END);
+        qp.topMargin = (int) (16 * d);
+        qp.rightMargin = (int) (16 * d);
+        content.addView(quickBar, qp);
+
         panel = buildPanel();
         // 按钮变多后给面板一个有界高度，内部滚动，横屏也不会顶出屏幕。
         FrameLayout.LayoutParams pp = new FrameLayout.LayoutParams(
@@ -410,13 +456,16 @@ public class GodotGameActivity extends GodotActivity {
 
         String id = getIntent().getStringExtra("game");
         TextView title = new TextView(this);
-        title.setText("Godot 原生" + (id == null || id.isEmpty() ? "" : " · " + id));
+        title.setText("巨构" + (id == null || id.isEmpty() ? "" : " · " + id));
         title.setTextColor(Color.WHITE);
         title.setTextSize(14);
         box.addView(title);
 
-        box.addView(panelButton("AI助手", new Runnable() {
+        box.addView(panelButton("WorkBuddy CLI", new Runnable() {
             @Override public void run() { toggleWorkbuddy(); }
+        }));
+        box.addView(panelButton("3000 · 混元3D", new Runnable() {
+            @Override public void run() { toggleSanqian(); }
         }));
         box.addView(panelButton("系统语音输入", new Runnable() {
             @Override public void run() {
@@ -558,6 +607,29 @@ public class GodotGameActivity extends GodotActivity {
         t.setPadding(0, vpad, 0, vpad);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
         lp.topMargin = (int) (8 * d);
+        t.setLayoutParams(lp);
+        t.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { action.run(); }
+        });
+        return t;
+    }
+
+    /** 常驻快捷按钮：62dp 宽的小胶囊，与 ☰ 同一套半透明蓝/橙配色。 */
+    private TextView quickButton(String label, int color, final Runnable action) {
+        float d = density;
+        TextView t = new TextView(this);
+        t.setText(label);
+        t.setTextColor(Color.WHITE);
+        t.setTextSize(13);
+        t.setTypeface(Typeface.DEFAULT_BOLD);
+        t.setGravity(Gravity.CENTER);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(color);
+        bg.setCornerRadius(10 * d);
+        t.setBackground(bg);
+        t.setContentDescription(label.equals("CLI") ? "打开 WorkBuddy CLI" : "打开 3000 混元3D");
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams((int) (62 * d), -1);
+        lp.rightMargin = (int) (8 * d);
         t.setLayoutParams(lp);
         t.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { action.run(); }
@@ -1010,6 +1082,100 @@ public class GodotGameActivity extends GodotActivity {
         }
         hallBox = null;
         raiseChrome();
+    }
+
+    // ---------------------------------------------------------------- 3000 快捷入口
+
+    /** 3000 几何生成页叠在 Vulkan 画面上，不重启引擎也不离开 App。
+     *  手机 iOA 开启 VPN 后 3000.woa.com 才可达；OA 快速登录、参考图上传与 glb 下载
+     *  都在这个 WebView 里完成，登录态靠 CookieManager 持久化。 */
+    private void toggleSanqian() {
+        if (sanqianBox != null) { closeSanqian(); return; }
+        float d = density;
+        sanqianBox = new FrameLayout(this);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(0xF20B1222);
+        sanqianBox.setBackground(bg);
+
+        CookieManager.getInstance().setAcceptCookie(true);
+        sanqianWeb = new WebView(this);
+        WebSettings s = sanqianWeb.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true);
+        s.setDatabaseEnabled(true);
+        s.setAllowFileAccess(true);
+        s.setAllowContentAccess(true);
+        s.setUseWideViewPort(true);
+        s.setLoadWithOverviewMode(false);
+        s.setMediaPlaybackRequiresUserGesture(false);
+        s.setSupportMultipleWindows(true);
+        s.setJavaScriptCanOpenWindowsAutomatically(true);
+        sanqianWeb.setWebViewClient(new WebViewClient() {
+            @Override public boolean shouldOverrideUrlLoading(WebView v, String url) {
+                return routeSanqianUrl(url);
+            }
+            @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest req) {
+                return routeSanqianUrl(req.getUrl().toString());
+            }
+        });
+        sanqianWeb.setWebChromeClient(chromeClient());
+        int barH = (int) (48 * d);
+        FrameLayout.LayoutParams wlp = new FrameLayout.LayoutParams(-1, -1);
+        wlp.topMargin = barH;
+        sanqianBox.addView(sanqianWeb, wlp);
+
+        LinearLayout bar = new LinearLayout(this);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setBackgroundColor(0xFF243252);
+        sanqianBox.addView(bar, new FrameLayout.LayoutParams(-1, barH, Gravity.TOP));
+        TextView title = new TextView(this);
+        title.setText("3000 · 混元3D（需 iOA VPN）");
+        title.setTextColor(Color.WHITE);
+        title.setTextSize(14);
+        title.setGravity(Gravity.CENTER_VERTICAL);
+        title.setPadding((int) (12 * d), 0, 0, 0);
+        bar.addView(title, new LinearLayout.LayoutParams(0, -1, 1));
+        TextView close = barButton("✕", 0xFFE05252, new Runnable() {
+            @Override public void run() { closeSanqian(); }
+        });
+        LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams((int) (52 * d), (int) (40 * d));
+        cp.gravity = Gravity.CENTER_VERTICAL;
+        cp.rightMargin = (int) (8 * d);
+        bar.addView(close, cp);
+
+        content().addView(sanqianBox, new FrameLayout.LayoutParams(-1, -1));
+        // 3000 不依赖 18081/18082 就绪，直接 loadUrl；但要确认前台服务在，
+        // 否则切后台时 proot 里的 CLI 连着引擎一起被系统回收。
+        startServiceChain();
+        sanqianWeb.loadUrl(SANQIAN_URL);
+        raiseChrome();
+    }
+
+    private void closeSanqian() {
+        if (sanqianBox == null) return;
+        ViewGroup parent = (ViewGroup) sanqianBox.getParent();
+        if (parent != null) parent.removeView(sanqianBox);
+        if (sanqianWeb != null) {
+            sanqianWeb.stopLoading();
+            sanqianWeb.destroy();
+            sanqianWeb = null;
+        }
+        sanqianBox = null;
+        CookieManager.getInstance().flush();
+        raiseChrome();
+    }
+
+    /** 站内跳转（含 passport.woa.com 的 OA 快速登录）留在 WebView 内，其它站外链接交系统浏览器。 */
+    private boolean routeSanqianUrl(String url) {
+        if (url == null) return false;
+        Uri u;
+        try { u = Uri.parse(url); } catch (Throwable t) { return false; }
+        String host = u.getHost();
+        if (host == null) return false;
+        if (host.endsWith(".woa.com") || host.equals("127.0.0.1") || host.equals("localhost")) {
+            return false;
+        }
+        return routeExternal(url);
     }
 
     /** 卡片链接：Web 游戏直接在大厅 WebView 里开；godot-vulkan 必须换 --main-pack，
