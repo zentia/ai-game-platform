@@ -58,6 +58,9 @@ const PLAYER_R := 0.8             # 小人贴地碰撞半径（1.8m 高、肩宽
 # 挂到 mount_body 继承 _step_mount 的起伏。
 const CHAR_URL := "http://127.0.0.1:18082/megastructure/megastructure-character.glb"
 const MOUNT_URL := "http://127.0.0.1:18082/megastructure/megastructure-mount.glb"
+# 3000 混元生图产出的可平铺混凝土 PBR albedo（正交平扫、风化水痕、模板缝、气孔），
+# 本地做过无缝化与亮度归一，运行时替换 u_concrete；拉不到就保留程序噪声。
+const CONCRETE_URL := "http://127.0.0.1:18082/megastructure/concrete_3000.webp"
 const CHAR_SCALE := 1.565         # 3000 glb 绑定高 1.150m，缩放到 1.8m 尺度标尺
 const MOUNT_SCALE := 1.82         # 3000 glb 绑定高 1.043m，放大到约 1.9m 鞍座高度
 const CHAR_FACING := PI          # 沿用原朝向，对齐 figure_root 的 +z 前方
@@ -2351,6 +2354,33 @@ func _concrete_mat() -> ShaderMaterial:
 	concrete_mat = m
 	return m
 
+# 材质层的 PCG / 3000 结合：宏观布局、三平面采样、实例色、烘焙光照图全不动，
+# 只把 u_concrete 从 FastNoiseLite 程序噪声换成 3000 生成的平扫贴图，
+# 并按贴图自身的模板缝间距重设两个采样尺度（细 12m / 宏 96m）。
+func _load_concrete_tex() -> void:
+	var req := HTTPRequest.new()
+	req.timeout = 8.0
+	req.use_threads = true
+	add_child(req)
+	req.request_completed.connect(_on_concrete)
+	if req.request(CONCRETE_URL) != OK:
+		print("[megastructure-tex] request failed, keep procedural concrete")
+
+func _on_concrete(result: int, code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
+	if result != HTTPRequest.RESULT_SUCCESS or code != 200 or concrete_mat == null:
+		print("[megastructure-tex] http failed result=%d code=%d, keep procedural" % [result, code])
+		return
+	var img := Image.new()
+	if img.load_webp_from_buffer(body) != OK:
+		print("[megastructure-tex] webp decode failed, keep procedural")
+		return
+	img.generate_mipmaps()
+	concrete_mat.set_shader_parameter("u_concrete", ImageTexture.create_from_image(img))
+	concrete_mat.set_shader_parameter("u_tile", 12.0)
+	concrete_mat.set_shader_parameter("u_macro", 96.0)
+	print("[megastructure-tex] 3000 concrete applied bytes=%d size=%s tile=12 macro=96" % [
+		body.size(), str(img.get_size())])
+
 # ------------------------------------------------------------------ 光照图烘焙
 # 场景全是 MultiMesh 且 pck 里只有 GDScript，用不了 Godot 的 LightmapGI
 # （它要 UV2 + LightmapGIData 资源文件）。改成运行时把静态体块栅格化成
@@ -3080,6 +3110,7 @@ func _ready() -> void:
 	_selfcheck_stick()
 	# 放在自检参数解析之后：--wb-mount-off 才能真正跳过坐骑生成（A/B 基线）
 	_mount()
+	_load_concrete_tex()
 	fps_t0 = Time.get_ticks_msec()
 	print("[megastructure-vulkan] ready segs=%d duration=%.0f" % [SEG, DURATION])
 
