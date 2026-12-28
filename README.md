@@ -268,3 +268,34 @@ Vulkan capture 会报 `incompatible version 32, newest supported 25`，所以 AI
 1.47 的帧要么用 1.30 设备端 apk 重抓，要么换成基于本机 `renderdoc.dll` 1.47 的
 MCP 实现（`bliu96/renderdoc-mcp` / `renderdoc-mcp-ultimate`）。当前稳定可用的是
 `renderdoccmd convert` + `rdoc-frame-report.py` 这条 CLI 分析链。
+
+### 换成 1.47 的 MCP（已跑通）
+
+试过直接把 1.47 的 `renderdoc.dll` 覆盖进 `renderdoc-mcp` 的 lib 目录，
+`renderdoc.pyd` 是 1.30/1.43 的 SWIG 绑定，与 1.47 DLL ABI 不匹配
+（`DLL load failed: The specified procedure could not be found`），已恢复。
+
+`scripts/rdoc-mcp-147.py` 是**基于本机 RenderDoc 1.47 `renderdoccmd convert`
+的 MCP Server**，5 个工具：`open_capture`、`get_frame_overview`、
+`list_actions`、`get_api_call_counts`、`get_timeline`。实测握手成功并用
+`build/frame.rdc`（1.47 Vulkan capture）返回：driver Vulkan、AppName
+`Golden Temple (Vulkan)`、Engine `Godot Engine`、1534 chunk、207 draw、
+17 pass、426 bind、11 barrier、1 present、top API `vkCmdPushConstants(207)` /
+`vkCmdDrawIndexed(205)`，并能按 API 名过滤列出具体 chunk。
+
+```bash
+dl/rdoc-mcp-venv/Scripts/python.exe scripts/rdoc-mcp-147.py
+```
+
+客户端 `mcpServers` 配置：
+
+```json
+{ "mcpServers": { "renderdoc-147": {
+  "command": "uvx", "args": ["--python", "3.13", "--with", "mcp<2",
+                             "python", "scripts/rdoc-mcp-147.py"]
+} } }
+```
+
+至此「headless TargetControl 抓帧 → 1.47 MCP 工具读帧」闭环，AI 可直接
+用 `get_frame_overview` / `list_actions` 查 shadow pass 与 draw call，
+不再受 1.30 Replay 运行时版本限制。
