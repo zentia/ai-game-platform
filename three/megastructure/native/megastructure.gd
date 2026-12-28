@@ -71,7 +71,7 @@ const GRASS_URL := "http://127.0.0.1:18082/megastructure/grass_3000.webp"
 const TREE_URL := "http://127.0.0.1:18082/megastructure/terrain_tree.glb"
 # 植被 GPU instancing：草簇是 3 片交叉叶的 6-tri 单位件，几千株一次 draw call；
 # 风摆相位/贴图偏移放在 MultiMesh 的 use_custom_data（shader 读 INSTANCE_CUSTOM）。
-const VEG_GRASS_N := 3000
+const VEG_GRASS_N := 8000
 const CHAR_SCALE := 1.565         # 3000 glb 绑定高 1.150m，缩放到 1.8m 尺度标尺
 const MOUNT_SCALE := 1.82         # 3000 glb 绑定高 1.043m，放大到约 1.9m 鞍座高度
 const CHAR_FACING := PI          # 沿用原朝向，对齐 figure_root 的 +z 前方
@@ -2611,13 +2611,13 @@ func _emit_grass_instances() -> void:
 	mm.material_override = grass_inst_mat
 	add_child(mm)
 	for i in range(VEG_GRASS_N):
-		var x := rng.randf_range(-520.0, 520.0)
-		var z := rng.randf_range(-10.0, 320.0)
+		var x := rng.randf_range(-260.0, 260.0)
+		var z := rng.randf_range(-10.0, 240.0)
 		# 与地面 shader 分区保持一致：湖里/海里/建筑足迹/墙根不长草
 		if not _terrain_tree_ok(x, z):
-			x = rng.randf_range(-520.0, 520.0)
-			z = rng.randf_range(-10.0, 320.0)
-		var h := rng.randf_range(0.32, 0.85)
+			x = rng.randf_range(-260.0, 260.0)
+			z = rng.randf_range(-10.0, 240.0)
+		var h := rng.randf_range(0.38, 0.95)
 		var q := Quaternion(Vector3.UP, rng.randf_range(0.0, TAU))
 		multi.set_instance_transform(i, Transform3D(Basis(q).scaled(Vector3(h, h, h)), Vector3(x, 0.0, z)))
 		var shade := rng.randf_range(0.78, 1.18)
