@@ -1460,8 +1460,10 @@ func _selfcheck_npc() -> void:
 # 对角步态与速度匹配的步频、召唤/骑乘/下马/收起、以及骑乘时人物换骑姿和相机跟距。
 # 工程约束仍是「无外部资源 / pck 只放 GDScript」：坐骑用 SurfaceTool 沿轴 loft
 # 出椭圆环截面生成有机曲面（不是原语拼的人/兽），全部在运行时构造。
-const MOUNT_SADDLE_Y := 1.86       # 鞍座高度（角色骨盆落点）
-const MOUNT_RIDER_Y := 0.96        # 骑乘时角色根节点 y，使骨盆正好落在鞍上
+# 3000 生成的鹿经 MOUNT_SCALE 放大后鞍具约 1.10m 高（旧 loft 云鹿是 1.86m），
+# 人物骨盆在根节点上方约 0.85m，所以骑乘根节点抬 0.25m 才坐在鞍上。
+const MOUNT_SADDLE_Y := 1.10       # 3000 鹿鞍具高度（角色骨盆落点）
+const MOUNT_RIDER_Y := 0.25        # 骑乘时角色根节点 y，使骨盆正好落在鞍上
 const MOUNT_TROT_NOMINAL := 3.4    # trot 名义速度 m/s
 const MOUNT_GALLOP_NOMINAL := 6.6  # gallop 名义速度 m/s
 const MOUNT_SPEED_MUL := 2.3       # 骑乘位移倍率
@@ -1645,6 +1647,9 @@ func _on_mount(result: int, code: int, _headers: PackedStringArray, body: Packed
 	for mi in mount_body.find_children("*", "MeshInstance3D", true, false):
 		(mi as MeshInstance3D).visible = false
 	sc.scale = Vector3.ONE * MOUNT_SCALE
+	# 3000 导出的鹿头朝局部 -x，而 mount_root.rotation.y = face_yaw 约定局部 +z 为前方；
+	# 绕 Y 转 90° 让鹿与人物同向，否则鹿横着走、人看着像站不到鞍上。
+	sc.rotation.y = PI * 0.5
 	mount_body.add_child(sc)
 	mount_glb = sc
 	mount_ap = sc.find_child("AnimationPlayer", true, false) as AnimationPlayer
@@ -1948,6 +1953,10 @@ func _set_riding(on: bool) -> void:
 	var stuck_at_board := on and _blocked(figure_pos)
 	if stuck_at_board:
 		figure_pos = _unstuck(figure_pos)
+		# _unstuck 只处理 NPC 圆；上马点也可能落进建筑矩形的 MOUNT_R 膨胀区，
+		# 那样自动漫游每帧撞墙掉头 -> 原地转圈。再沿径向找最近的安全点。
+		if _blocked(figure_pos):
+			figure_pos = _unstuck_rect(figure_pos)
 	_apply_rider_pose(on)
 	print("[megastructure-mount] boarding unstuck=%s blocked_now=%s at=%s" % [
 		str(stuck_at_board), str(_blocked(figure_pos)), str(figure_pos)])
@@ -2116,6 +2125,16 @@ func _unstuck(p: Vector3) -> Vector3:
 				return cand
 	return p
 
+# 建筑矩形阻挡（骑乘时用 MOUNT_R 膨胀）里的最近安全点：逐圈沿 16 个方向试探。
+func _unstuck_rect(p: Vector3) -> Vector3:
+	for rad in [0.6, 1.2, 2.4, 4.8, 9.6]:
+		for k in range(16):
+			var o := Vector2(1.0, 0.0).rotated(k * TAU / 16.0)
+			var cand := p + Vector3(o.x, 0.0, o.y) * rad
+			if not _blocked(cand):
+				return cand
+	return p
+
 func _npc_slide(from: Vector3, dir: Vector3, step: float) -> Vector3:
 	var r := MOUNT_R + NPC_R
 	var best := Vector3.ZERO
@@ -2160,6 +2179,11 @@ func _step_player(delta: float) -> void:
 		# 摇杆推到底加速到 run 的名义速度，状态机才会真的切到 run；自动漫游仍是 walk
 		boost = 1.0 + (RUN_NOMINAL / WALK_SPEED - 1.0) * clampf((speed - 0.72) / 0.28, 0.0, 1.0)
 	else:
+		# 骑乘时不自动漫游：MOUNT_R 膨胀区里 stick=0 的漫游会每帧撞墙掉头，
+		# 表现就是上马后原地不停转圈。松开摇杆让坐骑播 idle，等玩家给方向。
+		if mount_riding:
+			move_speed = 0.0
+			return
 		dir = Vector3(sin(face_yaw), 0.0, cos(face_yaw))
 		speed = 1.0
 	face_yaw = lerp_angle(face_yaw, atan2(dir.x, dir.z), clampf(delta * 8.0, 0.0, 1.0))
@@ -2185,7 +2209,7 @@ func _step_player(delta: float) -> void:
 			# 正面顶住：摇杆推墙就顶着（MMO 正常行为），自动漫游则掉头沿墙走，
 			# 免得尺度标尺站死、基线画面变 static
 			if _blocked(np):
-				if v.length() <= STICK_DEAD:
+				if v.length() <= STICK_DEAD and not mount_riding:
 					face_yaw += 2.4 * delta
 				return
 	figure_pos = np
