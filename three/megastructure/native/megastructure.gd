@@ -1379,7 +1379,7 @@ func _npc_tap(p: Vector2) -> bool:
 		if not root.visible:
 			continue
 		var wp: Vector3 = root.position + Vector3(0, 1.5, 0)
-		if cam.is_position_behind(wp) or cam.position.distance_to(wp) > 40.0:
+		if cam.is_position_behind(wp) or cam.global_position.distance_to(wp) > 40.0:
 			continue
 		if cam.unproject_position(wp).distance_to(p) < 72.0:
 			_talk_npc(i)
@@ -1396,7 +1396,7 @@ func _step_npcs(delta: float) -> void:
 		var n: Dictionary = npcs[i]
 		var root: Node3D = n.root
 		var def: Dictionary = n.def
-		var d: float = cam.position.distance_to(root.position) if cam != null else 0.0
+		var d: float = cam.global_position.distance_to(root.position) if cam != null else 0.0
 		root.visible = d < NPC_CULL_R
 		if not root.visible:
 			continue
@@ -1525,6 +1525,11 @@ const MOUNT_BOARD_R := 6.0         # 上马半径
 const MOUNT_TROT_T := 0.56         # trot 步态周期
 const MOUNT_GALLOP_T := 0.36       # gallop 步态周期
 const MOUNT_R := 1.35              # 骑乘时的贴地碰撞半径
+# 完全使用 selgesel/godot4-third-person-controller（MIT）仓库内容：
+# 摇杆/移动/相机/状态机都由 pck 内的 Player.tscn 驱动，不再手搓控制器。
+const TPC_PLAYER_SCENE := preload("res://player/Player.tscn")
+var tpc_player: CharacterBody3D
+var tpc_camera: Camera3D
 # 3000 VISVISE 动物动作：idle / trot / gallop 三段 clip，按 _step_mount 的实测速度切换。
 const MOUNT_ANIM_STATES := ["idle", "trot", "gallop"]
 const MOUNT_ANIM_BLEND := 0.22
@@ -2217,65 +2222,17 @@ func _npc_slide(from: Vector3, dir: Vector3, step: float) -> Vector3:
 # 左摇杆接管方向：按相机 yaw 拆成 forward / right（上推前进、右推向右）。
 # 不推时保持原本的极慢自动漫游，继续朝 face_yaw 走 —— 巨构的尺度标尺不能站死。
 # 人物朝移动方向平滑转身，相机 yaw 独立（MMO 手感）；暂停时世界时间与移动一起停。
+# 人物位移、摇杆、相机、状态机全部由模板 Player.tscn 驱动；这里只把模板状态
+# 读回给巨构的 HUD / 坐骑 / NPC / 光晕 / 动画状态机，不再自行积分位移。
 func _step_player(delta: float) -> void:
-	if not walking:
-		move_speed = 0.0
+	if tpc_player == null:
 		return
-	var before := figure_pos
-	move_speed = 0.0
-	var v := stick_l
-	var dir: Vector3
-	var speed: float
-	var boost := 1.0
-	if v.length() > STICK_DEAD:
-		var fwd := Vector3(sin(yaw), 0.0, cos(yaw))
-		var right := Vector3(-cos(yaw), 0.0, sin(yaw))
-		dir = (fwd * (-v.y) + right * v.x).normalized()
-		speed = clampf(v.length(), 0.0, 1.0)
-		# 摇杆推到底加速到 run 的名义速度，状态机才会真的切到 run；自动漫游仍是 walk
-		boost = 1.0 + (RUN_NOMINAL / WALK_SPEED - 1.0) * clampf((speed - 0.72) / 0.28, 0.0, 1.0)
-	else:
-		# 骑乘时不自动漫游：MOUNT_R 膨胀区里 stick=0 的漫游会每帧撞墙掉头，
-		# 表现就是上马后原地不停转圈。松开摇杆让坐骑播 idle，等玩家给方向。
-		if mount_riding:
-			move_speed = 0.0
-			return
-		dir = Vector3(sin(face_yaw), 0.0, cos(face_yaw))
-		speed = 1.0
-	face_yaw = lerp_angle(face_yaw, atan2(dir.x, dir.z), clampf(delta * 8.0, 0.0, 1.0))
-	var step := WALK_SPEED * delta * speed * boost * float(speed_mul) \
-		* (MOUNT_SPEED_MUL if mount_riding else 1.0)
-	var np := figure_pos + dir * step
-	np.x = clampf(np.x, -2400.0, 2400.0)
-	np.z = clampf(np.z, -2400.0, 2400.0)
-	# 飞行高度由「升 / 降」按钮给的目标值平滑插值，点一次 +6m / -6m 不会瞬移。
-	np.y = lerpf(figure_pos.y, fly_alt, clampf(delta * 3.0, 0.0, 1.0))
-	if _blocked(np):
-		# 先试沿墙滑动（分轴），撞角也不会卡死
-		var sx := figure_pos + Vector3(dir.x, 0.0, 0.0) * step
-		var sz := figure_pos + Vector3(0.0, 0.0, dir.z) * step
-		if absf(dir.x) > 0.01 and not _blocked(sx):
-			np = sx
-		elif absf(dir.z) > 0.01 and not _blocked(sz):
-			np = sz
-		else:
-			# 坐骑体型大，NPC 圆判定会把正面与两侧同时封死：沿阻挡圆切线滑出去，
-			# 否则推着摇杆一直 0 m/s，坐骑步态与相机也一起冻结（上马后「卡死」）。
-			if mount_riding:
-				var slide := _npc_slide(figure_pos, dir, step)
-				if slide != Vector3.ZERO:
-					np = slide
-			# 正面顶住：摇杆推墙就顶着（MMO 正常行为），自动漫游则掉头沿墙走，
-			# 免得尺度标尺站死、基线画面变 static
-			if _blocked(np):
-				if v.length() <= STICK_DEAD and not mount_riding:
-					face_yaw += 2.4 * delta
-				return
-	figure_pos = np
-	# 用实际水平位移算速度：撞墙顶住 / 沿墙滑动时步态与状态机都跟着变，
-	# 且飞行升降的 y 变化不会被误读成奔跑速度。
-	move_speed = Vector2(figure_pos.x - before.x, figure_pos.z - before.z).length() \
-		/ maxf(delta, 0.0001)
+	figure_pos = tpc_player.global_position
+	var vel: Vector3 = tpc_player.velocity
+	move_speed = Vector2(vel.x, vel.z).length()
+	var skin := tpc_player.get_node_or_null("Skin") as Node3D
+	if skin != null:
+		face_yaw = skin.rotation.y
 	if figure_halo != null:
 		figure_halo.p = figure_pos + Vector3(0, 2.2, 0)
 
@@ -3051,7 +3008,7 @@ func _update_halos() -> void:
 		if not cam.is_position_in_frustum(wp):
 			continue
 		var sp := cam.unproject_position(wp)
-		var d := cam.position.distance_to(wp)
+		var d := cam.global_position.distance_to(wp)
 		var rad := clampf(float(hh.r) / maxf(d, 1.0)
 			/ maxf(2.0 * tan(deg_to_rad(cam.fov) * 0.5), 0.01), 0.03, 0.65)
 		hv[n] = Vector4(sp.x / vp.x, sp.y / vp.y, rad, 0.10 * exp(-0.0009 * d))
@@ -3127,10 +3084,11 @@ func _camera_and_hud() -> void:
 	var vp3d := get_viewport()
 	vp3d.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
 	vp3d.scaling_3d_scale = 0.75
-	cam = Camera3D.new()
-	cam.fov = 44.0
+	cam = tpc_camera if tpc_camera != null else Camera3D.new()
+	cam.fov = 58.0
 	cam.far = 6500.0
-	add_child(cam)
+	if cam.get_parent() == null:
+		add_child(cam)
 	_post()
 	var layer := CanvasLayer.new()
 	add_child(layer)
@@ -3438,30 +3396,35 @@ func _apply_camera() -> void:
 		cam.fov = float(sh.fov)
 		var p: Vector3 = sh.pos
 		var tg: Vector3 = sh.tgt
-		cam.position = p
-		cam.position.y = maxf(cam.position.y, 0.6)
+		cam.set_as_top_level(true)
+		cam.global_position = p
+		cam.global_position.y = maxf(cam.global_position.y, 0.6)
 		cam.look_at(tg + _drift(p, tg))
 		if post_mat != null:
 			post_mat.set_shader_parameter("u_fade", float(sh.fade))
 			post_mat.set_shader_parameter("u_letterbox", float(sh.letterbox))
 	else:
-		# 第三人称：相机永远在小人身后、略高于头顶，看向小人前方一点，
-		# 让 1.8m 的剪影贴着画面下缘，900m 的巨构占满背景。
+		# 第三人称相机完全由模板 ControllableCamera 的 GimbalH/GimbalV 驱动
+		cam.set_as_top_level(false)
 		cam.fov = 58.0
-		var fwd := _forward()
-		# 骑乘后人与鹿合计约 3.4m 高，跟距与视线高度都跟着抬，别把鹿角顶出画面
-		var d := dist + (3.6 if mount_riding else 0.0)
-		var lift := 0.95 if mount_riding else 0.0
-		var cp := figure_pos - fwd * (d * cos(pitch))
-		cp.y = figure_pos.y + 1.6 + lift + d * sin(pitch)
-		cam.position = cp
-		cam.look_at(figure_pos + Vector3(0, 1.35 + lift, 0) + fwd * 8.0)
 		if post_mat != null:
 			post_mat.set_shader_parameter("u_fade", 1.0)
 			post_mat.set_shader_parameter("u_letterbox", 0.0)
 
 # ------------------------------------------------------------------ 生命周期
+func _tpc_spawn() -> void:
+	tpc_player = TPC_PLAYER_SCENE.instantiate() as CharacterBody3D
+	tpc_player.global_position = Vector3(14.0, 0.0, -20.0)
+	add_child(tpc_player)
+	var skin := tpc_player.get_node_or_null("Skin") as Node3D
+	if skin != null:
+		skin.visible = false     # 巨构用 3000 主角，隐藏模板自带 Mixamo 角色
+	tpc_camera = tpc_player.get_node_or_null("CamRoot/ControllableCamera/GimbalH/GimbalV/Camera3D") as Camera3D
+	print("[megastructure-tpc] Player.tscn spawned pos=%s cam=%s" % [
+		str(tpc_player.global_position), str(tpc_camera != null)])
+
 func _ready() -> void:
+	_tpc_spawn()
 	_world()
 	_ground()
 	_megastructure()
@@ -3722,7 +3685,6 @@ func _input(event: InputEvent) -> void:
 		if st.pressed:
 			touches[st.index] = st.position
 			drag_amount = 0.0
-			_stick_press(st.index, st.position)
 		else:
 			# 轻点先判 NPC 头顶牌附近是否命中：命中就交谈，否则仍是原来的暂停 / 继续
 			if touches.size() == 1 and drag_amount < 10.0 and not _npc_tap(st.position):
@@ -3734,23 +3696,14 @@ func _input(event: InputEvent) -> void:
 					_dispatch_ui_tap(hit)
 				else:
 					walking = not walking
-			_stick_release(st.index)
 			touches.erase(st.index)
 	elif event is InputEventScreenDrag:
 		var sd := event as InputEventScreenDrag
 		drag_amount += sd.relative.length()
-		_stick_drag(sd.index, sd.position)
-	elif event is InputEventMouseMotion:
-		if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
-			var mm := event as InputEventMouseMotion
-			_stick_drag(-1, mm.position)
 	elif event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton
 		if mb.button_index == MOUSE_BUTTON_LEFT:
-			if mb.pressed:
-				_stick_press(-1, mb.position)
-			else:
-				_stick_release(-1)
+			pass
 		elif mb.pressed and mb.button_index == MOUSE_BUTTON_WHEEL_UP:
 			_to_third()
 			dist = clampf(dist - 1.5, CAM_MIN, CAM_MAX)
