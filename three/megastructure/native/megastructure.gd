@@ -3680,6 +3680,8 @@ func _dispatch_ui_tap(which: String) -> void:
 		_toggle_ride()
 
 func _input(event: InputEvent) -> void:
+	if event is InputEventScreenTouch or event is InputEventScreenDrag or event is InputEventMouseMotion or event is InputEventMouseButton:
+		print("[tpc-debug] evt=%s" % event.as_text())
 	if event is InputEventScreenTouch:
 		var st := event as InputEventScreenTouch
 		if st.pressed:
