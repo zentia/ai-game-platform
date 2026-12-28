@@ -1629,18 +1629,11 @@ func _on_mount(result: int, code: int, _headers: PackedStringArray, body: Packed
 	var sc: Node3D = doc.generate_scene(state)
 	if sc == null or mount_root == null or not is_instance_valid(mount_root):
 		return
-	# 3000 导出的几何 glb 没有 material，也没有 NORMAL/UV（只有 POSITION）；
-	# 自定义 MToon shader 在这类网格上会输出异常值把 glow 撑成全屏泛白，
-	# 所以用引擎的标准材质给「霜行」上一层冷蓝白，法线由 GLTFDocument 生成。
-	var fur := StandardMaterial3D.new()
-	fur.albedo_color = Color(0.62, 0.74, 0.84)
-	fur.roughness = 0.85
-	fur.metallic = 0.0
+	# 坐骑已换成 3000「单图生3D + PBR」产物：自带 basecolor / metallicRoughness /
+	# normal 三张贴图与 NORMAL/UV，保留 glTF 材质即可，不要再 material_override。
 	# 低角度强侧光会在 1.9m 坐骑上拉出细长扭曲长影；只用贴地软接触阴影 blob。
 	for mi in sc.find_children("*", "MeshInstance3D", true, false):
-		var inst := mi as MeshInstance3D
-		inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		inst.material_override = fur
+		(mi as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	# 隐藏 loft 兽形的所有网格（含描边 pass），但保留 mount_body pivot：
 	# _step_mount 继续驱动隐藏部件，同时把 bob / 前倾传给这份静态 glb。
 	for mi in mount_body.find_children("*", "MeshInstance3D", true, false):
