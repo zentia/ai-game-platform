@@ -2513,7 +2513,7 @@ func _on_hero(result: int, code: int, _headers: PackedStringArray, body: PackedB
 # 与地面 shader 的分区同一套解析判断：草地上撒树，湖泊/海洋/巨构足迹/墙根/
 # 出生点/纪念碑/扶壁排都不长树。
 func _terrain_tree_ok(x: float, z: float) -> bool:
-	if z < -20.0 or z > 480.0 or absf(x) > 900.0:
+	if z < -20.0 or z > 330.0 or absf(x) > 900.0:
 		return false
 	if Vector2(x - 220.0, z - 130.0).length() / 115.0 < 1.15 \
 			or Vector2(x + 270.0, z - 190.0).length() / 88.0 < 1.15:
@@ -2568,7 +2568,7 @@ func _emit_trees(mesh: Mesh, mat: Material) -> void:
 		if items.size() >= 36:
 			break
 		var x := rng.randf_range(-900.0, 900.0)
-		var z := rng.randf_range(-20.0, 480.0)
+		var z := rng.randf_range(-20.0, 330.0)
 		if not _terrain_tree_ok(x, z):
 			continue
 		var h := rng.randf_range(7.0, 15.0)
@@ -2612,21 +2612,23 @@ const GROUND_GLSL := "shader_type spatial;\n" \
 	+ "  float la = 1.0 - smoothstep(0.78, 1.0, length((p - vec2(220.0, 130.0)) / vec2(115.0, 78.0)));\n" \
 	+ "  float lb = 1.0 - smoothstep(0.78, 1.0, length((p - vec2(-270.0, 190.0)) / vec2(88.0, 62.0)));\n" \
 	+ "  float lake = max(la, lb);\n" \
-	+ "  float sea = smoothstep(500.0, 720.0, p.y);\n" \
+	+ "  float sea = smoothstep(330.0, 480.0, p.y);\n" \
 	+ "  float bare = (1.0 - smoothstep(470.0, 540.0, abs(p.x))) * smoothstep(-380.0, -340.0, p.y) * (1.0 - smoothstep(-180.0, -140.0, p.y));\n" \
 	+ "  float wall = 1.0 - smoothstep(16.0, 34.0, abs(p.y + 70.0));\n" \
 	+ "  float barren = clamp(max(bare, wall), 0.0, 1.0);\n" \
 	+ "  float grass_mix = (1.0 - barren) * (1.0 - lake) * (1.0 - sea) * (0.58 + 0.42 * ao);\n" \
-	+ "  vec3 grass = texture(u_grass, p / u_grass_tile).rgb * vec3(1.30, 1.24, 1.08);\n" \
+	+ "  vec3 grass = texture(u_grass, p / u_grass_tile).rgb * vec3(0.92, 1.08, 0.92);\n" \
 	+ "  vec3 land = mix(u_ground_col, grass, grass_mix);\n" \
 	+ "  float shore = clamp(lake * (1.0 - lake) * 4.0, 0.0, 1.0);\n" \
 	+ "  land = mix(land, u_ground_col * 1.25, shore * 0.6);\n" \
 	+ "  float wave = sin(p.x * 0.09 + TIME * 0.55) * sin(p.y * 0.11 - TIME * 0.42);\n" \
-	+ "  vec3 lake_col = mix(vec3(0.045, 0.105, 0.135), vec3(0.085, 0.190, 0.230), 0.5 + 0.5 * wave);\n" \
-	+ "  vec3 sea_col = mix(vec3(0.032, 0.082, 0.122), vec3(0.070, 0.160, 0.210), 0.5 + 0.5 * wave);\n" \
+	+ "  vec3 lake_col = mix(vec3(0.10, 0.24, 0.30), vec3(0.18, 0.38, 0.45), 0.5 + 0.5 * wave);\n" \
+	+ "  vec3 sea_col = mix(vec3(0.07, 0.18, 0.27), vec3(0.14, 0.32, 0.40), 0.5 + 0.5 * wave);\n" \
 	+ "  vec3 col = mix(mix(land, lake_col, lake), sea_col, sea);\n" \
 	+ "  ALBEDO = col * mix(0.45, 1.10, ao) * mix(0.88, 1.06, lm.b);\n" \
-	+ "  ROUGHNESS = mix(0.98, 0.22, max(lake, sea));\n" \
+	+ "  float water = max(lake, sea);\n" \
+	+ "  EMISSION = mix(lake_col, sea_col, sea) * 0.32 * water;\n" \
+	+ "  ROUGHNESS = mix(0.98, 0.22, water);\n" \
 	+ "  METALLIC = 0.0;\n" \
 	+ "}\n"
 
