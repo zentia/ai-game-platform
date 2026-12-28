@@ -556,7 +556,7 @@ func _figure() -> void:
 	var root := Node3D.new()
 	root.name = "Figure"
 	add_child(root)
-	var p := Vector3(14.0, 0.0, 42.0)
+	var p := Vector3(14.0, 0.0, -20.0)
 	figure_pos = p
 	var mm := _char_meshes()
 	var cyl: Mesh = mm.cyl
@@ -1317,7 +1317,7 @@ func _spawn_npcs(master: Node3D) -> void:
 		root.name = "NPC_" + def.name
 		root.position = def.pos
 		# 初始面朝玩家出生点：第三人称一进来看到的是六张正脸而不是后脑勺
-		var sp := Vector3(14.0, 0.0, 42.0)
+		var sp := Vector3(14.0, 0.0, -20.0)
 		root.rotation.y = atan2(sp.x - def.pos.x, sp.z - def.pos.z)
 		add_child(root)
 		var sc := master.duplicate(0) as Node3D
@@ -2528,7 +2528,7 @@ func _terrain_tree_ok(x: float, z: float) -> bool:
 		return false
 	if absf(z + 70.0) < 30.0 or absf(z + 162.0) < 25.0:
 		return false
-	if Vector2(x - 14.0, z - 42.0).length() < 32.0 \
+	if Vector2(x - 14.0, z + 20.0).length() < 32.0 \
 			or Vector2(x - 36.0, z - 6.0).length() < 22.0:
 		return false
 	return true
@@ -2995,7 +2995,7 @@ const POST_GLSL := "shader_type canvas_item;\n" \
 	+ " float g1=h12(uv*u_res+u_frame*17.13)-0.5; float lum=dot(col,vec3(0.33));\n" \
 	+ " col+=(g2*1.7+g1*0.35)*u_grain*(0.55+0.9*(1.0-abs(lum*2.0-0.8)));\n" \
 	+ " col*=u_fade; if(abs(c.y)>0.5-u_letterbox) col=vec3(0.0);\n" \
-	+ " COLOR=vec4(texture(screen_tex,uv).rgb,1.0);\n" \
+	+ " COLOR=vec4(col,1.0);\n" \
 	+ "}\n"
 
 func _post() -> void:
