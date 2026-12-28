@@ -48,18 +48,19 @@ const STICK_ZONE := 0.4           # 屏幕左侧 40% 归属移动摇杆（模板
 const LOOK_SENS := 0.005          # 右拖动 rad/像素，模板同值
 const LOOK_PITCH := 0.004
 const PLAYER_R := 0.8             # 小人贴地碰撞半径（1.8m 高、肩宽 0.45m）
-# 主角接回带骨骼动画的 CC0 VRM walker.glb（511 骨骼 + idle/walk/run VRMA），
-# 坐骑用 3000「单图生3D + PBR」的静态 glb：两者都与 boot.gd 同一个本地服务目录，
+# 主角是 3000「单图生3D + PBR」的几何，经 headless Blender 绑 HIK 骨架、
+# VISVISE text2motion 生成 idle/walk/run 三段动作、再合并成一个带 skin 与 3 个
+# animation 的 glb；坐骑是 3000 的 PBR 静态 glb。两者都与 boot.gd 同一个本地服务目录，
 # three-watch 把部署目录同步到 18082，运行时 HTTP 拉字节后交给 GLTFDocument 解析
 # （设备内嵌的就是完整 Godot，gltf 模块在）。pck 仍只有 GDScript，拉不到就分别
 # 退回程序化人形 / loft 曲面坐骑。
-# 3000 生成的静态 glb 无骨骼/动画，目前挂到 mount_body 继承 _step_mount 的起伏；
-# 主角的骨骼状态机、MToon 渲染链、NPC 步态与骑姿由 walker.glb 那条链恢复。
-const CHAR_URL := "http://127.0.0.1:18082/megastructure/walker.glb"
+# 主角沿用 _setup_char_anim 的三态状态机（clip 名 idle/walk/run）；坐骑无骨骼，
+# 挂到 mount_body 继承 _step_mount 的起伏。
+const CHAR_URL := "http://127.0.0.1:18082/megastructure/megastructure-character.glb"
 const MOUNT_URL := "http://127.0.0.1:18082/megastructure/megastructure-mount.glb"
-const CHAR_SCALE := 1.106         # CC0 VRM 绑定高 1.627m，缩放到 1.8m 尺度标尺
+const CHAR_SCALE := 1.565         # 3000 glb 绑定高 1.150m，缩放到 1.8m 尺度标尺
 const MOUNT_SCALE := 1.82         # 3000 glb 绑定高 1.043m，放大到约 1.9m 鞍座高度
-const CHAR_FACING := PI          # VRM 0.x 正面 −z，转 PI 对齐 figure_root 的 +z 前方
+const CHAR_FACING := PI          # 沿用原朝向，对齐 figure_root 的 +z 前方
 # 动画状态机：idle / walk / run 三段 CC0 VRMA 片段，按**实测位移速度**切换并交叉淡入。
 # 片段名义速度用来把步频对齐移动速度，避免原地滑步；推满摇杆会加速到 run 的名义速度。
 const ANIM_STATES := ["idle", "walk", "run"]

@@ -14,23 +14,27 @@
 单独的 glb（运行时 HTTP 拉取 + `GLTFDocument` 解析），**不进 pck**，
 拉不到就分别退回程序化人形 / loft 曲面坐骑。
 
-> 2026-12-28 最终形态：主角接回 `walker.glb`（CC0 VRM + VRMA，511 骨骼、
-> idle/walk/run 动画状态机、MToon 渲染链、NPC 步态与骑姿全部恢复）；
-> 坐骑换成 3000 生成的 `megastructure-mount.glb`（单图生3D + PBR，自带三张贴图，
-> 但无骨骼/动画），挂到 `mount_body` 继承 `_step_mount` 的起伏。
-> 3000 生成的 `megastructure-character.glb` 保留在目录里备用，等有绑骨/动画方案再接。
-> 下文关于 `walker.glb`、CC0 VRM + VRMA 重定向、MToon 27 组材质与状态机的章节，
-> 描述的就是**当前主角链**；`build.mjs` 负责在部署时合成它。
+> 2026-12-28 最终形态：主角是 3000 几何 + 3000 动画。链路为
+> `scripts/blender-rig.py`（headless Blender 绑 22 根 HIK 骨骼 + ARMATURE_AUTO）→
+> 上传 VISVISE `text2motion` 分别生成 idle/walk/run →
+> `scripts/blender-merge-anims.py` 合并三段动作并把原 PBR 贴图赋回，产出
+> `megastructure-character.glb`（1 skin、3 animations、3 张贴图）。
+> 坐骑是 `megastructure-mount.glb`（单图生3D + PBR 静态网格），挂到 `mount_body`
+> 继承 `_step_mount` 的起伏。主角的 `_setup_char_anim` 三态状态机与 NPC 复用链不变，
+> 但骨骼名不再是 VRM 的 `J_Bip_*`，所以 MToon 27 组材质、职业色 tint、右手道具与
+> 骑姿骨骼重定向不再生效（这些是 VRM 专用路径）。
+> 下文关于 `walker.glb`、CC0 VRM + VRMA 重定向、MToon 27 组材质的章节描述的是
+> **旧主角链**；`build.mjs` 仍保留它作历史回落，游戏运行时不再请求 `walker.glb`。
 >
-> **3000 动画能力的实测边界（2026-12-28）**：三谦的动画能力在 VISVISE
+> **3000 动画能力的实测边界与解法（2026-12-28）**：VISVISE
 > （`GaitDraw&a=Create3D&plat_flag=Visvise`，`type=text2motion`，`MotusAI-T2M-V1.5`）
-> 与「3D 工作台 → 动画库」（`GaitDraw&a=WorkbenchAnimation`，`task_type=animation,
-> vendor=visvise`）。两者都要求**已绑骨蒙皮、HIK 标准人形**的 FBX 作为输入：
-> 传 glb 报 `no fbx file found in zip, now only support fbx`；传 3000 自己产出的
-> 无骨骼 fbx 报 `上传模型骨骼不规范，请更换素材重试`。工作台的 `Generate` 阶段只有
-> 几何/拓扑/UV/纹理/LOD/布线等，`bindBone` 只是资产库里的阶段标签，没有可调用的
-> 自动绑骨生成接口；动画输出格式只有 FBX（BVH/GLB 在前端均 disabled），
-> Godot 4 也需额外转换链。因此当前静态 glb 无法直接由 3000 补出骨骼动画。
+> 要求**已绑骨蒙皮、HIK 标准人形**的 FBX：传 glb 报 `no fbx file found in zip,
+> now only support fbx`，传 3000 自己产出的无骨骼 fbx 报 `上传模型骨骼不规范`。
+> 工作台 `Generate` 阶段没有 `bindBone`（只是资产库阶段标签），动画输出也只有 FBX。
+> 解法是本地 headless Blender（官方 4.5.9 portable）补这两头：绑骨 FBX 经
+> `GaitMisc&a=UploadFileChunk`（2MB 分片 + MD5 chunk_hash）上传拿 `file_url`，
+> VISVISE 生成的 4 个候选 FBX 选 `cand_idx=0` 下载，再转/合并成 glb。
+> `scripts/blender-rig.py` / `blender-fbx2glb.py` / `blender-merge-anims.py` 是这条链。
 
 ## 复用与技术
 
