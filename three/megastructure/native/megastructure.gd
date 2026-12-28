@@ -64,6 +64,8 @@ const CONCRETE_URL := "http://127.0.0.1:18082/megastructure/concrete_3000.webp"
 # 模块层：3000 单图生3D + PBR 的构件，Blender 归一化成「底面在原点、高 1m」的单位件，
 # 运行时解析一次后交给 MultiMesh，由 PCG 的确定性布局决定摆哪里、放多大。
 const KIT_URL := "http://127.0.0.1:18082/megastructure/kit_buttress.glb"
+# 近景英雄层：单个 3000 高精度纪念碑，不实例化，作为 1.8m 尺度标尺旁的质量锚点。
+const HERO_URL := "http://127.0.0.1:18082/megastructure/hero_monument.glb"
 const CHAR_SCALE := 1.565         # 3000 glb 绑定高 1.150m，缩放到 1.8m 尺度标尺
 const MOUNT_SCALE := 1.82         # 3000 glb 绑定高 1.043m，放大到约 1.9m 鞍座高度
 const CHAR_FACING := PI          # 沿用原朝向，对齐 figure_root 的 +z 前方
@@ -2449,6 +2451,48 @@ func _emit_kit(mesh: Mesh, mat: Material) -> void:
 		multi.set_instance_transform(i, Transform3D(Basis(it.q).scaled(it.s), it.p))
 	kit_count = items.size()
 
+# ------------------------------------------------- 近景英雄层：单个 3000 高精度单体
+# 和 kit 的区别：不实例化、不进 bake_boxes，直接挂一份解析结果，摆在出生点前方，
+# 让「1.8m 的人」与「24m 的沉默纪念碑」同框形成尺度与质量的双重锚点。
+func _load_hero() -> void:
+	var req := HTTPRequest.new()
+	req.timeout = 8.0
+	req.use_threads = true
+	add_child(req)
+	req.request_completed.connect(_on_hero)
+	if req.request(HERO_URL) != OK:
+		print("[megastructure-hero] request failed, keep pure PCG")
+
+func _on_hero(result: int, code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
+	if result != HTTPRequest.RESULT_SUCCESS or code != 200:
+		print("[megastructure-hero] http failed result=%d code=%d, keep pure PCG" % [result, code])
+		return
+	var doc := GLTFDocument.new()
+	var state := GLTFState.new()
+	if doc.append_from_buffer(body, "", state) != OK:
+		print("[megastructure-hero] gltf parse failed, keep pure PCG")
+		return
+	var sc: Node3D = doc.generate_scene(state)
+	if sc == null:
+		return
+	for mi in sc.find_children("*", "MeshInstance3D", true, false):
+		var inst := mi as MeshInstance3D
+		inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var mesh: Mesh = inst.mesh
+		if mesh == null:
+			continue
+		for s in range(mesh.get_surface_count()):
+			var m := mesh.surface_get_material(s) as StandardMaterial3D
+			if m != null:
+				m.albedo_color = Color(0.62, 0.68, 0.75)
+	sc.position = Vector3(14.0, 0.0, 6.0)
+	sc.rotation.y = PI
+	sc.scale = Vector3.ONE * 24.0
+	add_child(sc)
+	# 贴地实心体按 x/z 矩形做轻量阻挡，避免从纪念碑里穿过去
+	blockers.append({"x0": 10.0, "x1": 18.0, "z0": 2.0, "z1": 10.0})
+	print("[megastructure-hero] applied bytes=%d scale=24 at=%s" % [body.size(), str(sc.position)])
+
 # ------------------------------------------------------------------ 光照图烘焙
 # 场景全是 MultiMesh 且 pck 里只有 GDScript，用不了 Godot 的 LightmapGI
 # （它要 UV2 + LightmapGIData 资源文件）。改成运行时把静态体块栅格化成
@@ -3180,6 +3224,7 @@ func _ready() -> void:
 	_mount()
 	_load_concrete_tex()
 	_load_kit()
+	_load_hero()
 	fps_t0 = Time.get_ticks_msec()
 	print("[megastructure-vulkan] ready segs=%d duration=%.0f" % [SEG, DURATION])
 
