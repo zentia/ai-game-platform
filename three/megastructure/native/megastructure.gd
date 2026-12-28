@@ -2925,6 +2925,9 @@ func _input(event: InputEvent) -> void:
 			# 轻点先判 NPC 头顶牌附近是否命中：命中就交谈，否则仍是原来的暂停 / 继续
 			if touches.size() == 1 and drag_amount < 10.0 and not _npc_tap(st.position):
 				var hit := _ui_tap(st.position)
+				print("[megastructure-ui] tap=%s hit=%s drag=%.1f vp=%s ride=%s" % [
+					str(st.position), hit, drag_amount,
+					str(get_viewport().get_visible_rect().size), str(ride_btn.position)])
 				if hit != "":
 					_dispatch_ui_tap(hit)
 				else:
