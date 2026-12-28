@@ -216,7 +216,7 @@ func _world() -> void:
 	env.fog_sky_affect = 0.28
 	env.fog_height = 8.0            # 贴地雾，让巨构底部融进云海
 	env.fog_height_density = 0.0022
-	env.glow_enabled = true
+	env.glow_enabled = false
 	env.glow_intensity = 0.48
 	env.glow_bloom = 0.20
 	env.glow_hdr_threshold = 0.80
