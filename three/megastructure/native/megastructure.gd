@@ -1488,6 +1488,9 @@ var mount_off := false             # --wb-mount-off：A/B 基线，完全不生�
 var mount_frames := 0
 var mount_reported := false
 var mount_warmup_frames := 0        # 启动时预热 MToon/描边 shader pipeline
+var perf_probe := false
+var perf_frames := 0
+var perf_last_us := 0
 var mount_btn: Button
 var ride_btn: Button
 
@@ -1814,6 +1817,7 @@ func _sync_mount_btns() -> void:
 
 # 召唤/收起。未骑乘时坐骑跟在玩家身后，骑乘时与玩家同位并同朝向。
 func _toggle_mount() -> void:
+	var perf_t0 := Time.get_ticks_usec()
 	if mount_off or mount_root == null:
 		return
 	if mount_riding:
@@ -1826,6 +1830,12 @@ func _toggle_mount() -> void:
 	print("[megastructure-mount] %s at=%s" % [
 		"summon" if mount_visible else "dismiss", str(mount_root.position)])
 	_sync_mount_btns()
+	print("[megastructure-perf] toggle_mount usec=%d visible=%s" % [
+		Time.get_ticks_usec() - perf_t0, str(mount_visible)])
+	if mount_visible:
+		perf_probe = true
+		perf_frames = 0
+		perf_last_us = 0
 
 # 上马 / 下马：走按钮回调的完整链路，不直接改状态变量。
 func _toggle_ride() -> void:
@@ -2782,6 +2792,19 @@ func _selfcheck_collide() -> void:
 	face_yaw = fy
 
 func _process(delta: float) -> void:
+	if perf_probe:
+		var pu := Time.get_ticks_usec()
+		if perf_last_us > 0:
+			var gap := pu - perf_last_us
+			if perf_frames < 60 or gap > 50000:
+				print("[megastructure-perf] frame=%d gap_us=%d delta_ms=%.1f parts=%d surf=%d outlines=%d" % [
+					perf_frames, gap, delta * 1000.0, mount_parts,
+					mtoon_surf_mats.size(), mtoon_outline_mats.size()])
+		perf_last_us = pu
+		perf_frames += 1
+		if perf_frames > 90:
+			perf_probe = false
+			print("[megastructure-perf] probe done")
 	if mount_warmup_frames > 0:
 		mount_warmup_frames -= 1
 		if mount_warmup_frames == 0 and mount_root != null:
