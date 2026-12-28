@@ -163,3 +163,37 @@ LOD 消费器正常。手工 `build.sh` 仍保留作 legacy，CI 主产物已切
 CI 会在每次发版时用资产编译器重建 golden-temple 的 pck，并在产物变化时提交回
 main，设备侧 auto-sync 自动热更。对比数据：原 WebGL2 版 2324 万三角形、构建 142 秒、
 稳定 1.2fps；Vulkan 移植版 60fps。原 three.js 版仍保留，`?freecam=1` 为实验入口。
+
+## RenderDoc 抓帧
+
+用抓帧取代"截图 + 录屏肉眼看"，直接看 Vulkan pass / draw call / attachment。
+
+**已就绪**：PC 端 RenderDoc 1.47（`C:\Program Files\RenderDoc`，含 `renderdoccmd` /
+`qrenderdoc`）、设备已装 `org.renderdoc.renderdoccmd.arm64`、目标是内嵌的
+Godot 4 Vulkan mobile renderer。非 root 设备要注入 GPU debug layer 必须让 App
+`debuggable`，所以 CI 额外产出 `workbuddy-rdoc.apk`（`rdoc` buildType：与 release
+同内容同签名，仅 `debuggable true`），可直接 `adb install -r` 覆盖现网包。
+
+设备侧开 layer：
+
+```bash
+adb shell settings put global enable_gpu_debug_layers 1
+adb shell settings put global gpu_debug_app io.dsh.workbuddy
+adb shell settings put global gpu_debug_layers VK_LAYER_RENDERDOC_Capture
+adb shell settings put global gpu_debug_layer_app org.renderdoc.renderdoccmd.arm64
+adb shell am force-stop io.dsh.workbuddy
+```
+
+启动后 `adb logcat | grep -i renderdoc` 应出现 `GraphicsEnvironment: Vulkan debug
+layer list: VK_LAYER_RENDERDOC_Capture` 与 `vk_layer.cpp(110) - Registering Vulkan
+hooks`，即注入成功（GLES layer 也会注入，可顺带抓 WebView 的 WebGL2 帧）。
+
+PC 端 `qrenderdoc` → `File → Connect to Remote Server` → `adb://<设备序列号>`，
+选中 `io.dsh.workbuddy` 启动/注入后点 `Capture Frame`（或 F12），`.rdc` 落盘。
+要抓原生通道的帧，先 `--es game golden-temple` 之类进 `GodotGameActivity` 再抓。
+
+抓到的 `.rdc` 交给 `scripts/rdoc-frame-report.py`：它用 `renderdoccmd convert`
+转成 XML capture 与 `chrome.json` 时间线，再统计 pass / draw call / shadow、glow、
+outline 等关键字，输出 `build/rdoc-report.json`。这样查"人物残影"这类问题能直接
+看到 4-splits CSM shadow pass、glow 的 downsample/upsample 链与角色描边 pass，
+不用靠截图猜。
