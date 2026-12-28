@@ -55,8 +55,20 @@ jobs:
           curl -sfL --retry 3 -o dl/godot-editor.zip https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.arm64.zip
           unzip -q -o dl/godot-editor.zip -d dl/godot-editor
           chmod +x dl/godot-editor/Godot_v4.3-stable_linux.arm64
+          # golden-temple 的 Vulkan 原生移植：源码改动时重建热更 pck 并提交回 main，
+          # 设备侧 auto-sync + three-watch 会把它下发到 /golden-temple/native.pck。
+          python3 scripts/godot-asset-compiler.py --project godot/golden-temple --platform android-vulkan --editor dl/godot-editor/Godot_v4.3-stable_linux.arm64 --export-preset Android --out build/golden-temple-android.pck
+          if ! cmp -s build/golden-temple-android.pck three/golden-temple/native.pck; then
+            cp build/golden-temple-android.pck three/golden-temple/native.pck
+            git config user.name "github-actions[bot]"
+            git config user.email "github-actions[bot]@users.noreply.github.com"
+            git add three/golden-temple/native.pck
+            git commit -m "chore(ci): 重建 golden-temple Vulkan 热更 pck"
+            git push origin HEAD:main
+          fi
           # 资产编译器：按目标平台切 rendering_method、选纹理导入格式、
           # 重新导入并导出 pck；自动恢复工程文件，不影响 Web 版产物。
+          # afpc 放最后，让它作为 asset-compile-report / asset-geometry 的发布内容。
           python3 scripts/godot-asset-compiler.py --project godot/afpc --platform android-vulkan --editor dl/godot-editor/Godot_v4.3-stable_linux.arm64 --export-preset Android --out build/afpc-android.pck
           cat build/asset-compile-report.json
           # 资产编译器产出的 pck 作为主 APK 内置初始包（后续由 auto-sync 热更覆盖）
@@ -109,5 +121,6 @@ jobs:
             build/workbuddy.apk
             build/asset-compile-report.json
             build/asset-geometry.json
+            build/golden-temple-android.pck
           body_path: .github/release-notes.md
           fail_on_unmatched_files: true

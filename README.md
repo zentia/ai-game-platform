@@ -144,3 +144,22 @@ AGP 生成的 `org.godotengine.godot.R` 与资源表天然一致，实测
 后续由 auto-sync 从 `/sdcard/Download/DSH-Go/godot-web/<id>/native.pck` 热更覆盖。
 真机验证：单 APK 启动内嵌 Vulkan 运行时，60fps 渲染 afpc 3D FPS 场景，
 LOD 消费器正常。手工 `build.sh` 仍保留作 legacy，CI 主产物已切到 Gradle 版。
+
+### 新作品接入 Vulkan 原生通道
+
+`godot/golden-temple/` 是第一个从 three.js/WebGL2 移植到 Godot 4 Vulkan 的作品：
+`temple.gd` 程序化生成主殿、五层宝塔、池塘与 120 棵树（重复构件走
+`MultiMeshInstance3D`），`Camera3D` 支持拖拽自由旋转与缩放，HUD 实时报 fps。
+
+接入方式（可复用于其它作品）：
+1. 写 Godot 4 工程与 `export_presets.cfg` 的 Android 预设；
+2. `scripts/godot-asset-compiler.py --project <工程> --platform android-vulkan`
+   产出 pck（切 Vulkan mobile renderer、几何扫描、LOD 消费器接线、自动恢复工程）；
+3. pck 放进 `three/<id>/native.pck`，由 three-watch 部署到 `godot-web/<id>/`；
+4. `three/<id>/meta.json` 声明 `runtime: godot-vulkan`；
+5. 主 App 的 `switchGame()` 从 18082 拉 `http://127.0.0.1:18082/<id>/native.pck`
+   到私有目录，再由 `GodotGameActivity` 用 `--main-pack` 启动内嵌引擎。
+
+CI 会在每次发版时用资产编译器重建 golden-temple 的 pck，并在产物变化时提交回
+main，设备侧 auto-sync 自动热更。对比数据：原 WebGL2 版 2324 万三角形、构建 142 秒、
+稳定 1.2fps；Vulkan 移植版 60fps。原 three.js 版仍保留，`?freecam=1` 为实验入口。
