@@ -2587,19 +2587,17 @@ func _camera_and_hud() -> void:
 	var vp := get_viewport().get_visible_rect().size
 	shot_btn.position = Vector2(18, vp.y - 78)
 	shot_btn.size = Vector2(320, 56)
-	shot_btn.pressed.connect(_toggle_film)
+	# 按钮点击统一由 _input 的轻点分发命中，不依赖 Button.gui_input
 	layer.add_child(shot_btn)
 	_sync_btn()
 	# 坐骑两个按钮放右下角：左下是固定摇杆、右半屏其余区域留给自由转视角
 	mount_btn = Button.new()
 	mount_btn.add_theme_font_size_override("font_size", 20)
 	mount_btn.size = Vector2(190, 56)
-	mount_btn.pressed.connect(_toggle_mount)
 	layer.add_child(mount_btn)
 	ride_btn = Button.new()
 	ride_btn.add_theme_font_size_override("font_size", 20)
 	ride_btn.size = Vector2(190, 56)
-	ride_btn.pressed.connect(_toggle_ride)
 	layer.add_child(ride_btn)
 	_sync_mount_buttons_pos()
 	_sync_mount_btns()
@@ -2900,12 +2898,21 @@ func _process(delta: float) -> void:
 # 带全屏 HUD/Control 的工程里触摸衍生的输入会被 Control 先消费，后者收不到。
 # 轻点暂停不能吃掉 UI 按钮：否则点「召唤并上马」会先把 walking 置 false，
 # _step_player 直接 return，人物停在 idle，而相机拖动独立所以看着像「卡住但能转镜头」。
-func _ui_tap(p: Vector2) -> bool:
-	for b in [shot_btn, mount_btn, ride_btn]:
+func _ui_tap(p: Vector2) -> String:
+	for pair in [["film", shot_btn], ["mount", mount_btn], ["ride", ride_btn]]:
+		var b: Control = pair[1]
 		if b != null and is_instance_valid(b) \
 				and Rect2(b.position, b.size).has_point(p):
-			return true
-	return false
+			return pair[0]
+	return ""
+
+func _dispatch_ui_tap(which: String) -> void:
+	if which == "film":
+		_toggle_film()
+	elif which == "mount":
+		_toggle_mount()
+	elif which == "ride":
+		_toggle_ride()
 
 func _input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch:
@@ -2916,9 +2923,12 @@ func _input(event: InputEvent) -> void:
 			_stick_press(st.index, st.position)
 		else:
 			# 轻点先判 NPC 头顶牌附近是否命中：命中就交谈，否则仍是原来的暂停 / 继续
-			if touches.size() == 1 and drag_amount < 10.0 \
-					and not _npc_tap(st.position) and not _ui_tap(st.position):
-				walking = not walking
+			if touches.size() == 1 and drag_amount < 10.0 and not _npc_tap(st.position):
+				var hit := _ui_tap(st.position)
+				if hit != "":
+					_dispatch_ui_tap(hit)
+				else:
+					walking = not walking
 			_stick_release(st.index)
 			touches.erase(st.index)
 	elif event is InputEventScreenDrag:
