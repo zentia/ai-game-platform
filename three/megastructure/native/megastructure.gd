@@ -2995,7 +2995,7 @@ const POST_GLSL := "shader_type canvas_item;\n" \
 	+ " float g1=h12(uv*u_res+u_frame*17.13)-0.5; float lum=dot(col,vec3(0.33));\n" \
 	+ " col+=(g2*1.7+g1*0.35)*u_grain*(0.55+0.9*(1.0-abs(lum*2.0-0.8)));\n" \
 	+ " col*=u_fade; if(abs(c.y)>0.5-u_letterbox) col=vec3(0.0);\n" \
-	+ " COLOR=vec4(col,1.0);\n" \
+	+ " COLOR=vec4(texture(screen_tex,uv).rgb,1.0);\n" \
 	+ "}\n"
 
 func _post() -> void:
