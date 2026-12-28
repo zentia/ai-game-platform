@@ -1488,7 +1488,7 @@ var mount_off := false             # --wb-mount-off：A/B 基线，完全不生�
 var mount_frames := 0
 var mount_reported := false
 var mount_warmup_frames := 0        # 启动时预热 MToon/描边 shader pipeline
-const DIAG_NO_OUTLINE := true   # 临时 A/B：跳过坐骑描边
+const DIAG_NO_OUTLINE := false  # A/B 结束，恢复坐骑描边
 var diag_frames := 0
 var diag_done := false
 var perf_probe := false
@@ -2798,6 +2798,8 @@ func _selfcheck_collide() -> void:
 	face_yaw = fy
 
 func _process(delta: float) -> void:
+	if not perf_probe and perf_frames == 0:
+		perf_probe = true
 	if not diag_done:
 		diag_frames += 1
 		if diag_frames == 180:
@@ -2808,13 +2810,13 @@ func _process(delta: float) -> void:
 		var pu := Time.get_ticks_usec()
 		if perf_last_us > 0:
 			var gap := pu - perf_last_us
-			if perf_frames < 60 or gap > 50000:
+			if perf_frames % 20 == 0 or gap > 50000:
 				print("[megastructure-perf] frame=%d gap_us=%d delta_ms=%.1f parts=%d surf=%d outlines=%d" % [
-					perf_frames, gap, delta * 1000.0, mount_parts,
+					perf_frames, gap, delta * 1000.0, str(mount_visible), mount_parts,
 					mtoon_surf_mats.size(), mtoon_outline_mats.size()])
 		perf_last_us = pu
 		perf_frames += 1
-		if perf_frames > 90:
+		if perf_frames > 300:
 			perf_probe = false
 			print("[megastructure-perf] probe done")
 	if mount_warmup_frames > 0:
