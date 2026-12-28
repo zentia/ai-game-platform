@@ -1629,9 +1629,14 @@ func _on_mount(result: int, code: int, _headers: PackedStringArray, body: Packed
 	var sc: Node3D = doc.generate_scene(state)
 	if sc == null or mount_root == null or not is_instance_valid(mount_root):
 		return
+	# 3000 导出的几何 glb 没有 material（只有 POSITION），直接渲染会是一整块过曝白；
+	# 套用「霜行」原有的冷蓝白 MToon 三段色阶 + 定向边缘光，让它读得出体积与轮廓。
+	var fur := _mount_mat(Color(0.74, 0.85, 0.92), Color(0.26, 0.40, 0.57))
 	# 低角度强侧光会在 1.9m 坐骑上拉出细长扭曲长影；只用贴地软接触阴影 blob。
 	for mi in sc.find_children("*", "MeshInstance3D", true, false):
-		(mi as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var inst := mi as MeshInstance3D
+		inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		inst.material_override = fur
 	# 隐藏 loft 兽形的所有网格（含描边 pass），但保留 mount_body pivot：
 	# _step_mount 继续驱动隐藏部件，同时把 bob / 前倾传给这份静态 glb。
 	for mi in mount_body.find_children("*", "MeshInstance3D", true, false):
