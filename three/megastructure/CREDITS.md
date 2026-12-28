@@ -18,6 +18,16 @@
 > 挂到原有 `figure_body` / `mount_body` pivot 上继承起伏；下文关于 `walker.glb`、
 > CC0 VRM + VRMA 重定向、MToon 27 组材质与 idle/walk/run 状态机的章节，描述的是
 > **替换前的旧角色链**，`build.mjs` 仍保留它作历史回落，游戏运行时不再请求 `walker.glb`。
+>
+> **3000 动画能力的实测边界（2026-12-28）**：三谦的动画能力在 VISVISE
+> （`GaitDraw&a=Create3D&plat_flag=Visvise`，`type=text2motion`，`MotusAI-T2M-V1.5`）
+> 与「3D 工作台 → 动画库」（`GaitDraw&a=WorkbenchAnimation`，`task_type=animation,
+> vendor=visvise`）。两者都要求**已绑骨蒙皮、HIK 标准人形**的 FBX 作为输入：
+> 传 glb 报 `no fbx file found in zip, now only support fbx`；传 3000 自己产出的
+> 无骨骼 fbx 报 `上传模型骨骼不规范，请更换素材重试`。工作台的 `Generate` 阶段只有
+> 几何/拓扑/UV/纹理/LOD/布线等，`bindBone` 只是资产库里的阶段标签，没有可调用的
+> 自动绑骨生成接口；动画输出格式只有 FBX（BVH/GLB 在前端均 disabled），
+> Godot 4 也需额外转换链。因此当前静态 glb 无法直接由 3000 补出骨骼动画。
 
 ## 复用与技术
 
