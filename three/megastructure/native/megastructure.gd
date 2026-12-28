@@ -2677,10 +2677,11 @@ const GRASS_INST_GLSL := "shader_type spatial;\n" \
 	+ "  VERTEX.z += sway * 0.45 * max(VERTEX.y, 0.0);\n" \
 	+ "}\n" \
 	+ "void fragment() {\n" \
-	+ "  float taper = 1.0 - v_uv.y * 0.88;\n" \
+	+ "  float taper = 1.0 - v_uv.y * v_uv.y * 0.95;\n" \
 	+ "  if (abs(v_uv.x - 0.5) * 2.0 > taper) discard;\n" \
 	+ "  vec3 g = texture(u_grass, v_uv * 0.35 + v_shift).rgb;\n" \
-	+ "  ALBEDO = g * COLOR.rgb * (0.72 + 0.42 * v_uv.y);\n" \
+	+ "  ALBEDO = g * COLOR.rgb * (1.25 + 0.75 * v_uv.y);\n" \
+	+ "  EMISSION = g * 0.10;\n" \
 	+ "  ROUGHNESS = 0.94;\n" \
 	+ "  METALLIC = 0.0;\n" \
 	+ "}\n"
