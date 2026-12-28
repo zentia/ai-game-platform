@@ -3549,7 +3549,13 @@ func _process(delta: float) -> void:
 		var ctl := tpc_player.get_node_or_null("Controls")
 		if ctl != null:
 			var sm := tpc_player.get_node_or_null("Movement")
-			print("[tpc-debug] move=%s vel=%s state=%s" % [str(ctl.call("get_movement_vector")), str(tpc_player.velocity), str(sm.get("_state") if sm != null else "?")])
+			var stick := tpc_player.get_node_or_null("Controls/MobileControls/MoveStick")
+			var mc := tpc_player.get_node_or_null("Controls/MobileControls")
+			print("[tpc-debug] move=%s vel=%s state=%s stick_val=%s dragging=%s idx=%s mc=%s touch=%s" % [
+				str(ctl.call("get_movement_vector")), str(tpc_player.velocity), str(sm.get("_state") if sm != null else "?"),
+				str(stick.get("_value") if stick != null else "?"), str(stick.get("_is_dragging") if stick != null else "?"),
+				str(stick.get("_touch_index") if stick != null else "?"), str(mc.call("get_movement_vector") if mc != null else "?"),
+				str(ctl.get("_is_touchscreen"))])
 	_step_player(delta)
 	_apply_camera()
 	_pose_figure()
