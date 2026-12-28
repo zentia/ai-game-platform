@@ -10,9 +10,14 @@
 
 本工程把这套规则写成**程序化几何 + 第三人称漫游**，而不是 AI 出图：所有体块、窗格、柱列、
 巨环与云板都在 `native/megastructure.gd` 里由确定性随机生成，纹理、光照图、立面阴影图也全是
-运行时生成的。`native.pck` 只有 46KB 且只含 GDScript；第三人称角色是部署目录里单独的一份
-`walker.glb`（CC0 二游 VRM + CC0 VRMA 动作合成，运行时 HTTP 拉取 + `GLTFDocument` 解析），
-**不进 pck、也不进仓库**，拉不到就退回程序化人形。
+运行时生成的。`native.pck` 只有 46KB 且只含 GDScript；主角与坐骑是部署目录里单独的
+`megastructure-character.glb` / `megastructure-mount.glb`（3000 混元3D 生成的原创几何，
+运行时 HTTP 拉取 + `GLTFDocument` 解析），**不进 pck**，拉不到就退回程序化人形 / loft 曲面坐骑。
+
+> 2026-12-28 起主角与坐骑换成 3000 生成的静态 glb（无骨骼、无动画、无 VRM/MToon 扩展），
+> 挂到原有 `figure_body` / `mount_body` pivot 上继承起伏；下文关于 `walker.glb`、
+> CC0 VRM + VRMA 重定向、MToon 27 组材质与 idle/walk/run 状态机的章节，描述的是
+> **替换前的旧角色链**，`build.mjs` 仍保留它作历史回落，游戏运行时不再请求 `walker.glb`。
 
 ## 复用与技术
 

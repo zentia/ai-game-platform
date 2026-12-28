@@ -48,12 +48,17 @@ const STICK_ZONE := 0.4           # 屏幕左侧 40% 归属移动摇杆（模板
 const LOOK_SENS := 0.005          # 右拖动 rad/像素，模板同值
 const LOOK_PITCH := 0.004
 const PLAYER_R := 0.8             # 小人贴地碰撞半径（1.8m 高、肩宽 0.45m）
-# 角色用现成的人物 GLB：与 boot.gd 同一个本地服务目录，运行时 HTTP 拉字节后
-# 交给 GLTFDocument 解析（设备内嵌的就是完整 Godot，gltf 模块在）。pck 不放二进制，
-# 拉不到就退回程序化人形，离线照样能玩。
-const CHAR_URL := "http://127.0.0.1:18082/megastructure/walker.glb"
-const CHAR_SCALE := 1.106         # CC0 VRM 绑定高 1.627m，缩放到 1.8m 尺度标尺
-const CHAR_FACING := PI          # VRM 0.x 正面 −z，转 PI 对齐 figure_root 的 +z 前方
+# 主角与坐骑都换成 3000（混元3D）生成的 GLB：与 boot.gd 同一个本地服务目录，
+# three-watch 把 three/megastructure/*.glb 部署到 18082，运行时 HTTP 拉字节后
+# 交给 GLTFDocument 解析（设备内嵌的就是完整 Godot，gltf 模块在）。pck 仍只有 GDScript，
+# 拉不到就退回程序化人形 / loft 曲面坐骑，离线照样能玩。
+# 这两份是静态网格（无骨骼、无动画、无 VRM/MToon 扩展），所以挂到原有 pivot 上
+# 继承 _pose_figure / _step_mount 的轻微起伏，不再跑 idle/walk/run 状态机。
+const CHAR_URL := "http://127.0.0.1:18082/megastructure/megastructure-character.glb"
+const MOUNT_URL := "http://127.0.0.1:18082/megastructure/megastructure-mount.glb"
+const CHAR_SCALE := 1.565         # glb 绑定高 1.150m，缩放到 1.8m 尺度标尺
+const MOUNT_SCALE := 1.82         # glb 绑定高 1.043m，放大到约 1.9m 鞍座高度
+const CHAR_FACING := PI          # 沿用原 VRM 朝向，对齐 figure_root 的 +z 前方
 # 动画状态机：idle / walk / run 三段 CC0 VRMA 片段，按**实测位移速度**切换并交叉淡入。
 # 片段名义速度用来把步频对齐移动速度，避免原地滑步；推满摇杆会加速到 run 的名义速度。
 const ANIM_STATES := ["idle", "walk", "run"]
@@ -902,8 +907,11 @@ func _on_character(result: int, code: int, _headers: PackedStringArray, body: Pa
 	char_scene = sc
 	sc.scale = Vector3.ONE * CHAR_SCALE
 	sc.rotation.y = CHAR_FACING
-	figure_root.add_child(sc)
-	figure_body.visible = false     # 程序化身体退位，贴地软阴影继续用
+	# 静态 glb 没有骨架/动画：只隐藏程序化关节的网格，保留 figure_body 这个 pivot，
+	# 让 glb 继承 _pose_figure 的上下起伏 / 前倾 / 侧摆，不至于完全站死。
+	for mi in figure_body.find_children("*", "MeshInstance3D", true, false):
+		(mi as MeshInstance3D).visible = false
+	figure_body.add_child(sc)
 	char_ap = sc.find_child("AnimationPlayer", true, false) as AnimationPlayer
 	_setup_char_anim()
 	var sk := sc.find_child("Skeleton3D", true, false) as Skeleton3D
@@ -1466,6 +1474,7 @@ const MOUNT_R := 1.35              # 骑乘时的贴地碰撞半径
 
 var mount_root: Node3D
 var mount_body: Node3D
+var mount_glb: Node3D           # 3000 生成的坐骑场景，挂在 mount_body 下继承步态起伏
 var mount_neck: Node3D
 var mount_head: Node3D
 var mount_legs: Array = []         # [{hip, knee, side, front}]
@@ -1598,6 +1607,40 @@ func _mount_part(parent: Node, mesh: Mesh, mat: ShaderMaterial, p: Vector3, s: V
 # 云鹿「霜行」：冷青白毛色 / 冰蓝鬃尾 / 赭金鞍具 / 青色宝石，呼应巨构的冷暖对冲。
 # 躯干、颈、头、四肢、角、鬃尾全部由 _loft 的椭圆环截面生成，约 30 个独立部件，
 # 每个都带一层反面外扩描边；没有盒/球/圆柱拼出来的兽。
+# 3000 生成的坐骑 glb 异步加载：成功就替换 loft 曲面兽形，失败/离线保留程序化坐骑。
+func _load_mount() -> void:
+	var req := HTTPRequest.new()
+	req.timeout = 8.0
+	req.use_threads = true
+	add_child(req)
+	req.request_completed.connect(_on_mount)
+	if req.request(MOUNT_URL) != OK:
+		print("[megastructure-mount] request failed, keep procedural mount")
+
+func _on_mount(result: int, code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
+	if result != HTTPRequest.RESULT_SUCCESS or code != 200:
+		print("[megastructure-mount] http failed result=%d code=%d, keep procedural" % [result, code])
+		return
+	var doc := GLTFDocument.new()
+	var state := GLTFState.new()
+	if doc.append_from_buffer(body, "", state) != OK:
+		print("[megastructure-mount] gltf parse failed, keep procedural")
+		return
+	var sc: Node3D = doc.generate_scene(state)
+	if sc == null or mount_root == null or not is_instance_valid(mount_root):
+		return
+	# 低角度强侧光会在 1.9m 坐骑上拉出细长扭曲长影；只用贴地软接触阴影 blob。
+	for mi in sc.find_children("*", "MeshInstance3D", true, false):
+		(mi as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	# 隐藏 loft 兽形的所有网格（含描边 pass），但保留 mount_body pivot：
+	# _step_mount 继续驱动隐藏部件，同时把 bob / 前倾传给这份静态 glb。
+	for mi in mount_body.find_children("*", "MeshInstance3D", true, false):
+		(mi as MeshInstance3D).visible = false
+	sc.scale = Vector3.ONE * MOUNT_SCALE
+	mount_body.add_child(sc)
+	mount_glb = sc
+	print("[megastructure-mount] loaded bytes=%d scale=%.2f" % [body.size(), MOUNT_SCALE])
+
 func _mount() -> void:
 	if mount_off:
 		return
@@ -1797,6 +1840,7 @@ func _mount() -> void:
 	mount_root.scale = Vector3.ONE * 0.002
 	mount_root.visible = true
 	mount_warmup_frames = 2
+	_load_mount()
 
 # GLB 角色异步到位时 _apply_mtoon() 会 clear() 两个材质数组重建自己的渲染链，
 # 坐骑先于它登记的表面/描边会被冲掉；这里重新挂回去，缩放镜头时线宽才仍随跟距刷新。

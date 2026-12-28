@@ -1,15 +1,17 @@
 #!/usr/bin/env node
-/** 部署时准备巨构的第三人称角色资产，写进 three-watch 的部署目录。
+/** 部署时准备旧的 CC0 VRM 回落资产 walker.glb，写进 three-watch 的部署目录。
  *
  *  用法：node build.mjs <输出目录>（由 scripts/three-watch.mjs 传入）
  *
- *  与 three/long-wind/build.mjs、unsung-vale/build.mjs 一样的「二进制不入库」策略：
- *  CC0 的 VRM 角色与 VRMA 动作片段在部署时从上游取到 gitignored 的 dl/megastructure/，
- *  由 scripts/stage-megastructure-walker.mjs 重定向、裁剪、保留 VRM/MToon 材质参数后
- *  合成 walker.glb 放进部署目录；仓库里既没有源素材也没有合成后的 walker.glb。
- *  native.pck 里的 boot.gd 仍只热重载 megastructure.gd，脚本运行时用 GLTFDocument
- *  HTTP 拉同目录的 walker.glb 解析，按 MToon 参数重建赛璐璐渲染链并跑动画状态机；
- *  拉不到则退回程序化人形，离线照样能玩。
+ *  主角与坐骑已改用 3000（混元3D）生成的 megastructure-character.glb /
+ *  megastructure-mount.glb：它们就在本目录，three-watch 的 deploy() 会连同其它
+ *  源文件一起复制到部署目录，megastructure.gd 运行时用 GLTFDocument HTTP 解析。
+ *  native.pck 里的 boot.gd 仍只热重载 megastructure.gd。
+ *
+ *  下面这条 walker.glb 链保留作历史回落（CC0 VRM + VRMA 合成，二进制不入库）：
+ *  素材在部署时从上游取到 gitignored 的 dl/megastructure/，由
+ *  scripts/stage-megastructure-walker.mjs 合成后写进部署目录。
+ *  拉不到上游素材时直接退出，不让整轮部署失败。
  */
 import fs from 'node:fs';
 import path from 'node:path';
