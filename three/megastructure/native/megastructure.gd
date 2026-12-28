@@ -1842,9 +1842,12 @@ func _set_riding(on: bool) -> void:
 	# 上马把碰撞半径从 PLAYER_R(0.8) 突变到 MOUNT_R(1.35)：玩家可能瞬间
 	# 落进 NPC 圆判定内，此后 _step_player 每帧都从「正面顶住」分支 return，
 	# 位移 0 但相机输入独立，表现就是「人物卡住还能转镜头」。
-	if on and _blocked(figure_pos):
+	var stuck_at_board := on and _blocked(figure_pos)
+	if stuck_at_board:
 		figure_pos = _unstuck(figure_pos)
 	_apply_rider_pose(on)
+	print("[megastructure-mount] boarding unstuck=%s blocked_now=%s at=%s" % [
+		str(stuck_at_board), str(_blocked(figure_pos)), str(figure_pos)])
 	_sync_mount_btns()
 	print("[megastructure-mount] %s saddle_y=%.2f rider_y=%.2f" % [
 		"ride" if on else "dismount", MOUNT_SADDLE_Y, MOUNT_RIDER_Y])
