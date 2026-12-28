@@ -1487,6 +1487,8 @@ var mount_stay_pos: Vector3
 var mount_off := false             # --wb-mount-off：A/B 基线，完全不生成坐骑
 var mount_frames := 0
 var mount_reported := false
+var diag_ride_frames := 0
+var diag_ride_done := false
 var mount_warmup_frames := 0        # 启动时预热 MToon/描边 shader pipeline
 var mount_btn: Button
 var ride_btn: Button
@@ -2807,6 +2809,15 @@ func _selfcheck_collide() -> void:
 	face_yaw = fy
 
 func _process(delta: float) -> void:
+	if not diag_ride_done:
+		diag_ride_frames += 1
+		if diag_ride_frames == 180:
+			diag_ride_done = true
+			print("[megastructure-diag] auto ride")
+			_toggle_ride()
+		if diag_ride_frames > 180 and diag_ride_frames % 60 == 0:
+			print("[megastructure-diag] pos=%s speed=%.2f riding=%s blocked=%s" % [
+				str(figure_pos), move_speed, str(mount_riding), str(_blocked(figure_pos))])
 	if mount_warmup_frames > 0:
 		mount_warmup_frames -= 1
 		if mount_warmup_frames == 0 and mount_root != null:
