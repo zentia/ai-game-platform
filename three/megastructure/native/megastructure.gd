@@ -2917,8 +2917,6 @@ func _dispatch_ui_tap(which: String) -> void:
 func _input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch:
 		var st := event as InputEventScreenTouch
-		print("[megastructure-ui] ev pressed=%s pos=%s idx=%d touches=%d drag=%.1f" % [
-			str(st.pressed), str(st.position), st.index, touches.size(), drag_amount])
 		if st.pressed:
 			touches[st.index] = st.position
 			drag_amount = 0.0
