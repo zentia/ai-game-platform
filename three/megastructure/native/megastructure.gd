@@ -93,6 +93,17 @@ class JoystickLayer extends Control:
 		draw_circle(base + knob * R, R * 0.42, Color(0.95, 0.72, 0.42, 0.34))
 		draw_arc(base + knob * R, R * 0.42, 0.0, PI * 2.0, 32, Color(0.95, 0.72, 0.42, 0.5), 2.0, true)
 
+# 设置界面：帧率上限默认 30，存 user:// 配置（不进 pck、不进 18082 热更目录）。
+const SETTINGS_FILE := "user://megastructure_settings.cfg"
+const DEFAULT_FPS := 30
+const FPS_CHOICES := [30, 45, 60, 90, 0]   # 0 = 不限制，跟随屏幕刷新率
+var fps_cap: int = DEFAULT_FPS
+var settings_btn: Button
+var settings_panel: Panel
+var settings_close_btn: Button
+var fps_value_label: Label
+var fps_buttons: Array = []
+
 var cam: Camera3D
 var hud: Label
 var shot_btn: Button
@@ -2720,6 +2731,7 @@ func _camera_and_hud() -> void:
 	# 按钮点击统一由 _input 的轻点分发命中，不依赖 Button.gui_input
 	layer.add_child(shot_btn)
 	_sync_btn()
+	_settings_ui(layer, vp)
 	# 坐骑两个按钮放右下角：左下是固定摇杆、右半屏其余区域留给自由转视角
 	mount_btn = Button.new()
 	mount_btn.add_theme_font_size_override("font_size", 20)
@@ -2738,6 +2750,101 @@ func _camera_and_hud() -> void:
 	_restick_bases()
 	_apply_camera()
 
+# 设置按钮挨着左下「镜头」按钮；面板是模态的，打开时摇杆/转视角不吃输入，
+# 命中分发仍走 _ui_tap -> _dispatch_ui_tap，和现有三个按钮同一套链路。
+func _settings_ui(layer: CanvasLayer, vp: Vector2) -> void:
+	settings_btn = Button.new()
+	settings_btn.add_theme_font_size_override("font_size", 20)
+	settings_btn.position = Vector2(350, vp.y - 78.0)
+	settings_btn.size = Vector2(190, 56)
+	layer.add_child(settings_btn)
+
+	settings_panel = Panel.new()
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.055, 0.075, 0.105, 0.95)
+	sb.set_corner_radius_all(16)
+	sb.border_color = Color(0.42, 0.52, 0.62, 0.75)
+	sb.set_border_width_all(2)
+	settings_panel.add_theme_stylebox_override("panel", sb)
+	settings_panel.size = Vector2(560, 470)
+	settings_panel.position = (vp - settings_panel.size) * 0.5
+	settings_panel.visible = false
+	layer.add_child(settings_panel)
+
+	var title := Label.new()
+	title.text = "设置 · 渲染"
+	title.add_theme_font_size_override("font_size", 30)
+	title.add_theme_color_override("font_color", Color(0.92, 0.95, 1.0))
+	title.position = Vector2(30, 20)
+	title.size = Vector2(500, 44)
+	settings_panel.add_child(title)
+
+	fps_value_label = Label.new()
+	fps_value_label.add_theme_font_size_override("font_size", 20)
+	fps_value_label.add_theme_color_override("font_color", Color(0.70, 0.80, 0.90))
+	fps_value_label.position = Vector2(30, 70)
+	fps_value_label.size = Vector2(500, 34)
+	settings_panel.add_child(fps_value_label)
+
+	for i in range(FPS_CHOICES.size()):
+		var b := Button.new()
+		b.add_theme_font_size_override("font_size", 22)
+		b.position = Vector2(30, 118 + i * 62)
+		b.size = Vector2(500, 52)
+		settings_panel.add_child(b)
+		fps_buttons.append({"btn": b, "fps": int(FPS_CHOICES[i])})
+
+	settings_close_btn = Button.new()
+	settings_close_btn.text = "关闭"
+	settings_close_btn.add_theme_font_size_override("font_size", 22)
+	settings_close_btn.position = Vector2(30, 400)
+	settings_close_btn.size = Vector2(500, 52)
+	settings_panel.add_child(settings_close_btn)
+	_sync_fps_ui()
+
+func _fps_text(v: int) -> String:
+	return "不限制（跟随屏幕刷新率）" if v <= 0 else "%d 帧/秒" % v
+
+func _sync_fps_ui() -> void:
+	if settings_btn != null:
+		settings_btn.text = "设置 · %s" % ("%d帧" % fps_cap if fps_cap > 0 else "不限制")
+	if fps_value_label != null:
+		fps_value_label.text = "帧率上限：%s   ·   实测 %.0f fps" % [_fps_text(fps_cap), fps]
+	for e in fps_buttons:
+		var b: Button = e.btn
+		var v: int = e.fps
+		b.text = ("●  " if v == fps_cap else "○  ") + _fps_text(v)
+
+# 引擎侧 max_fps 直接决定 _process 的节奏；有上限时关掉 VSync，
+# 否则屏幕刷新率会抢在 max_fps 之前把帧率锁死。
+func _apply_fps_cap() -> void:
+	Engine.max_fps = fps_cap
+	DisplayServer.window_set_vsync_mode(
+		DisplayServer.VSYNC_DISABLED if fps_cap > 0 else DisplayServer.VSYNC_ENABLED)
+	_sync_fps_ui()
+	print("[megastructure-settings] max_fps=%d" % fps_cap)
+
+func _load_settings() -> void:
+	var cfg := ConfigFile.new()
+	if cfg.load(SETTINGS_FILE) == OK:
+		fps_cap = int(cfg.get_value("render", "max_fps", DEFAULT_FPS))
+	else:
+		fps_cap = DEFAULT_FPS
+	_apply_fps_cap()
+
+func _save_fps_cap(v: int) -> void:
+	fps_cap = v
+	var cfg := ConfigFile.new()
+	cfg.set_value("render", "max_fps", v)
+	cfg.save(SETTINGS_FILE)
+	_apply_fps_cap()
+
+func _toggle_settings() -> void:
+	if settings_panel == null:
+		return
+	settings_panel.visible = not settings_panel.visible
+	_sync_fps_ui()
+
 func _sync_mount_buttons_pos() -> void:
 	if mount_btn == null:
 		return
@@ -2755,6 +2862,8 @@ func _restick_bases() -> void:
 
 # 左侧 40% 归属固定摇杆，其余全是自由转视角区（MMO 手机端惯例）
 func _stick_press(id: int, p: Vector2) -> void:
+	if settings_panel != null and settings_panel.visible:
+		return
 	if p.x < stick_vp.x * STICK_ZONE:
 		if stick_l_id != -2:
 			return
@@ -2860,6 +2969,7 @@ func _ready() -> void:
 	_bake_facade()
 	_bake_lightmap()
 	_camera_and_hud()
+	_load_settings()
 	_selfcheck_stick()
 	# 放在自检参数解析之后：--wb-mount-off 才能真正跳过坐骑生成（A/B 基线）
 	_mount()
@@ -3029,7 +3139,21 @@ func _process(delta: float) -> void:
 # 轻点暂停不能吃掉 UI 按钮：否则点「召唤并上马」会先把 walking 置 false，
 # _step_player 直接 return，人物停在 idle，而相机拖动独立所以看着像「卡住但能转镜头」。
 func _ui_tap(p: Vector2) -> String:
-	for pair in [["film", shot_btn], ["mount", mount_btn], ["ride", ride_btn]]:
+	if settings_panel != null and settings_panel.visible:
+		for e in fps_buttons:
+			var fb: Control = e.btn
+			if Rect2(settings_panel.position + fb.position, fb.size).has_point(p):
+				return "fps:%d" % int(e.fps)
+		if settings_close_btn != null and is_instance_valid(settings_close_btn) \
+				and Rect2(settings_panel.position + settings_close_btn.position,
+					settings_close_btn.size).has_point(p):
+			return "settings_close"
+		# 面板内空白只吃掉点击，面板外一点即关闭
+		if Rect2(settings_panel.position, settings_panel.size).has_point(p):
+			return "settings_block"
+		return "settings_close"
+	for pair in [["film", shot_btn], ["settings", settings_btn],
+			["mount", mount_btn], ["ride", ride_btn]]:
 		var b: Control = pair[1]
 		if b != null and is_instance_valid(b) \
 				and Rect2(b.position, b.size).has_point(p):
@@ -3037,7 +3161,16 @@ func _ui_tap(p: Vector2) -> String:
 	return ""
 
 func _dispatch_ui_tap(which: String) -> void:
-	if which == "film":
+	if which == "settings":
+		_toggle_settings()
+	elif which == "settings_close":
+		if settings_panel != null:
+			settings_panel.visible = false
+	elif which == "settings_block":
+		pass
+	elif which.begins_with("fps:"):
+		_save_fps_cap(int(which.substr(4)))
+	elif which == "film":
 		_toggle_film()
 	elif which == "mount":
 		_toggle_mount()
