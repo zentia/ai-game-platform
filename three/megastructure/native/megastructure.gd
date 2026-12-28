@@ -962,7 +962,19 @@ func _on_character(result: int, code: int, _headers: PackedStringArray, body: Pa
 		(mi as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_rebind_mount_toon()
 	char_scene = sc
-	sc.scale = Vector3.ONE * CHAR_SCALE
+	# 3000 / 动画库不同骨架、不同 FBX 单位产出的 glb 绑定高度差别很大（22 骨版 1.15m，
+	# 79 骨动画库版 0.0077m）。按导入 mesh 的实际 AABB 高度归一到 1.8m 尺度标尺，
+	# 换人形/多足骨架或换资产都不用再手调缩放常量。
+	var bind_h := 0.0
+	for mi in sc.find_children("*", "MeshInstance3D", true, false):
+		var inst := mi as MeshInstance3D
+		if inst.mesh != null:
+			bind_h = maxf(bind_h, inst.mesh.get_aabb().size.y)
+	if bind_h > 0.0001:
+		sc.scale = Vector3.ONE * (1.8 / bind_h)
+	else:
+		sc.scale = Vector3.ONE * CHAR_SCALE
+	print("[megastructure-char] bind height=%.4f scale=%.2f" % [bind_h, sc.scale.x])
 	sc.rotation.y = CHAR_FACING
 	figure_root.add_child(sc)
 	figure_body.visible = false     # 程序化身体退位，贴地软阴影继续用
