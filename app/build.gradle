@@ -37,6 +37,13 @@ android {
             signingConfig signingConfigs.release
             minifyEnabled false
         }
+        // RenderDoc Android 抓帧用：与 release 同签名、同内容，仅开 debuggable，
+        // 否则非 root 设备的 GPU debug layer 无法注入。可直接 adb install -r 覆盖。
+        rdoc {
+            initWith release
+            debuggable true
+            signingConfig signingConfigs.release
+        }
     }
     lint {
         checkReleaseBuilds false

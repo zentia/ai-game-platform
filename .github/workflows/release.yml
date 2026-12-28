@@ -95,9 +95,11 @@ jobs:
           echo '' > "$ANDROID_HOME/licenses/android-sdk-preview-license"
           curl -sfL --retry 3 -o dl/gradle.zip https://services.gradle.org/distributions/gradle-8.9-bin.zip
           unzip -q -o dl/gradle.zip -d dl/gradle
-          VCODE="${{ github.run_number }}" VNAME="${GITHUB_REF_NAME#v}"             dl/gradle/gradle-8.9/bin/gradle assembleRelease --no-daemon             -Pandroid.aapt2FromMavenOverride="$PWD/dl/sdktools/build-tools/aapt2"
+          VCODE="${{ github.run_number }}" VNAME="${GITHUB_REF_NAME#v}"             dl/gradle/gradle-8.9/bin/gradle assembleRelease assembleRdoc --no-daemon             -Pandroid.aapt2FromMavenOverride="$PWD/dl/sdktools/build-tools/aapt2"
           # Gradle 产物成为主 APK（单 APK 内嵌 Godot 引擎 + 热更 pck）
           cp app/build/outputs/apk/release/app-release.apk build/workbuddy.apk
+          cp app/build/outputs/apk/rdoc/app-rdoc.apk build/workbuddy-rdoc.apk
+          ls -lh build/workbuddy-rdoc.apk
 
       - name: 校验产物
         run: |
@@ -122,5 +124,6 @@ jobs:
             build/asset-compile-report.json
             build/asset-geometry.json
             build/golden-temple-android.pck
+            build/workbuddy-rdoc.apk
           body_path: .github/release-notes.md
           fail_on_unmatched_files: true
