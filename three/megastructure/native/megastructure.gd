@@ -1475,6 +1475,7 @@ var mount_stay_pos: Vector3
 var mount_off := false             # --wb-mount-off：A/B 基线，完全不生成坐骑
 var mount_frames := 0
 var mount_reported := false
+var mount_warmup_frames := 0        # 启动时预热 MToon/描边 shader pipeline
 var mount_btn: Button
 var ride_btn: Button
 
@@ -1774,6 +1775,13 @@ func _mount() -> void:
 	_mount_part(mount_body, gem, jewel, Vector3(0, 1.30, 1.22), Vector3(0.24, 0.30, 0.20), ink)
 	print("[megastructure-mount] built parts=%d legs=%d strands=%d outlines=%d" % [
 		mount_parts, mount_legs.size(), mount_strands.size(), mtoon_outline_mats.size()])
+	# MToon / 描边 ShaderMaterial 的 Vulkan pipeline 在材质**首次被提交渲染**时同步编译。
+	# 坐骑构建完一直 visible=false，用户点"召唤坐骑"时首次提交会一次性编译全部部件，
+	# 主线程卡住（表现为点击后卡死）。启动时用极小缩放先渲染一帧把编译挪到加载阶段。
+	mount_root.position = figure_pos - Vector3(sin(face_yaw), 0.0, cos(face_yaw)) * MOUNT_FOLLOW_R
+	mount_root.scale = Vector3.ONE * 0.002
+	mount_root.visible = true
+	mount_warmup_frames = 2
 
 # GLB 角色异步到位时 _apply_mtoon() 会 clear() 两个材质数组重建自己的渲染链，
 # 坐骑先于它登记的表面/描边会被冲掉；这里重新挂回去，缩放镜头时线宽才仍随跟距刷新。
@@ -2759,6 +2767,11 @@ func _selfcheck_collide() -> void:
 	face_yaw = fy
 
 func _process(delta: float) -> void:
+	if mount_warmup_frames > 0:
+		mount_warmup_frames -= 1
+		if mount_warmup_frames == 0 and mount_root != null:
+			mount_root.visible = false
+			mount_root.scale = Vector3.ONE
 	if walking:
 		t += delta
 	if sticks != null and get_viewport().get_visible_rect().size != stick_vp:
