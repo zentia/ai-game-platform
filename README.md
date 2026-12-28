@@ -197,3 +197,42 @@ PC 端 `qrenderdoc` → `File → Connect to Remote Server` → `adb://<设备�
 outline 等关键字，输出 `build/rdoc-report.json`。这样查"人物残影"这类问题能直接
 看到 4-splits CSM shadow pass、glow 的 downsample/upsample 链与角色描边 pass，
 不用靠截图猜。
+
+### MCP / headless（无人工 GUI 操作）
+
+确实不需要手动点 GUI：`renderdoc-mcp`（PyPI 0.2.7）用自带的 `renderdoc.pyd`
+做 **headless Replay API 回放**，本机已装在 `dl/rdoc-mcp-venv`（Python 3.13 +
+`mcp<2`），实测 stdio 握手成功、**43 个工具**（`open_capture`、
+`get_frame_overview`、`list_actions`、`get_pipeline_state`、`pixel_history`、
+`save_texture`、`analyze_render_passes` 等），可让 AI 直接读帧分析：
+
+```bash
+uv venv --python 3.13 dl/rdoc-mcp-venv
+uv pip install --python dl/rdoc-mcp-venv/Scripts/python.exe 'mcp<2' renderdoc-mcp
+```
+
+MCP 客户端配置（CodeBuddy / Claude Code / Codex 的 mcpServers）：
+
+```json
+{ "mcpServers": { "renderdoc": {
+  "command": "uvx", "args": ["--python", "3.13", "--with", "mcp<2", "renderdoc-mcp"]
+} } }
+```
+
+注意 `mcp 2.x` 把 `FastMCP` 改名成 `MCPServer`，必须固定 `mcp<2`；捆绑的
+`renderdoc.pyd` 编译给 Python 3.13，宿主 Python 版本必须匹配。
+
+**抓帧那一步**：Android 的 `localabstract:renderdoc_39920` remote server 由
+qrenderdoc 负责在设备上拉起（直接从 apk 提取 `librenderdoccmd.so` 手动运行会
+segfault，已实测），所以 qrenderdoc 进程仍会出现，但可用 `--ui-python` 脚本把
+连接与操作全部自动化、无需点击：
+
+```bash
+"/c/Program Files/RenderDoc/qrenderdoc.exe" --ui-python scripts/rdoc-ui-capture.py
+```
+
+脚本内省确认可用 `pyrenderdoc.Replay().ConnectToRemoteServer` / `PingRemote` /
+`CopyCaptureFromRemote` / `GetCaptureFile`、`GetCaptureDialog().UpdateRemoteHost`
+以及 `renderdoc.CreateRemoteServerConnection` 等 API，执行日志落在
+`build/rdoc-capture-log.json`。抓到 `.rdc` 后交给 MCP 或
+`scripts/rdoc-frame-report.py`（CLI/CI 用），全程不再需要肉眼看截图。
