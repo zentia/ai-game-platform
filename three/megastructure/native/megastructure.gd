@@ -1021,18 +1021,18 @@ func _sync_char_anim() -> void:
 			return
 		char_playback.start("idle")
 	var want := "idle"
-	if walking:
-		if move_speed >= RUN_SPEED:
-			want = "run"
-		elif move_speed >= IDLE_SPEED:
-			want = "walk"
+	# 模板控制器接管移动，walking 不再是移动开关；状态只看实测速度
+	if move_speed >= RUN_SPEED:
+		want = "run"
+	elif move_speed >= IDLE_SPEED:
+		want = "walk"
 	if want != char_state:
 		char_playback.travel(want)
 		print("[megastructure-anim] %s -> %s speed=%.2f" % [char_state, want, move_speed])
 		char_state = want
 	var scale := 1.0
-	if not walking:
-		scale = 0.0
+	if want == "idle":
+		scale = 0.35
 	elif want == "walk":
 		scale = clampf(move_speed / WALK_NOMINAL, 0.55, 1.5)
 	elif want == "run":
