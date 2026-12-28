@@ -77,7 +77,9 @@ const MOUNT_SCALE := 1.82         # 3000 glb 绑定高 1.043m，放大到约 1.9
 const CHAR_FACING := PI          # 沿用原朝向，对齐 figure_root 的 +z 前方
 # 动画状态机：idle / walk / run 三段 CC0 VRMA 片段，按**实测位移速度**切换并交叉淡入。
 # 片段名义速度用来把步频对齐移动速度，避免原地滑步；推满摇杆会加速到 run 的名义速度。
-const ANIM_STATES := ["idle", "walk", "run"]
+# 3000 VISVISE text2motion 生成的 clip；缺哪段就自动跳过（NPC/离线回落不受影响）
+const ANIM_STATES := ["idle", "walk", "run", "jump", "swim"]
+var char_clips: Array = []
 const ANIM_BLEND := 0.22          # 状态间 xfade 秒数
 const IDLE_SPEED := 0.12          # 低于它就是站定（含撞墙顶住）
 const RUN_SPEED := 2.1            # 高于它切 run
@@ -981,19 +983,22 @@ func _on_character(result: int, code: int, _headers: PackedStringArray, body: Pa
 func _setup_char_anim() -> void:
 	if char_ap == null:
 		return
+	char_clips = []
 	for an in char_ap.get_animation_list():
 		char_ap.get_animation(an).loop_mode = Animation.LOOP_LINEAR
+		if ANIM_STATES.has(an):
+			char_clips.append(an)
 	var bt := AnimationNodeBlendTree.new()
 	var ts := AnimationNodeTimeScale.new()
 	var sm := AnimationNodeStateMachine.new()
 	bt.add_node("scale", ts)
 	bt.add_node("sm", sm)
-	for st in ANIM_STATES:
+	for st in char_clips:
 		var an := AnimationNodeAnimation.new()
 		an.animation = StringName(st)
 		sm.add_node(StringName(st), an)
-	for from_st in ANIM_STATES:
-		for to_st in ANIM_STATES:
+	for from_st in char_clips:
+		for to_st in char_clips:
 			if from_st == to_st:
 				continue
 			var tr := AnimationNodeStateMachineTransition.new()
@@ -1007,7 +1012,7 @@ func _setup_char_anim() -> void:
 	figure_root.add_child(char_tree)
 	char_tree.anim_player = char_tree.get_path_to(char_ap)
 	char_tree.active = true
-	print("[megastructure-anim] tree ready states=%s xfade=%.2f" % [str(ANIM_STATES), ANIM_BLEND])
+	print("[megastructure-anim] tree ready states=%s xfade=%.2f" % [str(char_clips), ANIM_BLEND])
 
 # 状态转移只看实测速度：暂停/撞墙顶住 → idle；慢走/自动漫游 → walk；推满摇杆 → run。
 # 步频 = 实测速度 / 片段名义速度，脚掌推进与人物位移同步；暂停时 TimeScale 归零冻结姿态。
@@ -1021,11 +1026,19 @@ func _sync_char_anim() -> void:
 			return
 		char_playback.start("idle")
 	var want := "idle"
-	# 模板控制器接管移动，walking 不再是移动开关；状态只看实测速度
+	# 模板控制器接管移动，walking 不再是移动开关；基础状态只看实测速度
 	if move_speed >= RUN_SPEED:
 		want = "run"
 	elif move_speed >= IDLE_SPEED:
 		want = "walk"
+	# 模板节点式状态机的路径覆盖：跳跃/游泳等一次性或循环动作由 3000 clip 接管
+	if tpc_state_path.begins_with("InAir/") and char_clips.has("jump"):
+		want = "jump"
+	elif tpc_state_path.begins_with("Swimming/"):
+		if char_clips.has("swim"):
+			want = "swim"
+		elif char_clips.has("walk"):
+			want = "walk"
 	if want != char_state:
 		char_playback.travel(want)
 		print("[megastructure-anim] %s -> %s speed=%.2f" % [char_state, want, move_speed])
@@ -1037,6 +1050,8 @@ func _sync_char_anim() -> void:
 		scale = clampf(move_speed / WALK_NOMINAL, 0.55, 1.5)
 	elif want == "run":
 		scale = clampf(move_speed / RUN_NOMINAL, 0.7, 1.4)
+	elif want == "jump" or want == "swim":
+		scale = 1.0
 	char_tree.set("parameters/scale/scale", scale)
 
 # 第三人称下这个 1.8m 的小人既是玩家也是尺度标尺：根部绕 Y 转到 face_yaw（移动方向），
@@ -3440,8 +3455,15 @@ func _tpc_spawn() -> void:
 	if skin != null:
 		skin.visible = false     # 巨构用 3000 主角，隐藏模板自带 Mixamo 角色
 	tpc_camera = tpc_player.get_node_or_null("CamRoot/ControllableCamera/GimbalH/GimbalV/Camera3D") as Camera3D
+	if not tpc_player.is_connected("movement_state_changed", Callable(self, "_on_tpc_state")):
+		tpc_player.connect("movement_state_changed", Callable(self, "_on_tpc_state"))
 	print("[megastructure-tpc] Player.tscn spawned pos=%s cam=%s" % [
 		str(tpc_player.global_position), str(tpc_camera != null)])
+
+var tpc_state_path: String = ""
+
+func _on_tpc_state(p: Variant) -> void:
+	tpc_state_path = String(p)
 
 func _ready() -> void:
 	_tpc_spawn()
