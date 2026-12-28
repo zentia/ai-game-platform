@@ -61,6 +61,9 @@ const MOUNT_URL := "http://127.0.0.1:18082/megastructure/megastructure-mount.glb
 # 3000 混元生图产出的可平铺混凝土 PBR albedo（正交平扫、风化水痕、模板缝、气孔），
 # 本地做过无缝化与亮度归一，运行时替换 u_concrete；拉不到就保留程序噪声。
 const CONCRETE_URL := "http://127.0.0.1:18082/megastructure/concrete_3000.webp"
+# 模块层：3000 单图生3D + PBR 的构件，Blender 归一化成「底面在原点、高 1m」的单位件，
+# 运行时解析一次后交给 MultiMesh，由 PCG 的确定性布局决定摆哪里、放多大。
+const KIT_URL := "http://127.0.0.1:18082/megastructure/kit_buttress.glb"
 const CHAR_SCALE := 1.565         # 3000 glb 绑定高 1.150m，缩放到 1.8m 尺度标尺
 const MOUNT_SCALE := 1.82         # 3000 glb 绑定高 1.043m，放大到约 1.9m 鞍座高度
 const CHAR_FACING := PI          # 沿用原朝向，对齐 figure_root 的 +z 前方
@@ -2381,6 +2384,67 @@ func _on_concrete(result: int, code: int, _headers: PackedStringArray, body: Pac
 	print("[megastructure-tex] 3000 concrete applied bytes=%d size=%s tile=12 macro=96" % [
 		body.size(), str(img.get_size())])
 
+# ------------------------------------------------- 模块层：3000 构件 × PCG 确定性实例化
+# 不替换主巨构的任何盒体、不动 bake_boxes 与立面光照图：只在裙房前沿补一排
+# 3000 生成的风化扶壁，拉不到 glb 就完全退回纯 PCG 场景。
+func _load_kit() -> void:
+	var req := HTTPRequest.new()
+	req.timeout = 8.0
+	req.use_threads = true
+	add_child(req)
+	req.request_completed.connect(_on_kit)
+	if req.request(KIT_URL) != OK:
+		print("[megastructure-kit] request failed, keep pure PCG")
+
+func _on_kit(result: int, code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
+	if result != HTTPRequest.RESULT_SUCCESS or code != 200:
+		print("[megastructure-kit] http failed result=%d code=%d, keep pure PCG" % [result, code])
+		return
+	var doc := GLTFDocument.new()
+	var state := GLTFState.new()
+	if doc.append_from_buffer(body, "", state) != OK:
+		print("[megastructure-kit] gltf parse failed, keep pure PCG")
+		return
+	var sc: Node3D = doc.generate_scene(state)
+	var found := sc.find_children("*", "MeshInstance3D", true, false) if sc != null else []
+	if found.is_empty():
+		return
+	var mi := found[0] as MeshInstance3D
+	var mesh: Mesh = mi.mesh
+	if mesh == null or mesh.get_surface_count() == 0:
+		return
+	var mat: Material = mesh.surface_get_material(0)
+	if mat == null:
+		return
+	_emit_kit(mesh, mat)
+	print("[megastructure-kit] applied bytes=%d surfaces=%d instances=%d" % [
+		body.size(), mesh.get_surface_count(), kit_count])
+
+var kit_count: int = 0
+
+func _emit_kit(mesh: Mesh, mat: Material) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7731                       # 与主巨构同一个确定性 seed
+	var items: Array = []
+	var n := 21
+	for i in range(n):
+		var x := -600.0 + float(i) * 60.0
+		var h := 64.0 + rng.randf_range(-6.0, 6.0)
+		items.append(_item(Vector3(x, 0.0, -118.0),
+			Vector3(15.0, h, 13.0), Color(1, 1, 1)))
+	var mm := MultiMeshInstance3D.new()
+	var multi := MultiMesh.new()
+	multi.mesh = mesh
+	multi.transform_format = MultiMesh.TRANSFORM_3D
+	multi.instance_count = items.size()
+	mm.multimesh = multi
+	mm.material_override = mat
+	add_child(mm)
+	for i in range(items.size()):
+		var it: Dictionary = items[i]
+		multi.set_instance_transform(i, Transform3D(Basis(it.q).scaled(it.s), it.p))
+	kit_count = items.size()
+
 # ------------------------------------------------------------------ 光照图烘焙
 # 场景全是 MultiMesh 且 pck 里只有 GDScript，用不了 Godot 的 LightmapGI
 # （它要 UV2 + LightmapGIData 资源文件）。改成运行时把静态体块栅格化成
@@ -3111,6 +3175,7 @@ func _ready() -> void:
 	# 放在自检参数解析之后：--wb-mount-off 才能真正跳过坐骑生成（A/B 基线）
 	_mount()
 	_load_concrete_tex()
+	_load_kit()
 	fps_t0 = Time.get_ticks_msec()
 	print("[megastructure-vulkan] ready segs=%d duration=%.0f" % [SEG, DURATION])
 
