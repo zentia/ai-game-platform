@@ -2487,12 +2487,12 @@ func _on_hero(result: int, code: int, _headers: PackedStringArray, body: PackedB
 				m.albedo_color = Color(0.62, 0.68, 0.75)
 	# 摆在出生点右前方的侧景位，不挡住沿 -z 的主漫游方向，
 	# 这样 30m 纪念碑与 1.8m 主角能同框，走近才读到浮雕细节。
-	sc.position = Vector3(60.0, 0.0, 6.0)
+	sc.position = Vector3(36.0, 0.0, 6.0)
 	sc.rotation.y = PI
 	sc.scale = Vector3.ONE * 30.0
 	add_child(sc)
 	# 贴地实心体按 x/z 矩形做轻量阻挡，避免从纪念碑里穿过去
-	blockers.append({"x0": 55.0, "x1": 65.0, "z0": 2.0, "z1": 10.0})
+	blockers.append({"x0": 31.0, "x1": 41.0, "z0": 2.0, "z1": 10.0})
 	print("[megastructure-hero] applied bytes=%d scale=30 at=%s" % [body.size(), str(sc.position)])
 
 # ------------------------------------------------------------------ 光照图烘焙
