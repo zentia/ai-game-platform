@@ -1248,3 +1248,28 @@ VISVISE 回传 FBX 只有骨架 + action。Bone Heat（ARMATURE_AUTO）对这个
 把 5 段 VISVISE action 挂成 NLA tracks，贴图从已降采样 glb 赋回，导出真正带
 `JOINTS_0`/`WEIGHTS_0` + skin 的 glb。真机截图对比：idle 时双臂下垂并腿站立，
 摇杆推满 run 时双臂抬起张开、身体前倾、腿迈步，网格确实随骨骼动画变形。
+
+## 通用绑定 / 动画库管线（外观硬要求、未来人形+多足骨骼）
+
+用户约束：3000 外观必须保留、未来要扩展到人形与多足骨骼、动画/模型/绑定都要优质，
+所以不能用官方示例人形替换角色，也不能长期依赖 `ARMATURE_ENVELOPE` 封套权重。
+
+已验证的闭环（2026-12-28）：
+1. `scripts/blender-skin-from-template.py`（骨架无关）：把 3000 几何按 AABB 高度对齐到
+   「带蒙皮的骨架模板」，用 Data Transfer `POLYINTERP_NEAREST` 迁移权重、剪枝到 4 骨/顶点
+   并归一化，导出可上传动画库的 FBX。以官方 `visvise/animation/skinning.fbx`
+   （79 骨、5 个 mesh 全部有权重）为模板时，291456/291456 顶点都拿到权重，4.4s。
+2. 该 FBX（20MB）经 `GaitMisc&a=UploadFileChunk` 上传后作为 `text2motion` 输入，
+   4 个候选全部 success；产物 FBX 自带**我们的 3000 几何 + 权重 + 79 骨 action**
+   （`Mesh_0 291456 verts weighted, 79 bones`），无需视频/动捕。
+3. 并行生成 idle/walk/run/jump/swim 五段，`blender-merge-anims.py` 合并为
+   5 animations + `JOINTS_0/WEIGHTS_0` + skin 的 glb（27MB）。
+4. `megastructure.gd` 新增按导入 mesh 实际 AABB 高度自动归一到 1.8m 的缩放
+   （打印 `bind height=... scale=...`），换骨架/换资产不用再手调 `CHAR_SCALE`。
+
+**尚未上线的部分**：动画库版 glb 的绑定高度只有 0.0077m（FBX/glTF 单位链差异），
+且 `blender-merge-anims.py` 的贴图回贴流程带出了 4 个 skin / 4 个顶层节点；
+Godot 侧即便把 scale 归一到 233.11 倍，角色仍不可见，所以已回退到
+22 骨封套权重版（`build/megastructure-character-skinned.glb`）。
+正式替换前需在合并脚本里只保留单一 skin/根节点并把导出高度归一到 1.15m，
+再真机验收跑步姿态与 30fps。
