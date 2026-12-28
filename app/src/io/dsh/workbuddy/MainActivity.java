@@ -83,8 +83,6 @@ public class MainActivity extends Activity {
     private boolean wbFloatVisible = false;
     private boolean wbFloatMin = false;
     private int wbFloatX, wbFloatY, wbFloatW, wbFloatH, wbFloatBarH;
-    // 浮窗打开时把屏幕锁成竖屏之前记下的游戏方向；MIN_VALUE 表示当前没锁。
-    private int savedFloatOrientation = Integer.MIN_VALUE;
     private float floatRawX, floatRawY;
     private int floatStartX, floatStartY, floatStartW, floatStartH;
     /** 缩放边掩码：仿 Android 自由窗口，拖动边/角时对边锚定不动。 */
@@ -618,21 +616,9 @@ public class MainActivity extends Activity {
                 .putBoolean(WB_FLOAT_DEFAULT, false).apply();
     }
 
-    /** 横屏/竖屏只看屏幕方向（Configuration.orientation），不看浮窗自身的宽高比。
-     *  屏幕横屏时弹出 WorkBuddy 浮窗就把 Activity 锁成竖屏，让屏幕真的转过来；
-     *  收起浮窗再恢复游戏声明的方向。 */
+    /** 单游戏形态始终保持横屏：弹 WorkBuddy 浮窗不再把屏幕锁成竖屏。
+     *  浮窗按当前横屏尺寸排布即可（见 GodotGameActivity.applyWorkbuddyLayout）。 */
     private void syncFloatOrientation(boolean floating) {
-        boolean screenLandscape = getResources().getConfiguration().orientation
-                == Configuration.ORIENTATION_LANDSCAPE;
-        if (floating && screenLandscape && savedFloatOrientation == Integer.MIN_VALUE) {
-            savedFloatOrientation = getRequestedOrientation();
-            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT);
-        } else if (!floating && savedFloatOrientation != Integer.MIN_VALUE) {
-            int restore = savedFloatOrientation;
-            savedFloatOrientation = Integer.MIN_VALUE;
-            // 只有还在游戏页才恢复横屏；回大厅时大厅自己的竖屏设置已经生效。
-            if (currentTab == 1) setRequestedOrientation(restore);
-        }
     }
 
     @Override
@@ -658,8 +644,7 @@ public class MainActivity extends Activity {
             // 下限小于默认半屏宽度（160dp），上限放开到整屏宽，否则全宽默认会被削掉 12dp。
             wbFloatW = Math.max((int) (160 * dd), Math.min(wbFloatW, mw));
             wbFloatH = Math.max((int) (200 * dd), Math.min(wbFloatH, mh - (int) (12 * dd)));
-            // AI 助手的竖屏由屏幕方向决定（见 syncFloatOrientation），不再靠把浮窗
-            // 自身收成 mh:mw 窄条：那只改了浮窗宽高比，屏幕依旧是横屏。
+            // 屏幕始终横屏：CLI 浮窗按横屏内容区排布，不再旋转设备。
             wbFloatX = Math.max(0, Math.min(wbFloatX, mw - wbFloatW));
             wbFloatY = Math.max(0, Math.min(wbFloatY, mh - (wbFloatMin ? wbFloatBarH : wbFloatH)));
             getSharedPreferences(FAB_PREFS, MODE_PRIVATE).edit()
@@ -993,15 +978,9 @@ public class MainActivity extends Activity {
         bumpFab();
     }
 
-    /** 大厅固定竖屏；进游戏时按 /__games 声明的方向切换，未声明默认横屏。 */
+    /** 单游戏形态固定横屏：启动页、底层 WebView、CLI / 3000 与原生巨构共用同一方向。 */
     private void applyGameOrientation(String id) {
-        String o = id.isEmpty() ? "portrait" : gameOrient.get(id);
-        if (o == null || o.isEmpty()) o = "landscape";
-        setRequestedOrientation("portrait".equals(o)
-                ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
-                : ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
-        // 游戏方向已经显式重设，之前的竖屏锁作废；浮窗还开着就由配置变化重新按屏幕方向锁。
-        savedFloatOrientation = Integer.MIN_VALUE;
+        setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
     }
 
     private void switchGame(String id) {

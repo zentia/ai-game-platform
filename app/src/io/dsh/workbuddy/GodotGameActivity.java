@@ -2,7 +2,6 @@ package io.dsh.workbuddy;
 
 import android.content.ComponentCallbacks2;
 import android.content.Intent;
-import android.content.pm.ActivityInfo;
 import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
@@ -19,6 +18,7 @@ import android.view.PixelCopy;
 import android.view.SurfaceView;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.WindowInsets;
 import android.os.Message;
 import android.webkit.CookieManager;
 import android.webkit.ValueCallback;
@@ -103,9 +103,6 @@ public class GodotGameActivity extends GodotActivity {
     private boolean wbMin;
     private float dragRawX, dragRawY;
     private int dragStartX, dragStartY, dragStartW, dragStartH;
-    // AI 助手打开时把屏幕锁成竖屏之前记下的游戏方向；MIN_VALUE 表示当前没锁。
-    private int savedGameOrientation = Integer.MIN_VALUE;
-
     // 大厅 WebView：同样是叠在 Godot 上的原生 View，回大厅不销毁 Godot 引擎。
     private FrameLayout hallBox;
     private WebView hallWeb;
@@ -132,13 +129,14 @@ public class GodotGameActivity extends GodotActivity {
     protected void onCreate(Bundle savedInstanceState) {
         installCrashLog();
         markLifecycle("GodotGameActivity.onCreate begin");
+        // 全面屏属性必须在 super.onCreate() 之前设：Godot 的 Fragment 在 super.onCreate()
+        // 里建 GL/Vulkan render view，之后再改 setDecorFitsSystemWindows(false) 或
+        // InsetsController.hide(systemBars()) 会触发窗口重排 / surface 重建，
+        // 与原生引擎初始化竞争导致进游戏闪退。这里和 MainActivity 用同一套 Boot 设置
+        // （透明系统栏 + cutout shortEdges + decor 不避让），窗口创建期生效不重排。
+        Boot.setupFullscreen(this);
         super.onCreate(savedInstanceState);
         markLifecycle("GodotGameActivity.onCreate super done");
-        // 不要在这里动 Window 的全屏/Insets 标志：Godot 的 Fragment 在 super.onCreate()
-        // 里已经建好 GL/Vulkan render view，紧接着 setDecorFitsSystemWindows(false) 或
-        // InsetsController.hide(systemBars()) 会触发窗口重排 / surface 重建，
-        // 与原生引擎初始化竞争导致进游戏闪退。MainActivity 自己做沉浸式全屏即可，
-        // 本 Activity 的浮窗几何按 content() 的实际尺寸算（见 contentW/contentH）。
         density = getResources().getDisplayMetrics().density;
         voice = new VoiceInput(this);
         addOverlay();
@@ -147,13 +145,23 @@ public class GodotGameActivity extends GodotActivity {
         // 此时 Boot.isUp() 为真但 ServerService 可能已被回收，进程失去前台保护，
         // 切后台就会被系统连 Godot 引擎一起杀掉。startForegroundService 对已运行服务是幂等的。
         startServiceChain();
+        // 系统栏隐藏延后到引擎初始化帧之后，避免与 Vulkan surface 建立竞争。
+        h.postDelayed(new Runnable() {
+            @Override public void run() { Boot.hideSystemBars(GodotGameActivity.this); }
+        }, 400);
         markLifecycle("GodotGameActivity.onCreate");
     }
 
     @Override
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
-        // 只做定位记录，不再隐藏系统栏：引擎渲染中的 insets 变化会重建 surface。
+        // 用户下滑呼出系统栏后不会自动收回；拿到焦点时补一次沉浸式隐藏，
+        // 同样 post 出去，不在焦点回调这一帧直接与引擎渲染线程抢 insets。
+        if (hasFocus) {
+            h.postDelayed(new Runnable() {
+                @Override public void run() { Boot.hideSystemBars(GodotGameActivity.this); }
+            }, 200);
+        }
         markLifecycle("onWindowFocusChanged " + hasFocus);
     }
 
@@ -187,32 +195,11 @@ public class GodotGameActivity extends GodotActivity {
         markLifecycle("onResume done");
     }
 
-    /** 横屏/竖屏只看屏幕方向（Configuration.orientation），不看浮窗自身的宽高比。
-     *  屏幕横屏时点开 AI 助手就把整个 Activity 锁成竖屏，让屏幕真的转过来；
-     *  关闭助手再恢复原来的游戏方向。savedGameOrientation 同时避免旋转后的配置变化
-     *  把刚锁上的方向又解掉。 */
-    private void syncAssistantOrientation(boolean assistantOpen) {
-        boolean screenLandscape = getResources().getConfiguration().orientation
-                == Configuration.ORIENTATION_LANDSCAPE;
-        if (assistantOpen && screenLandscape && savedGameOrientation == Integer.MIN_VALUE) {
-            savedGameOrientation = getRequestedOrientation();
-            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT);
-        } else if (!assistantOpen && savedGameOrientation != Integer.MIN_VALUE) {
-            int restore = savedGameOrientation;
-            savedGameOrientation = Integer.MIN_VALUE;
-            setRequestedOrientation(restore);
-        }
-    }
-
     @Override
     public void onConfigurationChanged(Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
-        // configChanges 里声明了 orientation|screenSize，锁方向不会重建 Activity，
-        // 但屏幕尺寸变了，浮窗/☰/面板要按新的屏幕尺寸重新钳位；
-        // 助手已经开着时用户手动转到横屏，也要在这里补上竖屏锁。
-        syncAssistantOrientation(wbBox != null);
-        // 横屏游戏里弹出助手会锁竖屏，这里按新内容区尺寸把默认半高全宽贴顶形态重算一遍，
-        // 否则会留着横屏时存下的宽高。用户手动拖过/缩过则只做钳位。
+        // configChanges 里声明了 orientation|screenSize；单游戏形态由 Manifest 固定
+        // sensorLandscape（CLI / 3000 也在横屏里显示），这里只按新内容区尺寸钳位浮窗。
         resetDefaultWbRect(false);
         applyWorkbuddyLayout();
         int mw = contentW();
@@ -374,6 +361,7 @@ public class GodotGameActivity extends GodotActivity {
         qp.topMargin = (int) (16 * d);
         qp.rightMargin = (int) (16 * d);
         content.addView(quickBar, qp);
+        fitCutout(quickBar, (int) (16 * d), true);
 
         raiseChrome();
         loadNativeGames();
@@ -550,6 +538,35 @@ public class GodotGameActivity extends GodotActivity {
         return t;
     }
 
+    /** 全面屏挖孔：把 displayCutout 安全区加到标题栏 padding 或快捷按钮 margin，
+     *  避免 CLI / 3000 与浮窗的 ✕ 落在挖孔或曲面屏遮挡区。横屏挖孔通常在长边左右侧。
+     *  useMargins=true 时按 Gravity.TOP|END 的 quickBar 处理 top/right margin。 */
+    private void fitCutout(final View v, final int pad, final boolean useMargins) {
+        v.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
+            @Override public WindowInsets onApplyWindowInsets(View view, WindowInsets insets) {
+                int l = 0, t = 0, r = 0;
+                if (Build.VERSION.SDK_INT >= 28 && insets.getDisplayCutout() != null) {
+                    android.view.DisplayCutout c = insets.getDisplayCutout();
+                    l = c.getSafeInsetLeft(); t = c.getSafeInsetTop(); r = c.getSafeInsetRight();
+                }
+                if (useMargins) {
+                    FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) view.getLayoutParams();
+                    int nl = l, nt = (int) (16 * density) + t, nr = pad + r;
+                    if (lp.leftMargin != nl || lp.topMargin != nt || lp.rightMargin != nr) {
+                        lp.leftMargin = nl;
+                        lp.topMargin = nt;
+                        lp.rightMargin = nr;
+                        view.requestLayout();
+                    }
+                } else if (view.getPaddingLeft() != pad + l || view.getPaddingRight() != pad + r
+                        || view.getPaddingTop() != t) {
+                    view.setPadding(pad + l, t, pad + r, view.getPaddingBottom());
+                }
+                return insets;
+            }
+        });
+    }
+
     /** 常驻快捷按钮：62dp 宽的小胶囊，半透明蓝/橙配色。 */
     private TextView quickButton(String label, int color, final Runnable action) {
         float d = density;
@@ -688,6 +705,7 @@ public class GodotGameActivity extends GodotActivity {
         barBg.setCornerRadii(new float[] {14*d,14*d,14*d,14*d,0,0,0,0});
         wbBar.setBackground(barBg);
         wbBox.addView(wbBar, new FrameLayout.LayoutParams(-1, wbBarH, Gravity.TOP));
+        fitCutout(wbBar, 0, false);
 
         wbTitle = new TextView(this);
         wbTitle.setText("AI 助手");
@@ -731,7 +749,6 @@ public class GodotGameActivity extends GodotActivity {
         lp.topMargin = wbY;
         content().addView(wbBox, lp);
         applyWorkbuddyLayout();
-        syncAssistantOrientation(true);
         raiseChrome();
         // 为省性能 proot 可能已被回收；用户主动点开 AI 助手时再拉起，等 18081 就绪才加载。
         // Boot.isUp() 是 HTTP 探活，必须在工作线程轮询，别卡主线程 / 触发 NetworkOnMainThread。
@@ -902,8 +919,8 @@ public class GodotGameActivity extends GodotActivity {
         // 下限小于默认半屏宽度，上限放开到整屏宽，否则全宽默认会被削掉 12dp。
         wbW = Math.max((int) (160 * d), Math.min(wbW, sw));
         wbH = Math.max((int) (200 * d), Math.min(wbH, sh - (int) (12 * d)));
-        // AI 助手的竖屏由屏幕方向决定（见 syncAssistantOrientation），不再靠把浮窗
-        // 自身收成 sh:sw 窄条：那只改了浮窗宽高比，屏幕依旧是横屏。
+        // 屏幕始终 sensorLandscape：CLI 浮窗按横屏内容区排布，不再旋转设备、也不再
+        // 把浮窗自身收成竖屏窄条。
         wbX = Math.max(0, Math.min(wbX, sw - wbW));
         wbY = Math.max(0, Math.min(wbY, sh - (wbMin ? wbBarH : wbH)));
 
@@ -944,7 +961,6 @@ public class GodotGameActivity extends GodotActivity {
         wbTitle = null;
         wbHandles.clear();
         wbMin = false;
-        syncAssistantOrientation(false);
         raiseChrome();
     }
 
@@ -1064,6 +1080,7 @@ public class GodotGameActivity extends GodotActivity {
         bar.setOrientation(LinearLayout.HORIZONTAL);
         bar.setBackgroundColor(0xFF243252);
         sanqianBox.addView(bar, new FrameLayout.LayoutParams(-1, barH, Gravity.TOP));
+        fitCutout(bar, 0, false);
         TextView title = new TextView(this);
         title.setText("3000 · 混元3D（需 iOA VPN）");
         title.setTextColor(Color.WHITE);
