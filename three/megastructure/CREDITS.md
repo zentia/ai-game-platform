@@ -1207,3 +1207,24 @@ Xvfb / Mesa llvmpipe 60 帧实渲（`godot-shot.mjs --godot-args "--wb-mount --w
 `body final=(-262.4489, 0, -105.1302) inside=0` 全部不变；
 `--wb-mount-off` 基线 f20 与修前逐像素比只有 567 / 3,686,400 个通道差（0.015%，
 渲染噪声量级），非骑乘画面没有回归。pck 探针仍能读到全部 `MOUNT_*` 常量与坐骑方法。
+
+## 3000 动画扩展：jump / swim（selgesel 模板状态语义）
+
+模板 `assets/models/CombatPack.glb` 自带 13 段 Mixamo 动画（`unarmed-run-loop`、
+`unarmed-jump-up/loop/down`、`unarmed-swim-idle-loop` / `unarmed-swim-loop`、
+dash/surge/crouch 等），但骨架（68 nodes、Mixamo 命名）与 3000 主角（22 bones、HIK）
+不同，clip 不能直接复用；只把它作为动作语义清单与状态机蓝本。
+
+按已有 VISVISE 链路（`GaitDraw&a=Create3D&plat_flag=Visvise`，`type=text2motion`，
+`MotusAI-T2M-V1.5`，复用已上传的绑骨 FBX `2e903285...fbx`）分别用
+"jumping up from standing, airborne apex and landing" 与
+"swimming forward with alternating freestyle arm strokes, loopable" 生成两段动作，
+各取 `cand_idx=0` 的 FBX，再由 `scripts/blender-merge-anims.py` 与原有 idle/walk/run
+合并成 `megastructure-character.glb`（5 animations、3 张 1K 贴图、22 bones）。
+
+`megastructure.gd` 里 `ANIM_STATES` 扩为 idle/walk/run/jump/swim，`_setup_char_anim()`
+按 glb 实际 clip 动态建状态机节点；`_tpc_spawn()` 连接模板 `Player.gd` 的
+`movement_state_changed` 信号，`_sync_char_anim()` 用状态路径覆盖 want：
+`InAir/*` → jump、`Swimming/*` → swim。模板的 `DeepWaterDetector` /
+`WaterSurfaceDetector` 是 `collision_mask=4` 的 Area3D，`_tpc_water()` 在两片湖泊
+与远处海面补 `collision_layer=4` 的水体检测区，才能进入 `Swimming/*` 状态。
