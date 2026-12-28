@@ -254,7 +254,9 @@ func _world() -> void:
 	env.fog_sky_affect = 0.28
 	env.fog_height = 8.0            # 贴地雾，让巨构底部融进云海
 	env.fog_height_density = 0.0022
-	env.glow_enabled = true
+	# 手机发热主因之一是全屏 glow 的多级下采样 pass；暖窗与太阳光晕由
+	# POST_GLSL 的 halo / ACES tonemap 承担，关掉 glow 省一整条后处理链。
+	env.glow_enabled = false
 	env.glow_intensity = 0.48
 	env.glow_bloom = 0.20
 	env.glow_hdr_threshold = 0.80
@@ -278,8 +280,10 @@ func _world() -> void:
 	# 1400m 范围、split 0.1/0.2/0.5 会把 4096² atlas 摊薄到几十 cm/texel，
 	# 再叠默认 2m 的 normal_bias，立面上就是 acne 与脱离的接触阴影。
 	# 所以实时阴影只管近场（小人 / 车 / 脚下的地），远场巨构阴影交给烘焙立面图。
-	key.directional_shadow_max_distance = 90.0
-	key.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+	# 2-splits + 60m 近场范围：远场阴影仍由 _bake_lightmap / 立面烘焙图承担，
+	# 少两次阴影 pass 对降温最直接，小人/车/脚下接触阴影不受影响。
+	key.directional_shadow_max_distance = 60.0
+	key.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	key.directional_shadow_split_1 = 0.25
 	key.directional_shadow_split_2 = 0.50
 	key.directional_shadow_split_3 = 0.75
@@ -356,8 +360,15 @@ func _ground() -> void:
 	cloud_mm = _emit(root, clouds, _unit_box(), _mat(Color.WHITE, 1.0, 0.0, true))
 
 # 云海只做极慢漂移与起伏，周期数百秒；比镜头推进慢一个量级，才显得巨大而静止
+var cloud_tick: int = 0
+
 func _pose_clouds() -> void:
 	if cloud_mm == null:
+		return
+	# 漂移周期数百秒，每 3 帧更新一次 MultiMesh buffer 完全看不出差别，
+	# 省掉每帧 216 次 set_instance_transform 与对应的 GPU buffer 上传。
+	cloud_tick += 1
+	if cloud_tick % 3 != 0:
 		return
 	for i in range(cloud_items.size()):
 		var it: Dictionary = cloud_items[i]
@@ -2283,7 +2294,7 @@ const CONCRETE_GLSL := "shader_type spatial;\n" \
 	+ "void fragment() {\n" \
 	+ "  vec3 w = pow(abs(v_wn), vec3(4.0));\n" \
 	+ "  w /= max(w.x + w.y + w.z, 0.0001);\n" \
-	+ "  float macro = tri(w, vec2(1.0) / u_macro).r;\n" \
+	+ "  float macro = textureLod(u_concrete, v_world.xy / u_macro, 3.0).r;\n" \
 	+ "  float fine = tri(w, vec2(1.0) / u_tile).r;\n" \
 	+ "  float v = 1.0 + 1.25 * (macro - 0.82) + 0.35 * (fine - 0.82);\n" \
 	+ "  float vc = w.x > w.z ? v_world.z : v_world.x;\n" \
@@ -2431,9 +2442,9 @@ func _emit_kit(mesh: Mesh, mat: Material) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 7731                       # 与主巨构同一个确定性 seed
 	var items: Array = []
-	var n := 21
+	var n := 15
 	for i in range(n):
-		var x := -600.0 + float(i) * 60.0
+		var x := -595.0 + float(i) * 85.0
 		var h := 52.0 + rng.randf_range(-5.0, 5.0)
 		# 贴着主巨构正面（front=-175）立，而不是插在玩家和立面之间
 		items.append(_item(Vector3(x, 0.0, -162.0),
@@ -2875,6 +2886,11 @@ func _eval_shot(ct: float) -> Dictionary:
 
 # ------------------------------------------------------------------ 镜头 / HUD
 func _camera_and_hud() -> void:
+	# 3D 内部分辨率降到 75% 再双线性放大（2D HUD / CanvasLayer 不受影响），
+	# 片元着色与带宽约降 44%，是移动端降温最有效的一刀。
+	var vp3d := get_viewport()
+	vp3d.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
+	vp3d.scaling_3d_scale = 0.75
 	cam = Camera3D.new()
 	cam.fov = 44.0
 	cam.far = 6500.0
@@ -3229,6 +3245,7 @@ func _ready() -> void:
 	_load_hero()
 	fps_t0 = Time.get_ticks_msec()
 	print("[megastructure-vulkan] ready segs=%d duration=%.0f" % [SEG, DURATION])
+	print("[megastructure-perf] scale3d=0.75 shadow=2splits/60m glow=off kit=15 tex=1k clouds=1/3")
 
 # Xvfb 自检没有可用的触摸注入，用 -- --wb-stick=left|look 走**完整输入链路**
 # （_stick_press / _apply_stick / _stick_drag），不再直接改 stick_l 绕过输入处理。
