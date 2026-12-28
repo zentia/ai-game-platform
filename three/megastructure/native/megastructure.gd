@@ -881,6 +881,11 @@ func _on_character(result: int, code: int, _headers: PackedStringArray, body: Pa
 	if sc == null or figure_root == null or not is_instance_valid(figure_root):
 		return
 	_apply_mtoon(state, sc)
+	# 低角度强侧光 SUN_DIR 配 4-splits CSM 会把 1.8m 角色投成细长扭曲的人形长影，
+	# 视觉上像"残影"；卡通渲染只用贴地软接触阴影 blob，关掉角色本体投影。
+	# NPC 由 sc.duplicate(0) 生成，会继承这个设置。
+	for mi in sc.find_children("*", "MeshInstance3D", true, false):
+		(mi as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_rebind_mount_toon()
 	char_scene = sc
 	sc.scale = Vector3.ONE * CHAR_SCALE
