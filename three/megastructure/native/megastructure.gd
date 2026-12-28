@@ -349,6 +349,10 @@ func _ground() -> void:
 				# 主巨构底面足迹内不放云，免得云板穿过混凝土
 				if absf(lx) < 500.0 and lz > -360.0 and lz < -160.0:
 					continue
+				# 出生点舞台也留空：云带 3 的 lobe 能漂到 z≈60，白色云板贴脸会把
+				# 默认站定的初始构图糊成一片过曝白（漫游走开后才恢复正常）。
+				if absf(lx) < 300.0 and lz > -40.0 and lz < 260.0:
+					continue
 				var ly := y + (1.0 - r) * h * 0.7 + rng.randf_range(-1.4, 1.4)
 				var lw := w * rng.randf_range(0.34, 0.66) * (0.72 + 0.46 * (1.0 - r))
 				var ld := d * rng.randf_range(0.36, 0.74)
@@ -3054,7 +3058,7 @@ func _update_halos() -> void:
 		var cc: Color = hh.c
 		hc[n] = Vector3(cc.r, cc.g, cc.b)
 		n += 1
-	post_mat.set_shader_parameter("u_halon", 0)  # DIAG
+	post_mat.set_shader_parameter("u_halon", n)
 	post_mat.set_shader_parameter("u_halo", hv)
 	post_mat.set_shader_parameter("u_halocol", hc)
 	# 逆光光源投影到屏幕：径向遮挡采样会把巨构轮廓切成放射状体积光束
