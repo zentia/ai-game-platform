@@ -2416,6 +2416,9 @@ func _on_kit(result: int, code: int, _headers: PackedStringArray, body: PackedBy
 	var mat: Material = mesh.surface_get_material(0)
 	if mat == null:
 		return
+	# 3000 平扫出来的混凝土偏亮偏暖，压一层冷青灰与场景的冷暖对冲对齐
+	if mat is StandardMaterial3D:
+		(mat as StandardMaterial3D).albedo_color = Color(0.62, 0.68, 0.75)
 	_emit_kit(mesh, mat)
 	print("[megastructure-kit] applied bytes=%d surfaces=%d instances=%d" % [
 		body.size(), mesh.get_surface_count(), kit_count])
@@ -2429,9 +2432,10 @@ func _emit_kit(mesh: Mesh, mat: Material) -> void:
 	var n := 21
 	for i in range(n):
 		var x := -600.0 + float(i) * 60.0
-		var h := 64.0 + rng.randf_range(-6.0, 6.0)
-		items.append(_item(Vector3(x, 0.0, -118.0),
-			Vector3(15.0, h, 13.0), Color(1, 1, 1)))
+		var h := 52.0 + rng.randf_range(-5.0, 5.0)
+		# 贴着主巨构正面（front=-175）立，而不是插在玩家和立面之间
+		items.append(_item(Vector3(x, 0.0, -162.0),
+			Vector3(26.0, h, 20.0), Color(1, 1, 1)))
 	var mm := MultiMeshInstance3D.new()
 	var multi := MultiMesh.new()
 	multi.mesh = mesh
