@@ -1488,12 +1488,6 @@ var mount_off := false             # --wb-mount-off：A/B 基线，完全不生�
 var mount_frames := 0
 var mount_reported := false
 var mount_warmup_frames := 0        # 启动时预热 MToon/描边 shader pipeline
-const DIAG_NO_OUTLINE := false  # A/B 结束，恢复坐骑描边
-var diag_frames := 0
-var diag_done := false
-var perf_probe := false
-var perf_frames := 0
-var perf_last_us := 0
 var mount_btn: Button
 var ride_btn: Button
 
@@ -1576,9 +1570,6 @@ func _mount_mat(col: Color, shade: Color, metal: float = 0.0) -> ShaderMaterial:
 # _sync_outline_width() 会按跟距把线宽钳成近似恒定像素宽度，缩放镜头不会变成粗黑边。
 func _mount_part(parent: Node, mesh: Mesh, mat: ShaderMaterial, p: Vector3, s: Vector3, ink: Color) -> MeshInstance3D:
 	var mi := _part(parent, mesh, mat, p, s)
-	if DIAG_NO_OUTLINE:
-		mount_parts += 1
-		return mi
 	# 47 个主部件若投影，会在 SHADOW_PARALLEL_4_SPLITS 里每帧多 47×4 次 draw，
 	# 召唤后帧率骤降；坐骑已有贴地软接触阴影 blob + 光环，不需要 CSM 实影。
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -1823,7 +1814,6 @@ func _sync_mount_btns() -> void:
 
 # 召唤/收起。未骑乘时坐骑跟在玩家身后，骑乘时与玩家同位并同朝向。
 func _toggle_mount() -> void:
-	var perf_t0 := Time.get_ticks_usec()
 	if mount_off or mount_root == null:
 		return
 	if mount_riding:
@@ -1836,12 +1826,6 @@ func _toggle_mount() -> void:
 	print("[megastructure-mount] %s at=%s" % [
 		"summon" if mount_visible else "dismiss", str(mount_root.position)])
 	_sync_mount_btns()
-	print("[megastructure-perf] toggle_mount usec=%d visible=%s" % [
-		Time.get_ticks_usec() - perf_t0, str(mount_visible)])
-	if mount_visible:
-		perf_probe = true
-		perf_frames = 0
-		perf_last_us = 0
 
 # 上马 / 下马：走按钮回调的完整链路，不直接改状态变量。
 func _toggle_ride() -> void:
@@ -2798,27 +2782,6 @@ func _selfcheck_collide() -> void:
 	face_yaw = fy
 
 func _process(delta: float) -> void:
-	if not perf_probe and perf_frames == 0:
-		perf_probe = true
-	if not diag_done:
-		diag_frames += 1
-		if diag_frames == 180:
-			diag_done = true
-			print("[megastructure-perf] diag auto-summon")
-			_toggle_mount()
-	if perf_probe:
-		var pu := Time.get_ticks_usec()
-		if perf_last_us > 0:
-			var gap := pu - perf_last_us
-			if perf_frames % 20 == 0 or gap > 50000:
-				print("[megastructure-perf] frame=%d gap_us=%d delta_ms=%.1f vis=%s parts=%d surf=%d outlines=%d" % [
-					perf_frames, gap, delta * 1000.0, str(mount_visible), mount_parts,
-					mtoon_surf_mats.size(), mtoon_outline_mats.size()])
-		perf_last_us = pu
-		perf_frames += 1
-		if perf_frames > 300:
-			perf_probe = false
-			print("[megastructure-perf] probe done")
 	if mount_warmup_frames > 0:
 		mount_warmup_frames -= 1
 		if mount_warmup_frames == 0 and mount_root != null:
