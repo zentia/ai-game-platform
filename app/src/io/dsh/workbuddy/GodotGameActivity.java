@@ -342,7 +342,7 @@ public class GodotGameActivity extends GodotActivity {
         return (FrameLayout) findViewById(android.R.id.content);
     }
 
-    /** 层级：大厅/3000 < WorkBuddy 浮窗 < 面板 < 快捷按钮/☰，保证 ☰ 永远能点到。 */
+    /** 层级：大厅/3000 < WorkBuddy 浮窗 < 快捷按钮，保证 CLI / 3000 永远能点到。 */
     private void raiseChrome() {
         if (hallBox != null) hallBox.bringToFront();
         if (sanqianBox != null) sanqianBox.bringToFront();
@@ -352,71 +352,15 @@ public class GodotGameActivity extends GodotActivity {
         if (fab != null) fab.bringToFront();
     }
 
-    // ---------------------------------------------------------------- ☰ 与快捷面板
+    // ---------------------------------------------------------------- 常驻快捷按钮
+    // 单游戏形态不再有可拖动的 ☰ 悬浮按钮与配套面板：只剩 CLI / 3000 两个快捷按钮。
 
     private void addOverlay() {
         final float d = density;
         FrameLayout content = content();
-        final int size = (int) (60 * d);
-        int mw = contentW();
-        int mh = contentH();
 
-        fab = new TextView(this);
-        fab.setText("☰");
-        fab.setTextColor(Color.WHITE);
-        fab.setTextSize(22);
-        fab.setGravity(Gravity.CENTER);
-        GradientDrawable circle = new GradientDrawable();
-        circle.setColor(0x884C8DFF);
-        circle.setCornerRadius(30 * d);
-        fab.setBackground(circle);
-        fab.setAlpha(0.6f);
-        int defX = mw - size - (int) (20 * d);
-        int defY = (int) (100 * d);
-        android.content.SharedPreferences prefs = getSharedPreferences(FAB_PREFS, MODE_PRIVATE);
-        FrameLayout.LayoutParams fp = new FrameLayout.LayoutParams(size, size, Gravity.TOP | Gravity.START);
-        fp.leftMargin = Math.max(0, Math.min(mw - size, prefs.getInt(FAB_X, defX)));
-        fp.topMargin = Math.max(0, Math.min(mh - size, prefs.getInt(FAB_Y, defY)));
-        content.addView(fab, fp);
-        fab.setOnTouchListener(new View.OnTouchListener() {
-            @Override public boolean onTouch(View v, android.view.MotionEvent e) {
-                FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) v.getLayoutParams();
-                int action = e.getActionMasked();
-                if (action == android.view.MotionEvent.ACTION_DOWN) {
-                    fabRawX = e.getRawX();
-                    fabRawY = e.getRawY();
-                    fabStartX = lp.leftMargin;
-                    fabStartY = lp.topMargin;
-                    fabDragged = false;
-                    return true;
-                }
-                if (action == android.view.MotionEvent.ACTION_MOVE) {
-                    float dx = e.getRawX() - fabRawX;
-                    float dy = e.getRawY() - fabRawY;
-                    if (!fabDragged && Math.abs(dx) + Math.abs(dy) < 12) return true;
-                    fabDragged = true;
-                    int maxX = contentW() - v.getWidth();
-                    int maxY = contentH() - v.getHeight();
-                    lp.leftMargin = Math.max(0, Math.min(maxX, (int) (fabStartX + dx)));
-                    lp.topMargin = Math.max(0, Math.min(maxY, (int) (fabStartY + dy)));
-                    v.requestLayout();
-                    return true;
-                }
-                if (action == android.view.MotionEvent.ACTION_UP) {
-                    if (fabDragged) {
-                        getSharedPreferences(FAB_PREFS, MODE_PRIVATE).edit()
-                                .putInt(FAB_X, lp.leftMargin).putInt(FAB_Y, lp.topMargin).apply();
-                    } else {
-                        togglePanel();
-                    }
-                    return true;
-                }
-                return false;
-            }
-        });
-
-        // 常驻快捷按钮：一键拉起 WorkBuddy CLI 悬浮窗 / 3000 几何生成页，
-        // 不必先点 ☰ 再翻面板。贴在右上角、☰ 默认位置上方，横竖屏都靠 Gravity 自动跟随。
+        // 常驻快捷按钮：一键拉起 WorkBuddy CLI 悬浮窗 / 3000 几何生成页。
+        // 贴在右上角，横竖屏都靠 Gravity 自动跟随。
         quickBar = new LinearLayout(this);
         quickBar.setOrientation(LinearLayout.HORIZONTAL);
         quickBar.addView(quickButton("CLI", 0x884C8DFF, new Runnable() {
@@ -431,14 +375,6 @@ public class GodotGameActivity extends GodotActivity {
         qp.rightMargin = (int) (16 * d);
         content.addView(quickBar, qp);
 
-        panel = buildPanel();
-        // 按钮变多后给面板一个有界高度，内部滚动，横屏也不会顶出屏幕。
-        FrameLayout.LayoutParams pp = new FrameLayout.LayoutParams(
-                (int) (240 * d),
-                (int) Math.min(400 * d, contentH() * 0.85f),
-                Gravity.TOP | Gravity.START);
-        content.addView(panel, pp);
-        panel.setVisibility(View.GONE);
         raiseChrome();
         loadNativeGames();
     }
@@ -614,7 +550,7 @@ public class GodotGameActivity extends GodotActivity {
         return t;
     }
 
-    /** 常驻快捷按钮：62dp 宽的小胶囊，与 ☰ 同一套半透明蓝/橙配色。 */
+    /** 常驻快捷按钮：62dp 宽的小胶囊，半透明蓝/橙配色。 */
     private TextView quickButton(String label, int color, final Runnable action) {
         float d = density;
         TextView t = new TextView(this);
