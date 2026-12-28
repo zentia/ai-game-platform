@@ -3116,6 +3116,9 @@ func _process(delta: float) -> void:
 		fps = float(frame) * 1000.0 / float(now - fps_t0)
 		frame = 0
 		fps_t0 = now
+		# 面板打开时「实测 fps」跟着每秒统计刷新，切完帧率能立刻看到变化
+		if settings_panel != null and settings_panel.visible and fps_value_label != null:
+			fps_value_label.text = "帧率上限：%s   ·   实测 %.0f fps" % [_fps_text(fps_cap), fps]
 	if hud != null:
 		var npc_hint := ""
 		if npc_line_t > 0.0:
