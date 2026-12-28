@@ -1488,6 +1488,8 @@ var mount_off := false             # --wb-mount-off：A/B 基线，完全不生�
 var mount_frames := 0
 var mount_reported := false
 var mount_warmup_frames := 0        # 启动时预热 MToon/描边 shader pipeline
+var diag_frames := 0
+var diag_done := false
 var perf_probe := false
 var perf_frames := 0
 var perf_last_us := 0
@@ -2792,6 +2794,12 @@ func _selfcheck_collide() -> void:
 	face_yaw = fy
 
 func _process(delta: float) -> void:
+	if not diag_done:
+		diag_frames += 1
+		if diag_frames == 180:
+			diag_done = true
+			print("[megastructure-perf] diag auto-summon")
+			_toggle_mount()
 	if perf_probe:
 		var pu := Time.get_ticks_usec()
 		if perf_last_us > 0:
