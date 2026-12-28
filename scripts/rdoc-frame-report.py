@@ -40,32 +40,41 @@ def convert(cmd, src, dst, fmt):
 def analyze_xml(path):
     tree = ET.parse(path)
     root = tree.getroot()
-    # RenderDoc 的 XML capture：action 节点带 name / eventId / flags，pass 以 children 嵌套
-    actions = []
-    for el in root.iter():
-        tag = el.tag.lower()
-        if tag in ('action', 'drawcall', 'event'):
-            name = el.get('name') or el.findtext('name') or ''
-            eid = el.get('eventId') or el.get('eventid') or el.get('eid') or ''
-            flags = el.get('flags') or ''
-            actions.append({'name': name, 'eid': eid, 'flags': flags,
-                            'children': int(el.get('numChildren') or 0)})
-    names = [a['name'] for a in actions if a['name']]
+    chunks = [el for el in root.iter('chunk')]
+    names = [c.get('name') or '' for c in chunks]
+    durations = []
+    for c in chunks:
+        try:
+            durations.append(float(c.get('duration') or 0))
+        except ValueError:
+            pass
     kw = {}
     for key, pat in {
         'shadow': r'shadow|depth|split|csm',
         'glow': r'glow|bloom|blur|downsample|upsample',
         'outline': r'outline|mtoon',
-        'draw': r'draw|indexed|instanced|vkCmdDraw',
-        'clear': r'clear|begin.*pass|end.*pass',
+        'draw': r'CmdDraw|CmdDispatch|CmdTraceRays',
+        'pass': r'CmdBeginRenderPass|CmdEndRenderPass|CmdNextSubpass',
+        'present': r'QueuePresent|PresentKHR',
+        'barrier': r'CmdPipelineBarrier|CmdSetEvent|CmdWaitEvents',
+        'bind': r'CmdBind',
     }.items():
         kw[key] = sum(1 for n in names if re.search(pat, n, re.I))
+    # 每个 API 调用的出现次数，供快速看帧结构
+    from collections import Counter
+    top = Counter(names).most_common(25)
+    header = root.find('header')
     return {
-        'actions': len(actions),
+        'chunks': len(chunks),
+        'driver': (header.findtext('driver') if header is not None else ''),
+        'app_name': next((x.text for x in root.iter('string')
+                          if x.get('name') == 'AppName'), ''),
+        'engine_name': next((x.text for x in root.iter('string')
+                             if x.get('name') == 'EngineName'), ''),
         'keywords': kw,
-        'top_actions': [a for a in actions if a['name']][:40],
+        'total_chunk_duration_us': sum(durations),
+        'top_api_calls': [{'name': n, 'count': c} for n, c in top],
     }
-
 
 def main():
     ap = argparse.ArgumentParser()
@@ -82,7 +91,7 @@ def main():
     os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
     with open(a.out, 'w', encoding='utf-8') as f:
         json.dump(report, f, ensure_ascii=False, indent=2)
-    print(json.dumps({k: v for k, v in report.items() if k != 'top_actions'},
+    print(json.dumps({k: v for k, v in report.items() if k != 'top_api_calls'},
                      ensure_ascii=False, indent=2))
     print('报告:', a.out)
 

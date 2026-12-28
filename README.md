@@ -236,3 +236,35 @@ segfault，已实测），所以 qrenderdoc 进程仍会出现，但可用 `--ui
 以及 `renderdoc.CreateRemoteServerConnection` 等 API，执行日志落在
 `build/rdoc-capture-log.json`。抓到 `.rdc` 后交给 MCP 或
 `scripts/rdoc-frame-report.py`（CLI/CI 用），全程不再需要肉眼看截图。
+
+### 实测：完全无人工 GUI 操作的抓帧链（2026-12-28）
+
+`qrenderdoc --ui-python` 的脚本在 Qt 主线程同步执行，QTimer 回调不触发，
+`pyrenderdoc` 的 UI 对象会阻塞事件循环；直接用内嵌的 **`renderdoc` 1.47 Python
+绑定**做 headless 控制即可。关键发现：`TargetControl` 的 `ident` 不是
+`EnumerateRemoteTargets` 的返回值，而是 `adb forward --list` 里映射
+`localabstract:renderdoc_38920` 的 PC 端 TCP 端口（本例 38960）。
+
+```bash
+# 1. 设备 remote server（qrenderdoc 也会自动做）
+adb shell am start -n org.renderdoc.renderdoccmd.arm64/.Loader -e renderdoccmd remoteserver
+adb forward tcp:38969 localabstract:renderdoc_39920
+# 2. 目标 App 前台且 Vulkan 场景在跑（debuggable 包会弹 16KB 页大小兼容框，先点掉）
+adb shell am start -n io.dsh.workbuddy/.MainActivity --es game golden-temple
+# 3. headless 触发抓帧（脚本自动找 ident、TriggerCapture、收 NewCapture）
+"/c/Program Files/RenderDoc/qrenderdoc.exe" --ui-python scripts/rdoc-headless-capture.py
+# 4. 拉回并出结构化报告
+adb pull /storage/emulated/0/Android/media/io.dsh.workbuddy/files/RenderDoc/<frame>.rdc build/frame.rdc
+python scripts/rdoc-frame-report.py build/frame.rdc
+```
+
+实测抓到 `api=Vulkan, captureId=1, frameNumber=1739, 21MB` 的帧，报告：
+1534 个 chunk、driver Vulkan、AppName `Golden Temple (Vulkan)`、Engine
+`Godot Engine`、207 个 draw、17 个 render pass、426 次 bind、11 个 barrier、
+1 次 present。整个过程不需要点击 Capture Frame，也不靠截图判断。
+
+**MCP 版本限制**：`renderdoc-mcp` 捆绑的 Replay 运行时是 1.30，读 1.47 抓的
+Vulkan capture 会报 `incompatible version 32, newest supported 25`，所以 AI 分析
+1.47 的帧要么用 1.30 设备端 apk 重抓，要么换成基于本机 `renderdoc.dll` 1.47 的
+MCP 实现（`bliu96/renderdoc-mcp` / `renderdoc-mcp-ultimate`）。当前稳定可用的是
+`renderdoccmd convert` + `rdoc-frame-report.py` 这条 CLI 分析链。
