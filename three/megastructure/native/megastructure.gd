@@ -2979,7 +2979,8 @@ const POST_GLSL := "shader_type canvas_item;\n" \
 	+ "   acc+=smoothstep(0.10,0.46,dot(s,vec3(0.33)))*w; wsum+=w; w*=0.92; }\n" \
 	+ "  float d=length((uv-u_sun)*vec2(u_res.x/max(u_res.y,1.0),1.0));\n" \
 	+ "  float beam=acc/max(wsum,0.001)*exp(-d*1.35)*smoothstep(0.0,0.12,d);\n" \
-	+ "  col+=u_shaftcol*beam*u_shafts; }\n" \
+	+ "  float pre=dot(col,vec3(0.2126,0.7152,0.0722));\n" \
+	+ "  col+=u_shaftcol*beam*u_shafts*(1.0-smoothstep(0.30,0.90,pre)); }\n" \
 	+ " float gl=dot(col,vec3(0.2126,0.7152,0.0722));\n" \
 	+ " col+=u_shadow_tint*(1.0-smoothstep(0.04,0.34,gl));\n" \
 	+ " col+=u_high_tint*smoothstep(0.18,0.62,gl);\n" \
@@ -3063,7 +3064,8 @@ func _update_halos() -> void:
 		var ssp := cam.unproject_position(sun)
 		var suv := Vector2(ssp.x / vp.x, ssp.y / vp.y)
 		post_mat.set_shader_parameter("u_sun", suv)
-		shafts = clampf(1.35 - (suv - Vector2(0.5, 0.5)).length() * 1.1, 0.0, 1.35)
+		# 默认站定后屏幕不再随漫游变化，光束叠加容易自激到过曝，压低上限
+		shafts = clampf(0.90 - (suv - Vector2(0.5, 0.5)).length() * 0.85, 0.0, 0.90)
 	else:
 		post_mat.set_shader_parameter("u_sun", Vector2(0.5, 0.5))
 	post_mat.set_shader_parameter("u_shafts", shafts)
