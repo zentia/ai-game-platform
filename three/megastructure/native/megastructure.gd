@@ -1629,9 +1629,13 @@ func _on_mount(result: int, code: int, _headers: PackedStringArray, body: Packed
 	var sc: Node3D = doc.generate_scene(state)
 	if sc == null or mount_root == null or not is_instance_valid(mount_root):
 		return
-	# 3000 导出的几何 glb 没有 material（只有 POSITION），直接渲染会是一整块过曝白；
-	# 套用「霜行」原有的冷蓝白 MToon 三段色阶 + 定向边缘光，让它读得出体积与轮廓。
-	var fur := _mount_mat(Color(0.74, 0.85, 0.92), Color(0.26, 0.40, 0.57))
+	# 3000 导出的几何 glb 没有 material，也没有 NORMAL/UV（只有 POSITION）；
+	# 自定义 MToon shader 在这类网格上会输出异常值把 glow 撑成全屏泛白，
+	# 所以用引擎的标准材质给「霜行」上一层冷蓝白，法线由 GLTFDocument 生成。
+	var fur := StandardMaterial3D.new()
+	fur.albedo_color = Color(0.62, 0.74, 0.84)
+	fur.roughness = 0.85
+	fur.metallic = 0.0
 	# 低角度强侧光会在 1.9m 坐骑上拉出细长扭曲长影；只用贴地软接触阴影 blob。
 	for mi in sc.find_children("*", "MeshInstance3D", true, false):
 		var inst := mi as MeshInstance3D
