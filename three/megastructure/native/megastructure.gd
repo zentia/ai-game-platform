@@ -2224,12 +2224,22 @@ func _npc_slide(from: Vector3, dir: Vector3, step: float) -> Vector3:
 # 人物朝移动方向平滑转身，相机 yaw 独立（MMO 手感）；暂停时世界时间与移动一起停。
 # 人物位移、摇杆、相机、状态机全部由模板 Player.tscn 驱动；这里只把模板状态
 # 读回给巨构的 HUD / 坐骑 / NPC / 光晕 / 动画状态机，不再自行积分位移。
+func _tpc_stick_value() -> Vector2:
+	if tpc_player == null:
+		return Vector2.ZERO
+	var ctl := tpc_player.get_node_or_null("Controls")
+	if ctl == null:
+		return Vector2.ZERO
+	return ctl.call("get_movement_vector")
+
 func _step_player(delta: float) -> void:
 	if tpc_player == null:
 		return
+	var before := figure_pos
 	figure_pos = tpc_player.global_position
-	var vel: Vector3 = tpc_player.velocity
-	move_speed = Vector2(vel.x, vel.z).length()
+	# 模板状态机写 horizontal_velocity、move_and_slide() 又会改 velocity，
+	# 用实际水平位移算速度最稳，动画状态机与 HUD 都跟着它走。
+	move_speed = Vector2(figure_pos.x - before.x, figure_pos.z - before.z).length() 		/ maxf(delta, 0.0001)
 	var skin := tpc_player.get_node_or_null("Skin") as Node3D
 	if skin != null:
 		face_yaw = skin.rotation.y
@@ -3620,7 +3630,7 @@ func _process(delta: float) -> void:
 		elif mount_visible:
 			mount_hint = "\n坐骑已召唤 · 点右下「上马」"
 		var diag := "\n[diag] %.0f fps · %.2f m/s · riding=%s · blocked=%s · stick=%.2f" % [
-			fps, move_speed, str(mount_riding), str(_blocked(figure_pos)), stick_l.length()]
+			fps, move_speed, str(mount_riding), str(_blocked(figure_pos)), _tpc_stick_value().length()]
 		var fly_hint := ""
 		if flying:
 			fly_hint = "\n飞行中 · 高度 %.0fm · 移速 %d× · 升/降 每次 ±%dm" % [
