@@ -846,15 +846,27 @@ func _apply_mtoon(state: GLTFState, sc: Node3D) -> void:
 	print("[megastructure-toon] surfaces=%d outlines=%d skinned=%d params=%d shaders=%d bands=%.0f normals=%d widthmaps=%d metals=%d" % [
 		count, outlines, skinned, table.size(), mtoon_shaders.size(), TOON_BANDS, normals, widths, metals])
 
+var last_outline_w := -1.0
+var last_outline_count := -1
+var last_char_fwd := Vector3(9.0, 9.0, 9.0)
+var last_surf_count := -1
+
 func _sync_outline_width() -> void:
 	# MToon 的 _OutlineWidthMode=ScreenCoordinates：跟距变化时描边保持近似像素宽度。
+	# 材质数组会被 GLB 异步加载/NPC 染色重建，所以数组长度变化也要强制刷新。
 	var w := OUTLINE_GAIN * (0.35 + 0.065 * dist)
-	for e in mtoon_outline_mats:
-		(e.mat as ShaderMaterial).set_shader_parameter("u_width", e.ow * w)
+	if absf(w - last_outline_w) > 0.0005 or last_outline_count != mtoon_outline_mats.size():
+		last_outline_w = w
+		last_outline_count = mtoon_outline_mats.size()
+		for e in mtoon_outline_mats:
+			(e.mat as ShaderMaterial).set_shader_parameter("u_width", e.ow * w)
 	# 定向边缘光的冷暖分界跟着人物朝向走，而不是钉死在世界坐标。
 	var fwd := Vector3(sin(face_yaw), 0.0, cos(face_yaw))
-	for m in mtoon_surf_mats:
-		(m as ShaderMaterial).set_shader_parameter("u_char_fwd", fwd)
+	if fwd.distance_squared_to(last_char_fwd) > 0.0001 or last_surf_count != mtoon_surf_mats.size():
+		last_char_fwd = fwd
+		last_surf_count = mtoon_surf_mats.size()
+		for m in mtoon_surf_mats:
+			(m as ShaderMaterial).set_shader_parameter("u_char_fwd", fwd)
 
 # 现成人物 GLB 异步加载：成功就替换程序化身体，失败/离线保留程序化人形。
 func _load_character() -> void:
@@ -1558,6 +1570,9 @@ func _mount_mat(col: Color, shade: Color, metal: float = 0.0) -> ShaderMaterial:
 # _sync_outline_width() 会按跟距把线宽钳成近似恒定像素宽度，缩放镜头不会变成粗黑边。
 func _mount_part(parent: Node, mesh: Mesh, mat: ShaderMaterial, p: Vector3, s: Vector3, ink: Color) -> MeshInstance3D:
 	var mi := _part(parent, mesh, mat, p, s)
+	# 47 个主部件若投影，会在 SHADOW_PARALLEL_4_SPLITS 里每帧多 47×4 次 draw，
+	# 召唤后帧率骤降；坐骑已有贴地软接触阴影 blob + 光环，不需要 CSM 实影。
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var dup := MeshInstance3D.new()
 	dup.name = "MountOutline"
 	dup.mesh = mesh
