@@ -3437,7 +3437,26 @@ func _apply_camera() -> void:
 			post_mat.set_shader_parameter("u_letterbox", 0.0)
 
 # ------------------------------------------------------------------ 生命周期
+# 模板 Player 的 DeepWaterDetector / WaterSurfaceDetector 是 collision_mask=4 的 Area3D，
+# 需要世界里存在 collision_layer=4 的水体才会 emit movement_state_changed("Swimming/...")。
+# 巨构的湖泊/海洋只是地面 shader 分区，这里按 shader 的椭圆与海面范围补检测体。
+func _tpc_water() -> void:
+	for w in [{"p": Vector3(220.0, 0.5, 130.0), "s": Vector3(230.0, 2.0, 156.0)},
+			{"p": Vector3(-270.0, 0.5, 190.0), "s": Vector3(176.0, 2.0, 124.0)},
+			{"p": Vector3(0.0, 0.5, 1400.0), "s": Vector3(6000.0, 2.0, 2200.0)}]:
+		var area := Area3D.new()
+		area.collision_layer = 4
+		area.collision_mask = 0
+		var cs := CollisionShape3D.new()
+		var box := BoxShape3D.new()
+		box.size = w.s
+		cs.shape = box
+		area.add_child(cs)
+		area.position = w.p
+		add_child(area)
+
 func _tpc_spawn() -> void:
+	_tpc_water()
 	# 模板 Player 是 CharacterBody3D + move_and_slide，需要物理地面；
 	# 巨构的地面只是 MultiMesh 盒子，补一层与它同位置的 StaticBody3D。
 	var floor_body := StaticBody3D.new()
