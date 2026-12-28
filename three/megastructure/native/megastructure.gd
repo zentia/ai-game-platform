@@ -3054,7 +3054,7 @@ func _update_halos() -> void:
 		var cc: Color = hh.c
 		hc[n] = Vector3(cc.r, cc.g, cc.b)
 		n += 1
-	post_mat.set_shader_parameter("u_halon", n)
+	post_mat.set_shader_parameter("u_halon", 0)  # DIAG
 	post_mat.set_shader_parameter("u_halo", hv)
 	post_mat.set_shader_parameter("u_halocol", hc)
 	# 逆光光源投影到屏幕：径向遮挡采样会把巨构轮廓切成放射状体积光束
