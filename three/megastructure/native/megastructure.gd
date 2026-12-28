@@ -2898,6 +2898,15 @@ func _process(delta: float) -> void:
 
 # 用 _input 而不是 _unhandled_input：shared/godot/web_fps_touch_base.gd 已注明，
 # 带全屏 HUD/Control 的工程里触摸衍生的输入会被 Control 先消费，后者收不到。
+# 轻点暂停不能吃掉 UI 按钮：否则点「召唤并上马」会先把 walking 置 false，
+# _step_player 直接 return，人物停在 idle，而相机拖动独立所以看着像「卡住但能转镜头」。
+func _ui_tap(p: Vector2) -> bool:
+	for b in [shot_btn, mount_btn, ride_btn]:
+		if b != null and is_instance_valid(b) \
+				and Rect2(b.position, b.size).has_point(p):
+			return true
+	return false
+
 func _input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch:
 		var st := event as InputEventScreenTouch
@@ -2907,7 +2916,8 @@ func _input(event: InputEvent) -> void:
 			_stick_press(st.index, st.position)
 		else:
 			# 轻点先判 NPC 头顶牌附近是否命中：命中就交谈，否则仍是原来的暂停 / 继续
-			if touches.size() == 1 and drag_amount < 10.0 and not _npc_tap(st.position):
+			if touches.size() == 1 and drag_amount < 10.0 \
+					and not _npc_tap(st.position) and not _ui_tap(st.position):
 				walking = not walking
 			_stick_release(st.index)
 			touches.erase(st.index)
