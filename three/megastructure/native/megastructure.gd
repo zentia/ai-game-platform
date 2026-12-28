@@ -4,7 +4,7 @@ extends Node3D
 视觉公式来自「巨构」这一美学类型本身，不复制任何具体作品：
   超尺度混凝土巨物 × 1.8m 的尺度标尺 × 云海荒原 = 尺度震撼；
   不讲故事、刻意留白、文明离场后的空旷；裸混凝土 + 赭金逆光 + 青蓝阴影 + 低饱和；
-  默认第三人称跟随那个 1.8m 的人极慢行走（MMO 式：左下摇杆移动、右侧拖动转视角），
+  默认第三人称看那个 1.8m 的人站定（轻点开始漫游；MMO 式：左下摇杆移动、右侧拖动转视角），
   电影分镜可切换；街口站着六名原创荣耀式英雄 NPC（战士/坦克/刺客/法师/射手/辅助），
   头顶称号名牌、职业色脚下环与右手道具，靠近交谈、轻点出原创台词。
 
@@ -136,7 +136,8 @@ var shot_btn: Button
 var post_mat: ShaderMaterial
 var halos: Array = []
 var t: float = 0.0
-var walking: bool = true
+# 默认站定：开机/idle 姿态不移动，轻点屏幕才开始漫游（摇杆可随时接管方向）。
+var walking: bool = false
 var film: bool = false            # 默认第三人称；电影分镜由左下按钮切换
 var shot_name: String = ""
 var yaw: float = PI              # 朝向：PI 表示朝向 −z 的巨构
@@ -3482,7 +3483,12 @@ func _ready() -> void:
 # Xvfb 自检没有可用的触摸注入，用 -- --wb-stick=left|look 走**完整输入链路**
 # （_stick_press / _apply_stick / _stick_drag），不再直接改 stick_l 绕过输入处理。
 func _selfcheck_stick() -> void:
-	for a in OS.get_cmdline_user_args():
+	var args := OS.get_cmdline_user_args()
+	# 自检走真实调用链（_step_player 位移 / 速度 / 状态机转移），需要漫游开着；
+	# 正常运行仍是默认站定。
+	if not args.is_empty():
+		walking = true
+	for a in args:
 		if a == "--wb-stick=left":
 			# 推侧向，好和默认自动前进区分开
 			var p := sticks.base + Vector2(STICK_R, 0.0)
