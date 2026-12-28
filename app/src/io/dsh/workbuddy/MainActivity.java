@@ -105,8 +105,6 @@ public class MainActivity extends Activity {
             "(function(){var a=document.querySelector('a.back');if(a)a.remove();})()";
 
     private volatile String currentGameId = ""; // 空 = 游戏大厅
-    /** Godot 4 的 Java 层是进程单例，第二次 GodotLib.setup 会 CRASH_COND(SIGTRAP)。 */
-    private boolean nativeEngineStarted = false;
     private int currentTab = 1; // 主界面就是游戏大厅；WorkBuddy 只以悬浮框出现
     /** 各游戏在 /__games 里声明的方向（portrait/landscape），未声明默认横屏。 */
     private final java.util.Map<String, String> gameOrient = new java.util.HashMap<String, String>();
@@ -1056,12 +1054,11 @@ public class MainActivity extends Activity {
                         if (done) {
                             Intent ni = new Intent(MainActivity.this, GodotGameActivity.class);
                             ni.putExtra("game", id);
-                            if (nativeEngineStarted) {
+                            if (GodotGameActivity.engineInitialized) {
                                 // 已有 Godot 引擎实例：从 :phoenix 进程重启后直接拉起新 Activity，
                                 // 保证 GodotLib.setup 每进程只调用一次，避免 SIGTRAP。
                                 org.godotengine.godot.utils.ProcessPhoenix.triggerRebirth(MainActivity.this, ni);
                             } else {
-                                nativeEngineStarted = true;
                                 startActivity(ni);
                             }
                         } else {
