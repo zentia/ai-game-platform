@@ -66,6 +66,9 @@ const CONCRETE_URL := "http://127.0.0.1:18082/megastructure/concrete_3000.webp"
 const KIT_URL := "http://127.0.0.1:18082/megastructure/kit_buttress.glb"
 # 近景英雄层：单个 3000 高精度纪念碑，不实例化，作为 1.8m 尺度标尺旁的质量锚点。
 const HERO_URL := "http://127.0.0.1:18082/megastructure/hero_monument.glb"
+# 地貌层：3000 平扫草地贴图 + 3000 单图生3D 的树，湖泊/海洋由地面 shader 分区生成。
+const GRASS_URL := "http://127.0.0.1:18082/megastructure/grass_3000.webp"
+const TREE_URL := "http://127.0.0.1:18082/megastructure/terrain_tree.glb"
 const CHAR_SCALE := 1.565         # 3000 glb 绑定高 1.150m，缩放到 1.8m 尺度标尺
 const MOUNT_SCALE := 1.82         # 3000 glb 绑定高 1.043m，放大到约 1.9m 鞍座高度
 const CHAR_FACING := PI          # 沿用原朝向，对齐 figure_root 的 +z 前方
@@ -2506,14 +2509,96 @@ func _on_hero(result: int, code: int, _headers: PackedStringArray, body: PackedB
 	blockers.append({"x0": 31.0, "x1": 41.0, "z0": 2.0, "z1": 10.0})
 	print("[megastructure-hero] applied bytes=%d scale=30 at=%s" % [body.size(), str(sc.position)])
 
+# ------------------------------------------------- 地貌层：3000 树木 × PCG 确定性分布
+# 与地面 shader 的分区同一套解析判断：草地上撒树，湖泊/海洋/巨构足迹/墙根/
+# 出生点/纪念碑/扶壁排都不长树。
+func _terrain_tree_ok(x: float, z: float) -> bool:
+	if z < -20.0 or z > 480.0 or absf(x) > 900.0:
+		return false
+	if Vector2(x - 220.0, z - 130.0).length() / 115.0 < 1.15 \
+			or Vector2(x + 270.0, z - 190.0).length() / 88.0 < 1.15:
+		return false
+	if absf(z + 70.0) < 30.0 or absf(z + 162.0) < 25.0:
+		return false
+	if Vector2(x - 14.0, z - 42.0).length() < 32.0 \
+			or Vector2(x - 36.0, z - 6.0).length() < 22.0:
+		return false
+	return true
+
+func _load_tree() -> void:
+	var req := HTTPRequest.new()
+	req.timeout = 8.0
+	req.use_threads = true
+	add_child(req)
+	req.request_completed.connect(_on_tree)
+	if req.request(TREE_URL) != OK:
+		print("[megastructure-terrain] tree request failed, keep bare grassland")
+
+func _on_tree(result: int, code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
+	if result != HTTPRequest.RESULT_SUCCESS or code != 200:
+		print("[megastructure-terrain] tree http failed result=%d code=%d" % [result, code])
+		return
+	var doc := GLTFDocument.new()
+	var state := GLTFState.new()
+	if doc.append_from_buffer(body, "", state) != OK:
+		return
+	var sc: Node3D = doc.generate_scene(state)
+	var found := sc.find_children("*", "MeshInstance3D", true, false) if sc != null else []
+	if found.is_empty():
+		return
+	var mesh: Mesh = (found[0] as MeshInstance3D).mesh
+	if mesh == null or mesh.get_surface_count() == 0:
+		return
+	var mat: Material = mesh.surface_get_material(0)
+	if mat == null:
+		return
+	if mat is StandardMaterial3D:
+		(mat as StandardMaterial3D).albedo_color = Color(0.82, 0.92, 0.86)
+	_emit_trees(mesh, mat)
+	print("[megastructure-terrain] 3000 trees applied bytes=%d instances=%d" % [
+		body.size(), tree_count])
+
+var tree_count: int = 0
+
+func _emit_trees(mesh: Mesh, mat: Material) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 20261226                  # 与云海同一确定性 seed
+	var items: Array = []
+	for k in range(240):
+		if items.size() >= 36:
+			break
+		var x := rng.randf_range(-900.0, 900.0)
+		var z := rng.randf_range(-20.0, 480.0)
+		if not _terrain_tree_ok(x, z):
+			continue
+		var h := rng.randf_range(7.0, 15.0)
+		items.append(_item(Vector3(x, 0.0, z), Vector3(h, h, h),
+			Color(1, 1, 1), Quaternion(Vector3.UP, rng.randf_range(0.0, TAU))))
+	var mm := MultiMeshInstance3D.new()
+	var multi := MultiMesh.new()
+	multi.mesh = mesh
+	multi.transform_format = MultiMesh.TRANSFORM_3D
+	multi.instance_count = items.size()
+	mm.multimesh = multi
+	mm.material_override = mat
+	add_child(mm)
+	for i in range(items.size()):
+		var it: Dictionary = items[i]
+		multi.set_instance_transform(i, Transform3D(Basis(it.q).scaled(it.s), it.p))
+	tree_count = items.size()
+
 # ------------------------------------------------------------------ 光照图烘焙
 # 场景全是 MultiMesh 且 pck 里只有 GDScript，用不了 Godot 的 LightmapGI
 # （它要 UV2 + LightmapGIData 资源文件）。改成运行时把静态体块栅格化成
 # 256² 的 XZ 高度场，再一次性烘焙：R=顶面高度 / G=天空可见度(AO) /
 # B=沿光方向的太阳可见度；shader 按世界坐标取样，等于一张世界空间光照图。
+# 地貌分区全在这一个地面 shader 里按世界坐标解析算出：草地贴图 + 两片湖泊 + 远处海洋，
+# 不新增任何 draw call；湖泊/海洋共用波纹与低粗糙度水面，岸线用 smoothstep 过渡。
 const GROUND_GLSL := "shader_type spatial;\n" \
 	+ "uniform sampler2D u_lightmap : repeat_disable, filter_linear;\n" \
+	+ "uniform sampler2D u_grass : repeat_enable, filter_linear_mipmap;\n" \
 	+ "uniform float u_bake_ext;\n" \
+	+ "uniform float u_grass_tile;\n" \
 	+ "uniform vec3 u_ground_col;\n" \
 	+ "varying vec3 v_world;\n" \
 	+ "void vertex() {\n" \
@@ -2523,8 +2608,26 @@ const GROUND_GLSL := "shader_type spatial;\n" \
 	+ "  vec2 luv = (v_world.xz + vec2(u_bake_ext)) / (2.0 * u_bake_ext);\n" \
 	+ "  vec3 lm = texture(u_lightmap, luv).rgb;\n" \
 	+ "  float ao = clamp(lm.g, 0.35, 1.0);\n" \
-	+ "  ALBEDO = u_ground_col * mix(0.45, 1.10, ao) * mix(0.88, 1.06, lm.b);\n" \
-	+ "  ROUGHNESS = 0.98;\n" \
+	+ "  vec2 p = v_world.xz;\n" \
+	+ "  float la = 1.0 - smoothstep(0.78, 1.0, length((p - vec2(220.0, 130.0)) / vec2(115.0, 78.0)));\n" \
+	+ "  float lb = 1.0 - smoothstep(0.78, 1.0, length((p - vec2(-270.0, 190.0)) / vec2(88.0, 62.0)));\n" \
+	+ "  float lake = max(la, lb);\n" \
+	+ "  float sea = smoothstep(500.0, 720.0, p.y);\n" \
+	+ "  float bare = (1.0 - smoothstep(470.0, 540.0, abs(p.x))) * smoothstep(-380.0, -340.0, p.y) * (1.0 - smoothstep(-180.0, -140.0, p.y));\n" \
+	+ "  float wall = 1.0 - smoothstep(16.0, 34.0, abs(p.y + 70.0));\n" \
+	+ "  float barren = clamp(max(bare, wall), 0.0, 1.0);\n" \
+	+ "  float grass_mix = (1.0 - barren) * (1.0 - lake) * (1.0 - sea) * (0.58 + 0.42 * ao);\n" \
+	+ "  vec3 grass = texture(u_grass, p / u_grass_tile).rgb * vec3(1.30, 1.24, 1.08);\n" \
+	+ "  vec3 land = mix(u_ground_col, grass, grass_mix);\n" \
+	+ "  float shore = clamp(lake * (1.0 - lake) * 4.0, 0.0, 1.0);\n" \
+	+ "  land = mix(land, u_ground_col * 1.25, shore * 0.6);\n" \
+	+ "  float wave = sin(p.x * 0.09 + TIME * 0.55) * sin(p.y * 0.11 - TIME * 0.42);\n" \
+	+ "  vec3 lake_col = mix(vec3(0.045, 0.105, 0.135), vec3(0.085, 0.190, 0.230), 0.5 + 0.5 * wave);\n" \
+	+ "  vec3 sea_col = mix(vec3(0.032, 0.082, 0.122), vec3(0.070, 0.160, 0.210), 0.5 + 0.5 * wave);\n" \
+	+ "  vec3 col = mix(mix(land, lake_col, lake), sea_col, sea);\n" \
+	+ "  ALBEDO = col * mix(0.45, 1.10, ao) * mix(0.88, 1.06, lm.b);\n" \
+	+ "  ROUGHNESS = mix(0.98, 0.22, max(lake, sea));\n" \
+	+ "  METALLIC = 0.0;\n" \
 	+ "}\n"
 
 var ground_mat: ShaderMaterial
@@ -2549,9 +2652,35 @@ func _ground_mat() -> ShaderMaterial:
 	m.shader = s
 	m.set_shader_parameter("u_ground_col", Vector3(GROUND_COL.r, GROUND_COL.g, GROUND_COL.b))
 	m.set_shader_parameter("u_bake_ext", BAKE_EXT)
+	m.set_shader_parameter("u_grass_tile", 14.0)
 	m.set_shader_parameter("u_lightmap", _lm_or_placeholder())
+	# 占位草地色（3000 平扫贴图到位前），保证离线也能读出草/湖/海分区
+	var gi := Image.create(1, 1, false, Image.FORMAT_RGBA8)
+	gi.set_pixel(0, 0, Color(0.22, 0.30, 0.20))
+	gi.generate_mipmaps()
+	m.set_shader_parameter("u_grass", ImageTexture.create_from_image(gi))
 	ground_mat = m
 	return m
+
+func _load_grass_tex() -> void:
+	var req := HTTPRequest.new()
+	req.timeout = 8.0
+	req.use_threads = true
+	add_child(req)
+	req.request_completed.connect(_on_grass)
+	if req.request(GRASS_URL) != OK:
+		print("[megastructure-terrain] grass request failed, keep placeholder")
+
+func _on_grass(result: int, code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
+	if result != HTTPRequest.RESULT_SUCCESS or code != 200 or ground_mat == null:
+		return
+	var img := Image.new()
+	if img.load_webp_from_buffer(body) != OK:
+		return
+	img.generate_mipmaps()
+	ground_mat.set_shader_parameter("u_grass", ImageTexture.create_from_image(img))
+	print("[megastructure-terrain] 3000 grass applied bytes=%d size=%s" % [
+		body.size(), str(img.get_size())])
 
 func _apply_lightmap() -> void:
 	if concrete_mat != null:
@@ -3243,6 +3372,8 @@ func _ready() -> void:
 	_load_concrete_tex()
 	_load_kit()
 	_load_hero()
+	_load_grass_tex()
+	_load_tree()
 	fps_t0 = Time.get_ticks_msec()
 	print("[megastructure-vulkan] ready segs=%d duration=%.0f" % [SEG, DURATION])
 	print("[megastructure-perf] scale3d=0.75 shadow=2splits/60m glow=off kit=15 tex=1k clouds=1/3")
