@@ -3068,7 +3068,7 @@ func _update_halos() -> void:
 		shafts = clampf(0.90 - (suv - Vector2(0.5, 0.5)).length() * 0.85, 0.0, 0.90)
 	else:
 		post_mat.set_shader_parameter("u_sun", Vector2(0.5, 0.5))
-	post_mat.set_shader_parameter("u_shafts", shafts)
+	post_mat.set_shader_parameter("u_shafts", 0.0)  # DIAG
 	post_mat.set_shader_parameter("u_frame", float(frame))
 
 # ------------------------------------------------------------------ 电影分镜
