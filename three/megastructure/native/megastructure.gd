@@ -1470,10 +1470,17 @@ const MOUNT_BOARD_R := 6.0         # 上马半径
 const MOUNT_TROT_T := 0.56         # trot 步态周期
 const MOUNT_GALLOP_T := 0.36       # gallop 步态周期
 const MOUNT_R := 1.35              # 骑乘时的贴地碰撞半径
+# 3000 VISVISE 动物动作：idle / trot / gallop 三段 clip，按 _step_mount 的实测速度切换。
+const MOUNT_ANIM_STATES := ["idle", "trot", "gallop"]
+const MOUNT_ANIM_BLEND := 0.22
 
 var mount_root: Node3D
 var mount_body: Node3D
 var mount_glb: Node3D           # 3000 生成的坐骑场景，挂在 mount_body 下继承步态起伏
+var mount_ap: AnimationPlayer
+var mount_tree: AnimationTree
+var mount_playback: AnimationNodeStateMachinePlayback
+var mount_anim_state := "idle"
 var mount_neck: Node3D
 var mount_head: Node3D
 var mount_legs: Array = []         # [{hip, knee, side, front}]
@@ -1640,7 +1647,58 @@ func _on_mount(result: int, code: int, _headers: PackedStringArray, body: Packed
 	sc.scale = Vector3.ONE * MOUNT_SCALE
 	mount_body.add_child(sc)
 	mount_glb = sc
-	print("[megastructure-mount] loaded bytes=%d scale=%.2f" % [body.size(), MOUNT_SCALE])
+	mount_ap = sc.find_child("AnimationPlayer", true, false) as AnimationPlayer
+	_setup_mount_anim()
+	print("[megastructure-mount] loaded bytes=%d scale=%.2f clips=%s" % [
+		body.size(), MOUNT_SCALE,
+		str(mount_ap.get_animation_list()) if mount_ap != null else "none"])
+
+# 与主角同一套三态状态机：idle / trot / gallop 双向 xfade，外层 TimeScale 用
+# _step_mount 算出的 rate 对齐步频；glb 到位前（程序化坐骑回落）不建树。
+func _setup_mount_anim() -> void:
+	if mount_ap == null:
+		return
+	for an in mount_ap.get_animation_list():
+		mount_ap.get_animation(an).loop_mode = Animation.LOOP_LINEAR
+	var bt := AnimationNodeBlendTree.new()
+	var ts := AnimationNodeTimeScale.new()
+	var sm := AnimationNodeStateMachine.new()
+	bt.add_node("scale", ts)
+	bt.add_node("sm", sm)
+	for st in MOUNT_ANIM_STATES:
+		var an := AnimationNodeAnimation.new()
+		an.animation = StringName(st)
+		sm.add_node(StringName(st), an)
+	for from_st in MOUNT_ANIM_STATES:
+		for to_st in MOUNT_ANIM_STATES:
+			if from_st == to_st:
+				continue
+			var tr := AnimationNodeStateMachineTransition.new()
+			tr.xfade_time = MOUNT_ANIM_BLEND
+			tr.advance_mode = AnimationNodeStateMachineTransition.ADVANCE_MODE_AUTO
+			sm.add_transition(StringName(from_st), StringName(to_st), tr)
+	bt.connect_node("scale", 0, "sm")
+	bt.connect_node("output", 0, "scale")
+	mount_tree = AnimationTree.new()
+	mount_tree.tree_root = bt
+	mount_root.add_child(mount_tree)
+	mount_tree.anim_player = mount_tree.get_path_to(mount_ap)
+	mount_tree.active = true
+	print("[megastructure-mount-anim] tree ready states=%s xfade=%.2f" % [
+		str(MOUNT_ANIM_STATES), MOUNT_ANIM_BLEND])
+
+func _sync_mount_anim(want: String, rate: float) -> void:
+	if mount_tree == null:
+		return
+	if mount_playback == null:
+		mount_playback = mount_tree.get("parameters/sm/playback") as AnimationNodeStateMachinePlayback
+		if mount_playback == null:
+			return
+		mount_playback.start("idle")
+	if want != mount_anim_state:
+		mount_playback.travel(want)
+		mount_anim_state = want
+	mount_tree.set("parameters/scale/scale", 1.0 if want == "idle" else rate)
 
 func _mount() -> void:
 	if mount_off:
@@ -1958,6 +2016,9 @@ func _step_mount(delta: float) -> void:
 		mount_state = want
 	else:
 		mount_state = "idle"
+	# 3000 四足骨骼动作接管可见形体：同一套 want/rate 驱动 AnimationTree，
+	# 下面隐藏的 loft 部件步态继续跑（自检与回落链不受影响）。
+	_sync_mount_anim(want, rate)
 	var amp := 0.0
 	if want == "trot":
 		amp = 0.44

@@ -19,8 +19,12 @@
 > 上传 VISVISE `text2motion` 分别生成 idle/walk/run →
 > `scripts/blender-merge-anims.py` 合并三段动作并把原 PBR 贴图赋回，产出
 > `megastructure-character.glb`（1 skin、3 animations、3 张贴图）。
-> 坐骑是 `megastructure-mount.glb`（单图生3D + PBR 静态网格），挂到 `mount_body`
-> 继承 `_step_mount` 的起伏。主角的 `_setup_char_anim` 三态状态机与 NPC 复用链不变，
+> 坐骑同样是 `megastructure-mount.glb`：3000 PBR 几何经
+> `scripts/blender-quadruped-rig.py` 绑 23 根四足骨骼，VISVISE `text2motion`
+> 用动物 prompt 生成 idle/trot/gallop 三段（实测四足骨架能过它的校验），
+> 再由 `blender-merge-anims.py` 合并成 1 skin + 3 animations 的 glb。
+> `_setup_mount_anim()` 用 `_step_mount` 的 want/rate 驱动同一套三态状态机，
+> 隐藏的 loft 兽形步态仍作回落链。主角的 `_setup_char_anim` 三态状态机与 NPC 复用链不变，
 > 但骨骼名不再是 VRM 的 `J_Bip_*`，所以 MToon 27 组材质、职业色 tint、右手道具与
 > 骑姿骨骼重定向不再生效（这些是 VRM 专用路径）。
 > 下文关于 `walker.glb`、CC0 VRM + VRMA 重定向、MToon 27 组材质的章节描述的是
