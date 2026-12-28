@@ -69,6 +69,9 @@ const HERO_URL := "http://127.0.0.1:18082/megastructure/hero_monument.glb"
 # 地貌层：3000 平扫草地贴图 + 3000 单图生3D 的树，湖泊/海洋由地面 shader 分区生成。
 const GRASS_URL := "http://127.0.0.1:18082/megastructure/grass_3000.webp"
 const TREE_URL := "http://127.0.0.1:18082/megastructure/terrain_tree.glb"
+# 植被 GPU instancing：草簇是 3 片交叉叶的 6-tri 单位件，几千株一次 draw call；
+# 风摆相位/贴图偏移放在 MultiMesh 的 use_custom_data（shader 读 INSTANCE_CUSTOM）。
+const VEG_GRASS_N := 3000
 const CHAR_SCALE := 1.565         # 3000 glb 绑定高 1.150m，缩放到 1.8m 尺度标尺
 const MOUNT_SCALE := 1.82         # 3000 glb 绑定高 1.043m，放大到约 1.9m 鞍座高度
 const CHAR_FACING := PI          # 沿用原朝向，对齐 figure_root 的 +z 前方
@@ -2559,6 +2562,70 @@ func _on_tree(result: int, code: int, _headers: PackedStringArray, body: PackedB
 		body.size(), tree_count])
 
 var tree_count: int = 0
+var grass_inst_count: int = 0
+var grass_inst_mat: ShaderMaterial
+
+# 3 片交叉叶（每片 2 三角形）的单位草簇，本地高度 1、根部在原点，
+# UV.y 供 shader 做叶尖收窄与明暗渐变；实例化时再按米缩放。
+func _grass_cluster() -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for k in range(3):
+		var a := float(k) * PI / 3.0
+		var dx := cos(a) * 0.30
+		var dz := sin(a) * 0.30
+		var top_x := dx * 0.35
+		var top_z := dz * 0.35
+		var quad := [[Vector3(-dx, 0.0, -dz), Vector2(0.0, 0.0)],
+			[Vector3(dx, 0.0, dz), Vector2(1.0, 0.0)],
+			[Vector3(top_x, 1.0, top_z), Vector2(1.0, 1.0)],
+			[Vector3(-top_x, 1.0, -top_z), Vector2(0.0, 1.0)]]
+		for idx in [0, 1, 2, 0, 2, 3]:
+			st.set_uv(quad[idx][1])
+			st.add_vertex(quad[idx][0])
+	st.generate_normals()
+	return st.commit()
+
+func _emit_grass_instances() -> void:
+	var sh := Shader.new()
+	sh.code = GRASS_INST_GLSL
+	grass_inst_mat = ShaderMaterial.new()
+	grass_inst_mat.shader = sh
+	grass_inst_mat.set_shader_parameter("u_wind", 0.16)
+	# 与地面共用同一张 3000 草地贴图（_on_grass 到位后会同步替换）
+	var gi := Image.create(1, 1, false, Image.FORMAT_RGBA8)
+	gi.set_pixel(0, 0, Color(0.22, 0.30, 0.20))
+	gi.generate_mipmaps()
+	grass_inst_mat.set_shader_parameter("u_grass", ImageTexture.create_from_image(gi))
+
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 20261226
+	var mm := MultiMeshInstance3D.new()
+	var multi := MultiMesh.new()
+	multi.mesh = _grass_cluster()
+	multi.transform_format = MultiMesh.TRANSFORM_3D
+	multi.use_colors = true
+	multi.use_custom_data = true       # INSTANCE_CUSTOM：风摆相位 + 贴图偏移
+	multi.instance_count = VEG_GRASS_N
+	mm.multimesh = multi
+	mm.material_override = grass_inst_mat
+	add_child(mm)
+	for i in range(VEG_GRASS_N):
+		var x := rng.randf_range(-520.0, 520.0)
+		var z := rng.randf_range(-10.0, 320.0)
+		# 与地面 shader 分区保持一致：湖里/海里/建筑足迹/墙根不长草
+		if not _terrain_tree_ok(x, z):
+			x = rng.randf_range(-520.0, 520.0)
+			z = rng.randf_range(-10.0, 320.0)
+		var h := rng.randf_range(0.32, 0.85)
+		var q := Quaternion(Vector3.UP, rng.randf_range(0.0, TAU))
+		multi.set_instance_transform(i, Transform3D(Basis(q).scaled(Vector3(h, h, h)), Vector3(x, 0.0, z)))
+		var shade := rng.randf_range(0.78, 1.18)
+		multi.set_instance_color(i, Color(shade * 0.88, shade, shade * 0.82))
+		multi.set_instance_custom_data(i, Color(rng.randf_range(0.0, TAU),
+			rng.randf(), rng.randf()))
+	grass_inst_count = VEG_GRASS_N
+	print("[megastructure-veg] GPU instanced grass=%d (1 MultiMesh / 1 draw call, custom_data+colors)" % grass_inst_count)
 
 func _emit_trees(mesh: Mesh, mat: Material) -> void:
 	var rng := RandomNumberGenerator.new()
@@ -2592,6 +2659,32 @@ func _emit_trees(mesh: Mesh, mat: Material) -> void:
 # （它要 UV2 + LightmapGIData 资源文件）。改成运行时把静态体块栅格化成
 # 256² 的 XZ 高度场，再一次性烘焙：R=顶面高度 / G=天空可见度(AO) /
 # B=沿光方向的太阳可见度；shader 按世界坐标取样，等于一张世界空间光照图。
+# GPU instanced 草簇：一次 draw call 画 VEG_GRASS_N 株，顶点阶段用 INSTANCE_CUSTOM
+# 的相位做风摆（只有叶尖弯），fragment 从 3000 草地贴图取色并把四边形裁成叶形。
+const GRASS_INST_GLSL := "shader_type spatial;\n" \
+	+ "render_mode cull_disabled;\n" \
+	+ "uniform sampler2D u_grass : repeat_enable, filter_linear_mipmap;\n" \
+	+ "uniform float u_wind;\n" \
+	+ "varying vec2 v_uv;\n" \
+	+ "varying vec2 v_shift;\n" \
+	+ "void vertex() {\n" \
+	+ "  v_uv = UV;\n" \
+	+ "  v_shift = vec2(INSTANCE_CUSTOM.y, INSTANCE_CUSTOM.z);\n" \
+	+ "  float ph = INSTANCE_CUSTOM.x;\n" \
+	+ "  vec3 wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;\n" \
+	+ "  float sway = sin(TIME * 1.25 + ph + wp.x * 0.035 + wp.z * 0.028) * u_wind;\n" \
+	+ "  VERTEX.x += sway * max(VERTEX.y, 0.0);\n" \
+	+ "  VERTEX.z += sway * 0.45 * max(VERTEX.y, 0.0);\n" \
+	+ "}\n" \
+	+ "void fragment() {\n" \
+	+ "  float taper = 1.0 - v_uv.y * 0.88;\n" \
+	+ "  if (abs(v_uv.x - 0.5) * 2.0 > taper) discard;\n" \
+	+ "  vec3 g = texture(u_grass, v_uv * 0.35 + v_shift).rgb;\n" \
+	+ "  ALBEDO = g * COLOR.rgb * (0.72 + 0.42 * v_uv.y);\n" \
+	+ "  ROUGHNESS = 0.94;\n" \
+	+ "  METALLIC = 0.0;\n" \
+	+ "}\n"
+
 # 地貌分区全在这一个地面 shader 里按世界坐标解析算出：草地贴图 + 两片湖泊 + 远处海洋，
 # 不新增任何 draw call；湖泊/海洋共用波纹与低粗糙度水面，岸线用 smoothstep 过渡。
 const GROUND_GLSL := "shader_type spatial;\n" \
@@ -2680,7 +2773,11 @@ func _on_grass(result: int, code: int, _headers: PackedStringArray, body: Packed
 	if img.load_webp_from_buffer(body) != OK:
 		return
 	img.generate_mipmaps()
-	ground_mat.set_shader_parameter("u_grass", ImageTexture.create_from_image(img))
+	var tex := ImageTexture.create_from_image(img)
+	ground_mat.set_shader_parameter("u_grass", tex)
+	# 草簇实例复用同一张 3000 草地贴图取色，地面与草叶不会脱色
+	if grass_inst_mat != null:
+		grass_inst_mat.set_shader_parameter("u_grass", tex)
 	print("[megastructure-terrain] 3000 grass applied bytes=%d size=%s" % [
 		body.size(), str(img.get_size())])
 
@@ -3374,6 +3471,7 @@ func _ready() -> void:
 	_load_concrete_tex()
 	_load_kit()
 	_load_hero()
+	_emit_grass_instances()
 	_load_grass_tex()
 	_load_tree()
 	fps_t0 = Time.get_ticks_msec()
