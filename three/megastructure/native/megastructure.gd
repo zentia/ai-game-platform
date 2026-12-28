@@ -2129,8 +2129,8 @@ func _unstuck(p: Vector3) -> Vector3:
 func _unstuck_rect(p: Vector3) -> Vector3:
 	for rad in [0.6, 1.2, 2.4, 4.8, 9.6]:
 		for k in range(16):
-			var o := Vector2(1.0, 0.0).rotated(k * TAU / 16.0)
-			var cand := p + Vector3(o.x, 0.0, o.y) * rad
+			var o: Vector2 = Vector2(1.0, 0.0).rotated(k * TAU / 16.0)
+			var cand: Vector3 = p + Vector3(o.x, 0.0, o.y) * rad
 			if not _blocked(cand):
 				return cand
 	return p
