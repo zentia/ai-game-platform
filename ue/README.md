@@ -45,13 +45,16 @@ E:\Engine\UnrealEngine\Engine\Build\BatchFiles\RunUAT.bat BuildCookRun ^
 
 ## 当前状态（已实测）
 
-- 用 UBT 编译 `MegastructureEditor Win64 Development`：
-  `Platform Win64 is not a valid platform to build. SDK validation failed:
-  Sdk: found version 10.0.22621.0, required version 10.0.26100.0.`
-  即 **UE6 要求 Windows 10 SDK 10.0.26100.0，本机只有 10.0.22621.0**；UBT 在 SDK 校验阶段就退出，
-  还没编译到工程 C++，因此**未编译通过、未出包、未真机验收**。
-- 解决：装 Windows SDK `10.0.26100.0`（Visual Studio Installer → 单个组件 → Windows 11 SDK
-  10.0.26100.x，或独立 SDK 安装包），再重跑上面的 Build.bat。
+- 环境已补齐：Windows SDK `10.0.26100.7705`（winget）、VS2022 17.14（MSVC 14.44）、
+  Visual Studio 生成工具 2026 Insiders（MSVC 14.50.35717 / 14.52.37025），满足 UE6 的
+  `MinimumVisualCppVersion=14.50.35723` 与 SDK 要求。
+- **UBT 编译已通过**：`Result: Succeeded`（约 59 秒）。期间修过两处真实编译错误：
+  `MegastructureGameMode.cpp` 的 `Character/...` include 路径（Build.cs 加
+  `PublicIncludePaths.Add(ModuleDirectory)`）和 UE6 已不存在的
+  `UHierarchicalInstancedStaticMeshComponent::bUseAsyncBuildingTree`。
+- 6 个纪元的 AI 场景资产已全部生成：`build/era/{immersive,concrete,tiunque,starsea,
+  dreamcore,honghuang}.glb`（各约 1.2MB，3000 混元3D v3.6，每个 4.5 点）。
+- 仍未出包、未真机验收。
 
 ## 尚未完成
 

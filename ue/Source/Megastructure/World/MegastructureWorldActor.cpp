@@ -151,7 +151,6 @@ void AMegastructureWorldActor::SpawnChunk(const TArray<FMegastructureBoxItem>& I
 	Hism->bUseAsOccluder = !bGrass && !bDetail;
 	const float EndCull = bGrass ? GrassCullDistance : (bDetail ? DetailCullDistance : 0.f);
 	Hism->SetCullDistances(0, EndCull);
-	Hism->bUseAsyncBuildingTree = true;
 	AddInstanceComponent(Hism);
 	Hism->RegisterComponent();
 
