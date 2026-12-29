@@ -1267,9 +1267,20 @@ VISVISE 回传 FBX 只有骨架 + action。Bone Heat（ARMATURE_AUTO）对这个
 4. `megastructure.gd` 新增按导入 mesh 实际 AABB 高度自动归一到 1.8m 的缩放
    （打印 `bind height=... scale=...`），换骨架/换资产不用再手调 `CHAR_SCALE`。
 
-**尚未上线的部分**：动画库版 glb 的绑定高度只有 0.0077m（FBX/glTF 单位链差异），
-且 `blender-merge-anims.py` 的贴图回贴流程带出了 4 个 skin / 4 个顶层节点；
-Godot 侧即便把 scale 归一到 233.11 倍，角色仍不可见，所以已回退到
-22 骨封套权重版（`build/megastructure-character-skinned.glb`）。
-正式替换前需在合并脚本里只保留单一 skin/根节点并把导出高度归一到 1.15m，
-再真机验收跑步姿态与 30fps。
+**上线时的三个坑与修法**（`scripts/blender-merge-animation-lib.py`）：
+1. 通用 `blender-merge-anims.py` 每段 FBX 导入都留 Armature 数据块、贴图回贴又留
+   glb 骨架，导出带出 4 个 skin / 4 个顶层节点；专用脚本每段只取 action 并立刻
+   `purge()` 其它对象与数据块，最终 1 个 Armature + 1 个 Mesh、单根节点、单 skin。
+2. 试图在 Blender 里缩放 `edit_bones.head/tail` 来归一尺度会破坏层级相对量
+   （glTF 写的是相对父骨骼的 translation，实测 `spine_03` 变成 16990、IBM 平移
+   变成 96），角色直接消失。尺度统一交给 Godot 侧 `sc.scale`。
+3. VISVISE 回传 FBX 的 mesh 顶点与骨骼 rest 姿态**不在同一单位**：顶点 y 范围
+   0..0.0077，骨骼 `head_local.y` 0.02..1.04，差约 132.5 倍。只把顶点数据按骨骼
+   空间比例烘焙放大（不动 edit_bones），glb 的 POSITION 高度就是 1.023m，
+   Godot 动态缩放算出 1.76，与 `CHAR_SCALE` 同量级。
+
+**已上线**：`megastructure-character.glb`（25.5MB，79 骨、5 clips、
+`JOINTS_0/WEIGHTS_0`、单 skin、3 张 1K 贴图）。真机
+`[megastructure-char] bind height=1.0230 scale=1.76 ... bones=79 clips=5`，
+粉发/白外套/深蓝裙/白靴外观完整、描边正常，摇杆推满时
+`idle -> jump -> run` 且手臂/腿/裙摆明显摆动，30fps，无破面。
