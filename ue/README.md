@@ -169,3 +169,32 @@ E:\Engine\UnrealEngine\Engine\Build\BatchFiles\RunUAT.bat BuildCookRun ^
 a material tagged as isSky and using the SkyAtmosphere nodes to visualize the
 Atmosphere.` —— 需要补一个带 `isSky` 材质的天空球网格。
 烘焙 GI、三平面贴图、AnimBP/UMG、6 纪元 glb 导入与关卡流式加载仍未完成。
+
+## 真机性能验收（Adreno6xx Vulkan，Development 配置）
+
+注入 stat 的方式：`UECommandLine.txt` 放 `/sdcard/UnrealGame/` 在 Android 11+
+scoped storage 下读不到；改用 intent extra：
+
+```bash
+adb shell am start -n io.dsh.workbuddy/com.epicgames.unreal.GameActivity \
+  --es cmdline '-project="../../../Megastructure/Megastructure.uproject" -ExecCmds="stat fps,stat unit,stat initviews,stat scenerendering"'
+```
+
+稳态截图 `build/ue-perf2.png` 的关键读数：
+
+| 指标 | UE6 巨构 | 备注 |
+| --- | --- | --- |
+| FPS / Frame | **62.57 / 15.92 ms** | 接近移动端 60 帧上限 |
+| Game / Draw / RHIT | 8.55 / 9.15 / 7.82 ms | |
+| GPU Time | **12.64 ms** | `Total GPU rendering` 12.61 avg / 15.86 max |
+| Draws / Prims | **184 / 8721** | 生成总数 3727 盒 + 8000 草，剔除链生效 |
+| Mesh draw calls | 60.00 | `stat scenerendering` |
+| InitViews / View visibility | 5.06 / 1.50 ms avg | max 12.70 / 7.91 ms |
+| Mem / RenderRes | 679.62 MB / 100% (1616x720) | |
+
+`dumpsys gfxinfo`：45 帧、Janky 1 帧(2.22%)、50/90/95 分位 6ms、99 分位 400ms（单帧异常）；
+`dumpsys battery` 稳态 **42.0°C**（2 分钟不攀升），对照 Godot 版 41°C；
+`dumpsys cpuinfo` 约 182%（多核累加口径，与 Godot 版 33% 单核口径不可直接比）。
+
+注意 Development 配置带 `PROFILING WITH AI LOGGING ON!` / `GC VERIFY ON!` 红字开销，
+正式发热/性能基线应出 Test 或 Shipping 配置再测。
