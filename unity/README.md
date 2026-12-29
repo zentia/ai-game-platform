@@ -1,4 +1,4 @@
-# Megastructure (Unity 6 LTS)
+# Megastructure (Unity 2022.3.5f1 / OSGame 定制引擎)
 
 把 `three/megastructure/native/megastructure.gd` 的程序化巨构迁到 Unity 的**独立全量 APK** 工程。
 本工程不复用 `app/`、proot、18081 CLI Web UI 与 Godot 的 `--main-pack` 链。
