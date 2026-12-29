@@ -417,3 +417,26 @@ mantle / ledge hang / ladders 作为 Mover movement mode，带预测/回滚/复�
 并用 `Foothold.SpawnDemo` 生成练习场；动画姿态需从
 `UFootholdComponent::GetAnimData()` 自己接（Core 不含动画资产）。
 这一步属于架构变更，待与用户确认后执行。
+
+## 启用 Foothold-Core Pawn
+
+按用户确认执行"启用"：不自己造输入资产，接 `AFootholdCharacter` 自带的
+`SetScriptedMove(FVector)` / `PressJump()`（BlueprintCallable）现成接口。
+
+- `Megastructure.Build.cs` 加 `Foothold` 依赖。
+- `MegastructureGameMode::InitGame`：`DefaultPawnClass = AFootholdCharacter::StaticClass()`
+  （替换 ALS 的 `B_Als_Character_C` 软引用）。该 Pawn 是 `APawn` +
+  `IMoverInputProducerInterface`，自带 `UFootholdMoverComponent`（mantle/ledge hang/
+  ladders）、`UFootholdComponent`、胶囊、Mesh、SpringArm、Camera。
+- `MegastructurePlayerController::PlayerTick`：改用 `APawn*`，左摇杆对
+  `AFootholdCharacter` 调 `SetScriptedMove`（按 ControlRotation Yaw 换算的世界方向），
+  跳跃区短按调 `PressJump`；非 Foothold Pawn 仍走原来的 `ACharacter` 分支。
+- 验证：UBT `Result: Succeeded`、UAT `ExitCode=0`、真机正常启动（巨构/天空/烘焙光照/摇杆在）；
+  `-ExecCmds="Foothold.SpawnDemo"` 在真机生成了 `FOOTHOLD CORE DEMO` 练习场
+  （`build/ue-fh-demo.png`），确证 Pawn 与 Mover/Foothold 模式在移动端跑起来。
+
+**待办（未继续调试）**：`AFootholdCharacter` 的 `USkeletalMeshComponent` 没设
+SkeletalMesh / AnimClass，角色当前不可见；README 建议建 BP 子类并设 Mesh、Anim Class、
+IMC 与 Move/Look/Jump Actions，动画姿态从 `UFootholdComponent::GetAnimData()` 接
+（`EFootholdKind`、手脚 IK 目标、MantleProgress 等）。另外左摇杆 `SetScriptedMove`
+的一次真机滑动未见明显画面位移，尚未确证输入生效。

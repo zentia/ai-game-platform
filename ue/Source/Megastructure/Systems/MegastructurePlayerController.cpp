@@ -1,6 +1,7 @@
 #include "MegastructurePlayerController.h"
 #include "Blueprint/UserWidget.h"
 #include "GameFramework/Character.h"
+#include "FootholdCharacter.h"
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
 #include "Engine/LocalPlayer.h"
@@ -88,7 +89,9 @@ void AMegastructurePlayerController::PlayerTick(float DeltaTime)
 	GetViewportSize(W, H);
 	if (W <= 0 || H <= 0) return;
 
-	ACharacter* Char = Cast<ACharacter>(GetPawn());
+	APawn* Pawn = GetPawn();
+	AFootholdCharacter* FootholdPawn = Cast<AFootholdCharacter>(Pawn);
+	ACharacter* Char = Cast<ACharacter>(Pawn);
 	if (!Char) return;
 
 	// 每个触摸点：按下时按屏幕左右半屏归属移动/视角摇杆，记录原点；
@@ -114,7 +117,8 @@ void AMegastructurePlayerController::PlayerTick(float DeltaTime)
 			if (!bJumpTouchActive)
 			{
 				bJumpTouchActive = true;
-				Char->Jump();
+				if (FootholdPawn) FootholdPawn->PressJump();
+				else if (Char) Char->Jump();
 				UE_LOG(LogTemp, Log, TEXT("[megastructure-jump] triggered at (%.0f,%.0f)"), X, Y);
 			}
 			continue;
@@ -139,8 +143,15 @@ void AMegastructurePlayerController::PlayerTick(float DeltaTime)
 			// 屏幕 Y 向下，前进取负；X 为右移
 			MoveAxis = FVector2D(Axis.X, -Axis.Y);
 			const FRotator Yaw(0.f, GetControlRotation().Yaw, 0.f);
-			Char->AddMovementInput(FRotationMatrix(Yaw).GetUnitAxis(EAxis::X), MoveAxis.Y);
-			Char->AddMovementInput(FRotationMatrix(Yaw).GetUnitAxis(EAxis::Y), MoveAxis.X);
+			const FVector Dir = FRotationMatrix(Yaw).GetUnitAxis(EAxis::X) * MoveAxis.Y +
+			                   FRotationMatrix(Yaw).GetUnitAxis(EAxis::Y) * MoveAxis.X;
+			if (FootholdPawn)
+				FootholdPawn->SetScriptedMove(Dir.GetClampedToMaxSize(1.f));
+			else if (Char)
+			{
+				Char->AddMovementInput(FRotationMatrix(Yaw).GetUnitAxis(EAxis::X), MoveAxis.Y);
+				Char->AddMovementInput(FRotationMatrix(Yaw).GetUnitAxis(EAxis::Y), MoveAxis.X);
+			}
 		}
 		else
 		{
@@ -176,7 +187,7 @@ void AMegastructurePlayerController::PlayerTick(float DeltaTime)
 		DebugLogAccum = 0.f;
 		if (MoveStick.bActive || LookStick.bActive || FirstX >= 0.f)
 			UE_LOG(LogTemp, Log, TEXT("[megastructure-touch] vp=%dx%d first=(%.0f,%.0f) move=(%.2f,%.2f) look=(%.2f,%.2f) speed=%.1f"),
-				W, H, FirstX, FirstY, MoveAxis.X, MoveAxis.Y, LookAxis.X, LookAxis.Y, Char->GetVelocity().Size2D());
+				W, H, FirstX, FirstY, MoveAxis.X, MoveAxis.Y, LookAxis.X, LookAxis.Y, (Pawn ? Pawn->GetVelocity().Size2D() : 0.f));
 	}
 #endif
 }
