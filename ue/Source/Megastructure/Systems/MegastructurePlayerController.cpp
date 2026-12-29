@@ -119,8 +119,13 @@ void AMegastructurePlayerController::PlayerTick(float DeltaTime)
 		else
 		{
 			LookAxis = Axis;
-			Char->AddControllerYawInput(Axis.X * 2.0f);
-			Char->AddControllerPitchInput(-Axis.Y * 2.0f);
+			// AddControllerYawInput 累积到 RotationInput，可能在下一帧的
+			// ProcessPlayerInput 里被清掉；ALS 的 RefreshView 直接读 GetViewRotation，
+			// 所以这里直接写 ControlRotation（度/秒，按帧间隔）。
+			FRotator R = GetControlRotation();
+			R.Yaw += Axis.X * LookSpeed * DeltaTime;
+			R.Pitch = FMath::Clamp(R.Pitch - Axis.Y * LookSpeed * DeltaTime, -80.f, 80.f);
+			SetControlRotation(R);
 		}
 	}
 

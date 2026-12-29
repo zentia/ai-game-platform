@@ -284,3 +284,24 @@ ALS 的 `bAllowMantling` / `bAutoStartMantlingInAir` 默认 true，靠 `InAirTra
 `[megastructure-jump] triggered at (1467,409)`；
 截图 `build/ue-als-b.png`（紫色 ALS 人形）、`build/ue-als-move.png`（跑步动画）、
 `build/ue-als-jump-final.png`（腾空跳跃动画）。攀爬动画未在真机单独触发验证。
+
+## 镜头旋转修复（AddControllerYawInput 失效）
+
+反馈"镜头无法旋转"：右摇杆日志有 `look=(0.48,-0.35)` 但相机不动。
+ALS 的 `AAlsCharacter::GetViewRotation()` 返回 `ViewState.Rotation`，
+`RefreshView()` 再读 `Super::GetViewRotation()`（即 Controller 的 ControlRotation），
+`UAlsCameraComponent` 从 `Character->GetViewRotation()` 取朝向。
+原实现 `AddControllerYawInput` 累积到 `RotationInput`，在 `PlayerTick` 的
+`ProcessPlayerInput` 里可能被清掉，导致 ALS 读到的 ControlRotation 不变。
+改为在 `PlayerTick` 里直接 `SetControlRotation` 累加 yaw/pitch
+（`LookSpeed=180` 度/秒，Pitch 钳制 ±80°），ALS 的 `RefreshView` 随即生效。
+
+真机验证：`look=(0.56,0.00)` 时巨构立面完全转出画面
+（`build/ue-look-before.png` → `build/ue-look-after.png`），
+左摇杆 `speed=210.9` 与 `[megastructure-jump] triggered` 回归正常。
+
+### 环境插曲
+一次编译突然报 `UnrealBuildTool requires at minimum the MSVC 14.50.35723
+toolchain`：VS2026 BuildTools 的
+`VC/Tools/MSVC/14.50.35717/bin` 被改名成 `bin.disabled_by_wineditor_fallback`
+导致 UBT 找不到 `cl.exe`；把目录改回 `bin` 即恢复（cl.exe 版本 19.50.35741.0）。

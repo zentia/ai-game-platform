@@ -28,6 +28,9 @@ public:
 	/** 摇杆满偏对应的屏幕像素半径。 */
 	UPROPERTY(EditAnywhere, Category="Input") float StickRadius = 160.f;
 
+	/** 右摇杆满偏时的视角角速度（度/秒）。 */
+	UPROPERTY(EditAnywhere, Category="Input") float LookSpeed = 180.f;
+
 private:
 	struct FStick
 	{
