@@ -368,3 +368,26 @@ shader 出现 `TBasePassPSTDistanceFieldShadowsAndLightMapPolicyHQ` 与
 立面出现窗格与竖肋阴影条纹，死黑暗面得到改善，细节度确实更高。
 烘焙仍提示 `No importance volume found and the scene is so large...`，
 后续可加 `LightmassImportanceVolume` 优化质量与构建时间。
+
+## 墙面死黑修正：补天光/环境光
+
+烘焙 GI 后地面改善但垂直墙面仍死黑。只读排查结论：
+- SkyLight `SLS_CAPTURED_SCENE` + `cubemap=None` + `real_time_capture=False`
+  + `lower_hemisphere_color=(0,0,0)`；场景缺 isSky 天空网格（移动端红字），
+  烘焙时捕获的天空基本是黑的，垂直面收不到天光。
+- Lightmass `environment_color=(0,0,0)`、`use_ambient_occlusion=False`，
+  没有全局环境底色；`num_indirect_lighting_bounces=3` 但反弹源只有太阳直射。
+- DirectionalLight 实际旋转 `pitch=-40, yaw=0, roll=-28`，只照一侧。
+- 无 `LightmassImportanceVolume`，`volumetric_lightmap_detail_cell_size=200`，
+  900m 场景 GI 采样稀，反弹光主要落到朝上的地面。
+
+`fix_ambient.py`（只改 SkyLight 与 WorldSettings）：SkyLight 改
+`SLS_SPECIFIED_CUBEMAP` 并指向 ALS 插件自带的
+`/ALS/ALSExtras/Environment/Textures/TC_Als_WhiteLight_HDRI`，
+`lower_hemisphere_color` 设淡蓝灰、intensity 1.5；Lightmass
+`environment_color` 设非零、`environment_intensity=2.0`。
+重跑 headless 烘焙后 `Main_BuiltData` 1.1MB → 2.4MB（56 张 lightmap 纹理）。
+
+真机 `build/ue-ambient-device.png`：左侧主体墙面由纯黑变为中灰，
+能看清立面结构与竖肋/窗格层次，地面变亮且保留柔和明暗纹理。
+仍待做：`LightmassImportanceVolume`、SkyAtmosphere 的 isSky 天空网格。
