@@ -3496,9 +3496,11 @@ func _tpc_spawn() -> void:
 	tpc_player = TPC_PLAYER_SCENE.instantiate() as CharacterBody3D
 	tpc_player.global_position = Vector3(14.0, 0.0, -20.0)
 	add_child(tpc_player)
-	var skin := tpc_player.get_node_or_null("Skin") as Node3D
-	if skin != null:
-		skin.visible = false     # 巨构用 3000 主角，隐藏模板自带 Mixamo 角色
+	# 角色/骨骼/动画/状态机全部用模板 Player.tscn 原厂配套：
+	# CombatPack.glb（65 骨 Mixamo 蒙皮 + 13 段动作）+ AnimationTree，
+	# 由 states/*.gd 直接驱动 anim_tree 参数，不做任何本地绑定或状态映射。
+	# 巨构那套 figure_root（程序化人形 + 外部 GLB 主角）隐藏，避免两套角色重叠；
+	# NPC 仍复用 GLB 解析结果 sc.duplicate(0)，不受影响。
 	tpc_camera = tpc_player.get_node_or_null("CamRoot/ControllableCamera/GimbalH/GimbalV/Camera3D") as Camera3D
 	if not tpc_player.is_connected("movement_state_changed", Callable(self, "_on_tpc_state")):
 		tpc_player.connect("movement_state_changed", Callable(self, "_on_tpc_state"))
@@ -3519,6 +3521,8 @@ func _ready() -> void:
 	_arc()
 	_wall()
 	_figure()
+	if figure_root != null:
+		figure_root.visible = false   # 主角由模板 Player.tscn 原厂链接管
 	_build_blockers()
 	_bake_facade()
 	_bake_lightmap()
