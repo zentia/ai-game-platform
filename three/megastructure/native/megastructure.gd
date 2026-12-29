@@ -3477,21 +3477,57 @@ func _apply_camera() -> void:
 # 模板 CharacterBody3D 用 move_and_slide，巨构的建筑原本只有 MultiMesh 视觉网格，
 # 手写 _blocked() 也不再被控制器调用，所以会直接穿墙。这里按 _build_blockers()
 # 的同一批矩形补 StaticBody3D，让物理层真正挡住；h 是各建筑的实际高度。
+# 细粒度建筑碰撞：复用 _emit() 为光照图收集的同一批实例 bake_boxes（世界空间
+# p/s/q），不再用旧手写漫游的 3 个大矩形。只保留与玩家站立高度带相交的盒子
+# （430m 立面的窗格/横带/竖肋都在高处，碰撞不到，建了纯浪费），把它们三角化
+# 合并进一个 ConcavePolygonShape3D —— 一个 StaticBody3D 承载全部建筑，
+# 既有实例级精度，又不会为几千个实例各建一个物理节点。
 func _tpc_colliders() -> void:
-	for b in blockers:
-		var body := StaticBody3D.new()
-		body.collision_layer = 1
-		body.collision_mask = 0
-		var cs := CollisionShape3D.new()
-		var box := BoxShape3D.new()
-		var h: float = b.h
-		box.size = Vector3(b.x1 - b.x0, h, b.z1 - b.z0)
-		cs.shape = box
-		body.add_child(cs)
-		# 地面顶面在 y=-0.1，碰撞盒从这里往上长
-		body.position = Vector3((b.x0 + b.x1) * 0.5, -0.1 + h * 0.5, (b.z0 + b.z1) * 0.5)
-		add_child(body)
-	print("[megastructure-tpc] building colliders=%d" % blockers.size())
+	var lo := -0.1
+	var hi := 2.6
+	var corners := [
+		Vector3(-0.5, -0.5, -0.5), Vector3(0.5, -0.5, -0.5),
+		Vector3(0.5, 0.5, -0.5), Vector3(-0.5, 0.5, -0.5),
+		Vector3(-0.5, -0.5, 0.5), Vector3(0.5, -0.5, 0.5),
+		Vector3(0.5, 0.5, 0.5), Vector3(-0.5, 0.5, 0.5)]
+	var faces_idx := [0,2,1, 0,3,2, 4,5,6, 4,6,7, 0,4,7, 0,7,3,
+		1,2,6, 1,6,5, 0,1,5, 0,5,4, 3,7,6, 3,6,2]
+	var faces := PackedVector3Array()
+	var used := 0
+	for b in bake_boxes:
+		var basis := Basis(b.q).scaled(b.s)
+		var hy := 0.5 * (absf(basis.x.y) + absf(basis.y.y) + absf(basis.z.y))
+		var c: Vector3 = b.p
+		if c.y + hy < lo or c.y - hy > hi:
+			continue
+		var v := []
+		for k in range(8):
+			v.append(c + basis * corners[k])
+		for f in faces_idx:
+			faces.append(v[f])
+		used += 1
+	var shape := ConcavePolygonShape3D.new()
+	shape.backface_collision = true
+	shape.set_faces(faces)
+	var body := StaticBody3D.new()
+	body.collision_layer = 1
+	body.collision_mask = 0
+	var cs := CollisionShape3D.new()
+	cs.shape = shape
+	body.add_child(cs)
+	add_child(body)
+	# 那辆 4.2m 的车不是 MultiMesh 实例，不进 bake_boxes，单独补精确盒
+	var car := StaticBody3D.new()
+	car.collision_layer = 1
+	car.collision_mask = 0
+	var ccs := CollisionShape3D.new()
+	var cbox := BoxShape3D.new()
+	cbox.size = Vector3(4.2, 1.5, 1.9)
+	ccs.shape = cbox
+	car.add_child(ccs)
+	car.position = Vector3(34.0, 0.65, 48.0)
+	add_child(car)
+	print("[megastructure-tpc] building colliders: %d boxes / %d tris" % [used, faces.size() / 3])
 
 func _tpc_water() -> void:
 	for w in [{"p": Vector3(220.0, 0.5, 130.0), "s": Vector3(230.0, 2.0, 156.0)},
