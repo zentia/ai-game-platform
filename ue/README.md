@@ -250,3 +250,37 @@ RunUAT.bat BuildCookRun ... -cook -allmaps -stage -package -pak -build -unattend
 真机验证（adb 模拟触摸）：
 左摇杆 `move=(0.00,0.98) speed=962.5`（MaxWalkSpeed 1000），
 右摇杆 `look=(0.48,-0.35)`，两者都生效；截图 `build/ue-touch-a/b/d.png`。
+
+## ALS-Refactored 动画系统接入（跳跃 / 攀爬 / 8方向位移）
+
+用户要的「Animation Sampler」对应两类资源：Epic 官方 **Game Animation Sample (GASP)**
+（Fab 分发，含运动匹配/攀岩/跳跃，本机没有），以及开源 MIT 的
+**ALS-Refactored** (`github.com/Sixze/ALS-Refactored`, v4.18, 声明 UE 5.8)。
+本机选后者接入：`ue/Plugins/ALS/`，564 个资产（SKM_Als、AB_Als 动画蓝图、
+CR_Als Control Rig、8方向 BlendSpace、Jump、Mantle 攀爬动画、IMC_Als_Default）。
+
+UE6 兼容适配（第三方插件，改动集中在 3 处）：
+- `ALS.uplugin` 的 `EngineVersion` 5.8.0 → 6.0.0，否则 Editor 弹
+  "'ALS' is Incompatible" 并在 -unattended 下 `Skipping load of 'ALS'`。
+- `AlsRigUnit_ChainLength.cpp`：UE6 的 `FRigSingleParentElement` 用 `GetParent()`、
+  `FRigMultiParentElement` 用 `GetParentConstraintsTopology()`、
+  `FRigElementParentConstraintTopology::GetParent()`；`ParentElement` 变量改 const。
+- `MegastructureGameMode::InitGame` 用 `TSoftClassPtr` 延迟加载
+  `/ALS/ALS/Character/B_Als_Character_C` 作为 DefaultPawn（插件 Content 在 CDO
+  构造之后才挂载，构造函数里的 FClassFinder 会失败）。
+- `DefaultGame.ini` 加 `[/Script/UnrealEd.ProjectPackagingSettings]
+  +DirectoriesToAlwaysCook=(Path="/ALS")`，否则软引用资产不进 OBB，
+  设备上报 `Failed to find object '...B_Als_Character_C'`。
+
+`MegastructurePlayerController`：加 `IMC_Als_Default`；触摸轮询改为驱动通用
+`ACharacter`（`AddMovementInput` / `AddControllerYawInput`），ALS 的
+`RefreshInput()` 会从 acceleration 推出 `InputDirection` 供 8方向 BlendSpace 使用。
+Widget 可见性从 `SelfHitTestInvisible` 改为 `HitTestInvisible`，让右上跳跃按钮
+区域的触摸也穿透；该区域短按调用 `AAlsCharacter::Jump()`。
+ALS 的 `bAllowMantling` / `bAutoStartMantlingInAir` 默认 true，靠 `InAirTrace`
+自动检测台阶/矮墙，巨构 HISM 盒体有 QueryAndPhysics 碰撞可作攀爬目标。
+
+真机验证：`[megastructure] DefaultPawnClass = B_Als_Character_C`、
+`[megastructure-jump] triggered at (1467,409)`；
+截图 `build/ue-als-b.png`（紫色 ALS 人形）、`build/ue-als-move.png`（跑步动画）、
+`build/ue-als-jump-final.png`（腾空跳跃动画）。攀爬动画未在真机单独触发验证。

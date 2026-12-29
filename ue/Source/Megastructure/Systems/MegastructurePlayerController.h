@@ -38,4 +38,5 @@ private:
 	FStick MoveStick;
 	FStick LookStick;
 	float DebugLogAccum = 0.f;
+	bool bJumpTouchActive = false;
 };

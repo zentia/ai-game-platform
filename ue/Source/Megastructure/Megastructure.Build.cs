@@ -10,7 +10,7 @@ public class Megastructure : ModuleRules
 		PublicDependencyModuleNames.AddRange(new string[]
 		{
 			"Core", "CoreUObject", "Engine", "InputCore", "EnhancedInput",
-			"UMG", "Slate", "SlateCore", "Json", "HTTP"
+			"UMG", "Slate", "SlateCore", "Json", "HTTP", "ALS"
 		});
 		PrivateDependencyModuleNames.AddRange(new string[] { });
 	}
