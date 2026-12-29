@@ -79,6 +79,12 @@ const CHAR_FACING := PI          # 沿用原朝向，对齐 figure_root 的 +z �
 # 片段名义速度用来把步频对齐移动速度，避免原地滑步；推满摇杆会加速到 run 的名义速度。
 # 3000 VISVISE text2motion 生成的 clip；缺哪段就自动跳过（NPC/离线回落不受影响）
 const ANIM_STATES := ["idle", "walk", "run", "jump", "swim"]
+# 模板 Running.gd 的 move_speed=10 / sprint_speed=14，和巨构旧的 1.6/2.9 尺度差一个量级。
+# 角色状态机专用阈值，不动 NPC / 坐骑共用的 IDLE_SPEED / WALK_NOMINAL / RUN_NOMINAL。
+const TPC_IDLE_SPEED := 0.5
+const TPC_RUN_SPEED := 6.0
+const TPC_WALK_NOMINAL := 5.0
+const TPC_RUN_NOMINAL := 10.0
 var char_clips: Array = []
 const ANIM_BLEND := 0.22          # 状态间 xfade 秒数
 const IDLE_SPEED := 0.12          # 低于它就是站定（含撞墙顶住）
@@ -997,7 +1003,8 @@ func _setup_char_anim() -> void:
 		return
 	char_clips = []
 	for an in char_ap.get_animation_list():
-		char_ap.get_animation(an).loop_mode = Animation.LOOP_LINEAR
+		# jump 是一次性动作，循环会让人物反复起跳
+		char_ap.get_animation(an).loop_mode = Animation.LOOP_NONE if an == "jump" 			else Animation.LOOP_LINEAR
 		if ANIM_STATES.has(an):
 			char_clips.append(an)
 	var bt := AnimationNodeBlendTree.new()
@@ -1039,12 +1046,13 @@ func _sync_char_anim() -> void:
 		char_playback.start("idle")
 	var want := "idle"
 	# 模板控制器接管移动，walking 不再是移动开关；基础状态只看实测速度
-	if move_speed >= RUN_SPEED:
+	if move_speed >= TPC_RUN_SPEED:
 		want = "run"
-	elif move_speed >= IDLE_SPEED:
+	elif move_speed >= TPC_IDLE_SPEED:
 		want = "walk"
-	# 模板节点式状态机的路径覆盖：跳跃/游泳等一次性或循环动作由 3000 clip 接管
-	if tpc_state_path.begins_with("InAir/") and char_clips.has("jump"):
+	# 模板节点式状态机的路径覆盖：只有真正起跳才播 jump；Falling（含起步瞬间的
+	# 地面检测抖动）不能覆盖速度状态，否则一推摇杆就先跳一下。
+	if tpc_state_path.ends_with("Jumping") and char_clips.has("jump"):
 		want = "jump"
 	elif tpc_state_path.begins_with("Swimming/"):
 		if char_clips.has("swim"):
@@ -1059,9 +1067,9 @@ func _sync_char_anim() -> void:
 	if want == "idle":
 		scale = 0.35
 	elif want == "walk":
-		scale = clampf(move_speed / WALK_NOMINAL, 0.55, 1.5)
+		scale = clampf(move_speed / TPC_WALK_NOMINAL, 0.55, 1.6)
 	elif want == "run":
-		scale = clampf(move_speed / RUN_NOMINAL, 0.7, 1.4)
+		scale = clampf(move_speed / TPC_RUN_NOMINAL, 0.7, 1.8)
 	elif want == "jump" or want == "swim":
 		scale = 1.0
 	char_tree.set("parameters/scale/scale", scale)
@@ -2264,9 +2272,12 @@ func _step_player(delta: float) -> void:
 		return
 	var before := figure_pos
 	figure_pos = tpc_player.global_position
-	# 模板状态机写 horizontal_velocity、move_and_slide() 又会改 velocity，
-	# 用实际水平位移算速度最稳，动画状态机与 HUD 都跟着它走。
-	move_speed = Vector2(figure_pos.x - before.x, figure_pos.z - before.z).length() 		/ maxf(delta, 0.0001)
+	# 模板 Running.gd 把目标速度写进 horizontal_velocity（10 / sprint 14 m/s），
+	# 直接读它比在 30fps _process 里差分 60fps 物理位移准得多，步频才不会滑步。
+	var hv: Vector3 = tpc_player.get("horizontal_velocity")
+	move_speed = hv.length()
+	if move_speed <= 0.0001:
+		move_speed = Vector2(figure_pos.x - before.x, figure_pos.z - before.z).length() 			/ maxf(delta, 0.0001)
 	var skin := tpc_player.get_node_or_null("Skin") as Node3D
 	if skin != null:
 		face_yaw = skin.rotation.y
@@ -3495,6 +3506,7 @@ var tpc_state_path: String = ""
 
 func _on_tpc_state(p: Variant) -> void:
 	tpc_state_path = String(p)
+	print("[megastructure-tpc] movement state=%s" % tpc_state_path)
 
 func _ready() -> void:
 	_tpc_spawn()
