@@ -61,7 +61,11 @@ namespace Megastructure
             if (req.result != UnityWebRequest.Result.Success) yield break;
             var cfg = JsonUtility.FromJson<WorldConfig>(req.downloadHandler.text);
             if (cfg == null) yield break;
+#if UNITY_2023_1_OR_NEWER
             var world = FindFirstObjectByType<MegastructureWorld>();
+#else
+            var world = FindObjectOfType<MegastructureWorld>();
+#endif
             if (world == null) yield break;
             world.grassDistanceCull = cfg.grassDistanceCull > 0 ? cfg.grassDistanceCull : world.grassDistanceCull;
             world.enableFrustumCulling = cfg.frustumCulling;

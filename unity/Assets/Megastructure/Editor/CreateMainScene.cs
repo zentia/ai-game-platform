@@ -3,7 +3,6 @@ using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.Rendering;
-using UnityEngine.Rendering.Universal;
 using UnityEngine.UI;
 using Megastructure;
 
@@ -38,15 +37,16 @@ namespace Megastructure.Editor
             sun.intensity = 1.15f;
             sun.shadows = LightShadows.Soft;
             sun.transform.rotation = Quaternion.Euler(28f, -40f, 0f);
-            sun.gameObject.AddComponent<UniversalAdditionalLightData>();
             sun.shadowBias = 0.05f;
             sun.shadowNormalBias = 0.8f;
 
             // 相机 + 玩家
-            var cam = new GameObject("Main Camera", typeof(Camera), typeof(AudioListener),
-                typeof(UniversalAdditionalCameraData));
+            var cam = new GameObject("Main Camera", typeof(Camera), typeof(AudioListener));
             cam.tag = "MainCamera";
             var orbit = cam.AddComponent<OrbitCamera>();
+            var post = cam.AddComponent<PostFxSettings>();
+            post.postMaterial = new Material(Shader.Find("Megastructure/PostProcess"));
+            SaveMat(post.postMaterial, "Assets/Megastructure/Resources/PostProcess.mat");
 
             var player = new GameObject("Player", typeof(CharacterController));
             var cc = player.GetComponent<CharacterController>();

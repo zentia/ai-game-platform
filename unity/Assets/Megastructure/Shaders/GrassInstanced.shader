@@ -3,50 +3,38 @@ Shader "Megastructure/GrassInstanced"
     Properties { _Wind ("Wind", Float) = 0.35 }
     SubShader
     {
-        Tags { "RenderType"="Opaque" "RenderPipeline"="UniversalPipeline" }
+        Tags { "RenderType"="Opaque" }
         Cull Off
         Pass
         {
-            HLSLPROGRAM
+            CGPROGRAM
             #pragma vertex vert
             #pragma fragment frag
             #pragma multi_compile_instancing
-            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
-
+            #include "UnityCG.cginc"
             float _Wind;
             UNITY_INSTANCING_BUFFER_START(Props)
                 UNITY_DEFINE_INSTANCED_PROP(float4, _InstanceColor)
             UNITY_INSTANCING_BUFFER_END(Props)
-
-            struct Attributes
+            struct appdata { float4 vertex : POSITION; UNITY_VERTEX_INPUT_INSTANCE_ID };
+            struct v2f { float4 pos : SV_POSITION; float3 col : TEXCOORD0; UNITY_VERTEX_INPUT_INSTANCE_ID };
+            v2f vert(appdata v)
             {
-                float4 positionOS : POSITION;
-                UNITY_VERTEX_INPUT_INSTANCE_ID
-            };
-            struct Varyings
-            {
-                float4 positionCS : SV_POSITION;
-                float3 color : TEXCOORD0;
-                UNITY_VERTEX_INPUT_INSTANCE_ID
-            };
-
-            Varyings vert(Attributes i)
-            {
-                Varyings o = (Varyings)0;
-                UNITY_SETUP_INSTANCE_ID(i);
-                UNITY_TRANSFER_INSTANCE_ID(i, o);
-                float3 w = TransformObjectToWorld(i.positionOS.xyz);
-                w.x += sin(_Time.y * 1.6 + w.z * 0.15) * _Wind * i.positionOS.y;
-                o.positionCS = TransformWorldToHClip(w);
-                o.color = UNITY_ACCESS_INSTANCED_PROP(Props, _InstanceColor).rgb;
+                v2f o;
+                UNITY_SETUP_INSTANCE_ID(v);
+                UNITY_TRANSFER_INSTANCE_ID(v, o);
+                float3 w = mul(unity_ObjectToWorld, v.vertex).xyz;
+                w.x += sin(_Time.y * 1.6 + w.z * 0.15) * _Wind * v.vertex.y;
+                o.pos = UnityWorldToClipPos(w);
+                o.col = UNITY_ACCESS_INSTANCED_PROP(Props, _InstanceColor).rgb;
                 return o;
             }
-            half4 frag(Varyings i) : SV_Target
+            fixed4 frag(v2f i) : SV_Target
             {
                 UNITY_SETUP_INSTANCE_ID(i);
-                return half4(i.color, 1);
+                return fixed4(i.col, 1);
             }
-            ENDHLSL
+            ENDCG
         }
     }
 }

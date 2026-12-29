@@ -24,7 +24,6 @@ namespace Megastructure
         public VirtualJoystick joystick;
         public OrbitCamera orbitCamera;
 
-        [Header("State")]
         public Vector3 horizontalVelocity { get; private set; }
         public float verticalVelocity { get; private set; }
         public bool IsSprinting { get; private set; }
