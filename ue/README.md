@@ -147,5 +147,25 @@ E:\Engine\UnrealEngine\Engine\Build\BatchFiles\RunUAT.bat BuildCookRun ^
 
 **注意**：`GameDefaultMap` 在 UE6 属于 `[/Script/EngineSettings.GameMapsSettings]`，
 写成 UE4 的 `[/Script/Engine.Engine]` 会被忽略、加载 `/Engine/Maps/Templates/OpenWorld`。
-当前材质只有 PerInstanceCustomData→BaseColor，画面是高对比度剪影，
-天空大气/环境光/三平面与烘焙 GI 尚未补齐。
+~~当前材质只有 PerInstanceCustomData→BaseColor，画面是高对比度剪影~~
+已补齐（见下）。
+
+## 画面质量迭代（真机截图对比）
+
+- `create_assets.py` 升级材质为世界空间程序化混凝土：
+  `WorldPosition/800 -> Noise -> 0.96±0.12 明度`，再乘
+  `PerInstanceCustomData` RGB（实例色 × 纪元 palette），Roughness 0.88。
+  用世界坐标避免 430m 立面 UV 拉伸，移动端无需额外贴图采样。
+- 关卡补 `SkyAtmosphere`、SkyLight（real-time capture）、Movable 光源、
+  PostProcessVolume（Bloom 0.35，unbound）。
+- 修过两个真实问题：材质缺 `Used with Instanced Static Meshes` usage
+  （运行时 `missing usage flag` 会退回默认材质，正是黑白剪影的根因）；
+  UE6 里 `PostProcessVolume` 的属性是 `unbound` 不是 `b_unbound`。
+  光源改 Movable 后 `LIGHTING NEEDS TO BE REBUILT` 警告消失。
+- 截图：`build/ue-device3.png`（初始黑白剪影）→ `build/ue-device6.png`
+  （蓝色天空渐变、混凝土噪声、草/柱体实例色生效）。
+
+仍有一条移动端提示：`On mobile the SkyAtmosphere component needs a mesh with
+a material tagged as isSky and using the SkyAtmosphere nodes to visualize the
+Atmosphere.` —— 需要补一个带 `isSky` 材质的天空球网格。
+烘焙 GI、三平面贴图、AnimBP/UMG、6 纪元 glb 导入与关卡流式加载仍未完成。
