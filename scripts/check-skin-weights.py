@@ -60,7 +60,8 @@ def main():
     joi = read(j, bins, at["JOINTS_0"]).astype(int)
     wei = read(j, bins, at["WEIGHTS_0"]).astype(float)
     ibm = read(j, bins, sk["inverseBindMatrices"]).reshape(-1, 4, 4).astype(float)
-    bind = np.linalg.inv(ibm)
+    # glTF MAT4 是列主序，reshape 后要转置才是数学矩阵
+    bind = np.linalg.inv(ibm.transpose(0, 2, 1))
     names = {i: n.get("name", "?") for i, n in enumerate(j["nodes"])}
     joints = sk["joints"]
 
@@ -82,14 +83,21 @@ def main():
         print("%-18s %9d %7.2f%% %-22s %-22s" %
               (nm, v, 100 * v / n, str(ctr.round(3)), str(bind[k][:3, 3].round(3))))
 
+    # 解剖判据：主导骨骼的权重点质心应落在它自己的 rest 位置附近。
+    # 之前 Data Transfer 版本整体偏低 0.25~0.35m，就是靠这一项抓出来的。
+    devs = []
+    for k, _ in cnt.most_common(12):
+        m = dom == k
+        devs.append(np.linalg.norm(pos[m].mean(0) - bind[k][:3, 3]))
+    mad = float(np.median(devs))
     top = cnt.most_common(1)[0]
     share = 100 * top[1] / n
-    print("\nVERDICT: top bone '%s' dominates %.2f%% of vertices" %
-          (names.get(joints[top[0]], "?"), share))
-    if share > 40 or len(cnt) < len(joints) * 0.25:
-        print("FAIL: 权重集中在极少数骨骼，绑定语义不正确（动画会像整块网格跟着一根骨头动）")
+    print("\nVERDICT: top '%s' %.2f%%, dominant bones %d/%d, centroid-vs-rest median %.4fm" %
+          (names.get(joints[top[0]], "?"), share, len(cnt), len(joints), mad))
+    if share > 40 or len(cnt) < len(joints) * 0.25 or mad > 0.12:
+        print("FAIL: 权重集中或权重点与骨骼 rest 位置偏离，绑定语义不正确")
         return 1
-    print("PASS: 权重分散在多数骨骼上（仍需单骨骼旋转测试与动作轨迹复核）")
+    print("PASS: 权重分散且解剖位置吻合（仍需单骨骼旋转测试与动作轨迹复核）")
     return 0
 
 

@@ -58,6 +58,7 @@ def main():
         bpy.ops.import_scene.fbx(filepath=fbx)
         added = [o for o in bpy.context.scene.objects if o not in before]
         new_acts = [a for a in bpy.data.actions if a not in acts_before]
+        is_rig = (name == "rig")   # 正确权重的绑定主体，不贡献 action
         if idx == 0:
             arm = next((o for o in added if o.type == "ARMATURE"), None)
             mesh = next((o for o in added if o.type == "MESH"), None)
@@ -72,6 +73,11 @@ def main():
             for d in bpy.data.armatures:
                 if d not in arm_before:
                     bpy.data.armatures.remove(d)
+        if is_rig:
+            print("[libmerge] rig body: %s" % fbx)
+            for a in new_acts:
+                bpy.data.actions.remove(a)
+            continue
         if not new_acts:
             print("[libmerge] %s: no action" % name)
             continue

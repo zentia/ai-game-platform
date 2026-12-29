@@ -63,15 +63,21 @@ def main():
     bpy.ops.object.select_all(action="DESELECT")
     mesh.select_set(True)
     bpy.context.view_layer.objects.active = mesh
-    for src in donors:
-        m = mesh.modifiers.new("weight_transfer", "DATA_TRANSFER")
-        m.object = src
-        m.use_vert_data = True
-        m.data_types_verts = {"VGROUP_WEIGHTS"}
-        m.vert_mapping = "POLYINTERP_NEAREST"
-        m.layers_vgroup_select_src = "ALL"
-        m.layers_vgroup_select_dst = "NAME"
-        bpy.ops.object.modifier_apply(modifier=m.name)
+    # 只从「主体 donor」（vgroup 最多的那个，官方模板里是 body_mesh / 79 groups）
+    # 迁一次。对 5 个 donor 逐个 modifier_apply 时，后导入的小 donor（head_mesh）
+    # 会用 NAME 覆盖同名 group 的权重，最终 head 吃掉 99% 顶点 —— 这就是之前
+    # 绑定语义错误的根因。配件 donor 不代表我们单体 mesh 的对应区域，直接跳过。
+    src = max(donors, key=lambda o: len(o.vertex_groups))
+    print("[bind] donor=%s groups=%d (of %d donors)" %
+          (src.name, len(src.vertex_groups), len(donors)))
+    m = mesh.modifiers.new("weight_transfer", "DATA_TRANSFER")
+    m.object = src
+    m.use_vert_data = True
+    m.data_types_verts = {"VGROUP_WEIGHTS"}
+    m.vert_mapping = "POLYINTERP_NEAREST"
+    m.layers_vgroup_select_src = "ALL"
+    m.layers_vgroup_select_dst = "NAME"
+    bpy.ops.object.modifier_apply(modifier=m.name)
 
     # glTF / FBX 常规约束：每顶点最多 4 根骨骼，权重归一化
     for v in mesh.data.vertices:
