@@ -5,9 +5,13 @@
 
 ## 版本与依赖
 
-- Unity `6000.0.32f1`（`ProjectSettings/ProjectVersion.txt`，换版本只改这一行）
-- `Packages/manifest.json`：URP 17、Input System 1.11、Addressables 2.3、uGUI 2.0、TextMeshPro 5
-- 渲染管线：URP / Android / IL2CPP / arm64 / 最低 API 23
+- Unity **`2022.3.5f1.git.osgame/osgame_unity_dev.7412507`**（OSGame 定制引擎，
+  `G:\OSGame\Client_proj\UnityEngine\WindowsEditor\x64\Release\Unity.exe`）
+- `Packages/manifest.json`：Input System 1.7.0、Addressables 1.21.21、TextMeshPro 3.0.6、uGUI 1.0.0 + 内置模块
+- **渲染管线：内置管线**（该定制引擎的引用程序集删了 `GraphicsSettings.useScriptableRenderPipelineBatching`，
+  官方 URP 14.0.8 编译不过；OSGame 自己用 YARP + 本地 core）。shader 用 CGPROGRAM/UnityCG.cginc，
+  后期走 `PostFxSettings.OnRenderImage()` + `Graphics.Blit`
+- Android / IL2CPP / arm64 / 最低 API 23
 
 ## 构建
 
@@ -49,12 +53,19 @@ Editor 内也可走菜单 `Megastructure/Create Main Scene` 与 `Megastructure/B
    与 Mecanim；角色 prefab 从 Addressables 加载。
 3. **碰撞**：`BoxCollider` 直接由生成实例的 `p/s/q` 建，仍是同一批细粒度数据。
 
-## 尚未完成（需要 Unity Editor 环境才能验收）
+## 当前验证状态（已用 OSGame 定制 Unity 实机跑过）
 
-- 本机**没有安装 Unity Editor**，因此本工程是源码骨架：未编译、未生成 Library/`.meta`、
-  未出过 APK，`Editor/CreateMainScene.cs` 生成的 URP Asset / Volume / Full Screen Pass
-  配置还需在 Editor 里补齐。
+- `-batchmode -quit` 导入：**C# 全部编译通过**（`Exiting batchmode successfully now!`）。
+- `-executeMethod Megastructure.Editor.CreateMainScene.Create`：**成功生成 `Assets/Scenes/Main.unity`**（397KB）与全部 `.meta`、Resources 下的网格/材质。
+- `-executeMethod ...BuildAndroid.Build -buildTarget Android`：JDK/SDK 检测已通过（外部 Kona JDK 11 +
+  本机 Android SDK + Command-line Tools 8512546），**卡在 Android NDK 缺失**（该定制引擎把 Android
+  支持拆到 `UnityEngine/AndroidPlayer`，本机未附 `NDK`/`OpenJDK`/`SDK`）。补齐 NDK
+  （Unity 2022.3 对应 r23b）后即可继续出包；IL2CPP/Gradle 阶段尚未验证。
+
+## 尚未完成
+
+- 未出过 APK、未真机性能/发热验收。
 - 角色 prefab、Animator Controller、坐骑/NPC prefab、Addressables 远程 catalog 需要导入。
-- 后期 `PostProcess.shader` 需要挂到 URP Renderer Feature；`_Facade`/`_Lightmap`
+- `_Facade`/`_Lightmap`
   贴图需要从 Godot 版烘焙结果导出。
 - 热重载语义变化：IL2CPP/AOT **不能热更脚本**，只有配置与资产可热更，新逻辑仍需发版。
