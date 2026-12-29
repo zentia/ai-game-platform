@@ -229,3 +229,24 @@ RunUAT.bat BuildCookRun ... -cook -allmaps -stage -package -pak -build -unattend
 `adb shell input touchscreen swipe 270 890 270 650 1200` 驱动左摇杆后
 巨构立面/柱体位置明显变化（截图 `build/ue-tp4.png`），角色移动与相机跟随生效；
 最终画面 `build/ue-tp-final.png` 只剩一套模板摇杆。
+
+## 触屏摇杆与角色网格（用户实测反馈修复）
+
+反馈："变是变了，但是没有模型，左右两个摇杆操作没有反应"。
+根因：模板 `UI_TouchSimple` 的 Stick Input 通过 `BPI_TouchInterface`
+蓝图接口转发（`K2Node_DynamicCast_AsBPI_Touch_Interface`），C++ 控制器没实现
+该接口，摇杆只有外观、事件无人接。
+
+- `AMegastructurePlayerController` 改为在 `PlayerTick` 里用
+  `GetInputTouchState` 直接轮询 10 个触点：左半屏归移动、右半屏归视角，
+  按下记原点、抬起释放，按 `StickRadius=160px` 归一化后调用
+  `AMegastructureCharacter::ApplyMoveInput` / `DoLook`。
+  Widget 设 `SelfHitTestInvisible` 只作外观，触摸穿透到轮询。
+- 角色网格：用 `/Engine/EngineMeshes/SkeletalCube` 挂在 `GetMesh()` 作可见占位
+  （缩放 0.9、下移 90cm）；模板的 Manny/Quinn 资产不在此源码引擎的模板目录里，
+  后续可导入 Mannequin 或 6 纪元 AI glb 替换。
+- 摇杆量节流日志 `[megastructure-touch] move=(x,y) look=(x,y) speed=...`。
+
+真机验证（adb 模拟触摸）：
+左摇杆 `move=(0.00,0.98) speed=962.5`（MaxWalkSpeed 1000），
+右摇杆 `look=(0.48,-0.35)`，两者都生效；截图 `build/ue-touch-a/b/d.png`。

@@ -1,6 +1,8 @@
 #include "MegastructureCharacter.h"
 #include "Camera/CameraComponent.h"
 #include "Components/CapsuleComponent.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Engine/SkeletalMesh.h"
 #include "EnhancedInputComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/Controller.h"
@@ -27,6 +29,17 @@ AMegastructureCharacter::AMegastructureCharacter()
 	Move->RotationRate = FRotator(0.f, 600.f, 0.f);
 	Move->BrakingDecelerationWalking = 2000.f;
 	Move->MinAnalogWalkSpeed = 20.f;
+
+	// 模板的第三人称角色网格由派生蓝图设置；这里用引擎自带 SkeletalCube 作可见占位，
+	// 后续导入 Mannequin / 6 纪元 AI glb 后替换。
+	static ConstructorHelpers::FObjectFinder<USkeletalMesh> BodyMesh(
+		TEXT("/Engine/EngineMeshes/SkeletalCube.SkeletalCube"));
+	if (BodyMesh.Succeeded())
+	{
+		GetMesh()->SetSkeletalMesh(BodyMesh.Object);
+		GetMesh()->SetRelativeLocation(FVector(0.f, 0.f, -90.f));
+		GetMesh()->SetRelativeScale3D(FVector(0.9f));
+	}
 
 	// 模板的第三人称相机：SpringArm 跟随、可用 PawnControlRotation 转镜头
 	CameraBoom = CreateDefaultSubobject<USpringArmComponent>(TEXT("CameraBoom"));
