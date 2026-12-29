@@ -1,0 +1,9 @@
+Intermediate/
+Saved/
+Binaries/
+DerivedDataCache/
+.vs/
+*.sln
+*.slnx
+*.VC.db
+*.VC.opendb
