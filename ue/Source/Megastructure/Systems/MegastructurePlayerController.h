@@ -33,6 +33,9 @@ protected:
 	/** 摇杆满偏对应的屏幕像素半径。 */
 	UPROPERTY(EditAnywhere, Category="Input") float StickRadius = 160.f;
 
+	/** 模板 IA_Move（Axis2D），注入给 FootholdCharacter 自带的 MoveAction 绑定。 */
+	UPROPERTY(EditAnywhere, Category="Input") TObjectPtr<UInputAction> MoveInputAction;
+
 	/** ALS 的 IA_Als_Look（Axis2D + InputModifierScaleByDeltaTime）。 */
 	UPROPERTY(EditAnywhere, Category="Input") TObjectPtr<UInputAction> AlsLookAction;
 	/** 注入 IA_Als_Look 后的视角灵敏度（度/秒，modifier 已按 DeltaTime 缩放）。 */

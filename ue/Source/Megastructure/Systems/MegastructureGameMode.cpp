@@ -15,6 +15,13 @@ void AMegastructureGameMode::InitGame(const FString& MapName, const FString& Opt
 	Super::InitGame(MapName, Options, ErrorMessage);
 	// 启用 Mover + Foothold-Core：现成的 AFootholdCharacter 已带
 	// UFootholdMoverComponent(mantle/ledge hang/ladders) + UFootholdComponent。
-	DefaultPawnClass = AFootholdCharacter::StaticClass();
-	UE_LOG(LogTemp, Log, TEXT("[megastructure] DefaultPawnClass = FootholdCharacter"));
+	// BP 子类已配好 SKM_Als 网格与 IMC_Default/IA_Move/IA_Look/IA_Jump。
+	TSoftClassPtr<APawn> FootholdPawn(FSoftObjectPath(
+		TEXT("/Game/Characters/BP_MegaFoothold.BP_MegaFoothold_C")));
+	if (UClass* Loaded = FootholdPawn.LoadSynchronous())
+	{
+		DefaultPawnClass = Loaded;
+		UE_LOG(LogTemp, Log, TEXT("[megastructure] DefaultPawnClass = %s"), *Loaded->GetName());
+	}
+	else DefaultPawnClass = AFootholdCharacter::StaticClass();
 }

@@ -440,3 +440,25 @@ SkeletalMesh / AnimClass，角色当前不可见；README 建议建 BP 子类并
 IMC 与 Move/Look/Jump Actions，动画姿态从 `UFootholdComponent::GetAnimData()` 接
 （`EFootholdKind`、手脚 IK 目标、MantleProgress 等）。另外左摇杆 `SetScriptedMove`
 的一次真机滑动未见明显画面位移，尚未确证输入生效。
+
+## Foothold Pawn 可见性与输入链排查
+
+- 建 `AFootholdCharacter` 的 BP 子类 `/Game/Characters/BP_MegaFoothold`
+  （`setup_foothold_bp.py`）：Mesh 用 `/ALS/ALS/Character/SKM_Als`，
+  `DefaultMappingContext=/Game/Input/IMC_Default`，
+  `Move/Look/JumpAction` 用模板 `IA_Move/IA_Look/IA_Jump`。
+  `MegastructureGameMode::InitGame` 软引用加载 `BP_MegaFoothold_C`。
+- 角色一开始仍不可见：BP 资产与 CDO 属性都正确，根因是**软引用的 BP 类没被 cook**；
+  `DefaultGame.ini` 加 `+DirectoriesToAlwaysCook=(Path="/Game/Characters")` 后，
+  `build/ue-fhbp-final.png` 里紫色 Mannequin 正常显示。
+- 左摇杆改走库自带 EnhancedInput 链：`InjectInputForAction(IA_Move, Axis2D)`
+  让 `AFootholdCharacter::OnMove` 接 `PlayerMoveInput`（与 `IA_Als_Look` 注入同套路），
+  `SetScriptedMove` 保留为 IA 缺失时的回退。
+- **仍未确证移动生效**：注入后真机滑动的画面差异极小（0.43% 像素）；
+  `GEngine->AddOnScreenDebugMessage` 屏显在这台设备上不出现，
+  `adb logcat` 也抓不到任何 UE 日志，现有可观测手段失效。
+  已确认 `UMoverComponent` 会自动把实现 `IMoverInputProducerInterface` 的 Actor
+  加入 `InputProducers`（`MoverComponent.cpp:466-487`），输入接线本身无误。
+- 另记：`UCharacterMoverComponent` 默认只含 Walking/Falling/Flying，
+  `StartingMovementMode=Falling`，**Swimming 需手动加 `USwimmingMode`**；
+  `AFootholdCharacter` 的 BP 未设 AnimClass，角色当前是静态参考姿势。

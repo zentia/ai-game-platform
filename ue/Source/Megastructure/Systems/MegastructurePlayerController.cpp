@@ -23,6 +23,10 @@ AMegastructurePlayerController::AMegastructurePlayerController()
 		TEXT("/ALS/ALS/Data/Input/IMC_Als_Default.IMC_Als_Default"));
 	if (AlsIMC.Succeeded()) DefaultMappingContexts.Add(AlsIMC.Object);
 
+	static ConstructorHelpers::FObjectFinder<UInputAction> MoveIA(
+		TEXT("/Game/Input/Actions/IA_Move.IA_Move"));
+	if (MoveIA.Succeeded()) MoveInputAction = MoveIA.Object;
+
 	static ConstructorHelpers::FObjectFinder<UInputAction> LookIA(
 		TEXT("/ALS/ALS/Data/Input/IA_Als_Look.IA_Als_Look"));
 	if (LookIA.Succeeded()) AlsLookAction = LookIA.Object;
@@ -146,7 +150,20 @@ void AMegastructurePlayerController::PlayerTick(float DeltaTime)
 			const FVector Dir = FRotationMatrix(Yaw).GetUnitAxis(EAxis::X) * MoveAxis.Y +
 			                   FRotationMatrix(Yaw).GetUnitAxis(EAxis::Y) * MoveAxis.X;
 			if (FootholdPawn)
-				FootholdPawn->SetScriptedMove(Dir.GetClampedToMaxSize(1.f));
+			{
+				// 走库自带的 EnhancedInput 绑定（AFootholdCharacter::OnMove），
+				// 与 IA_Als_Look 注入同一套路；IA 缺失时回退脚本输入。
+				if (MoveInputAction)
+				{
+					if (UEnhancedInputLocalPlayerSubsystem* Sub =
+						ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(GetLocalPlayer()))
+					{
+						Sub->InjectInputForAction(MoveInputAction,
+							FInputActionValue(FVector2D(MoveAxis.X, MoveAxis.Y)), {}, {});
+					}
+				}
+				else FootholdPawn->SetScriptedMove(Dir.GetClampedToMaxSize(1.f));
+			}
 			else if (Char)
 			{
 				Char->AddMovementInput(FRotationMatrix(Yaw).GetUnitAxis(EAxis::X), MoveAxis.Y);
