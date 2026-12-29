@@ -15,6 +15,10 @@ import bpy
 from mathutils import Vector
 
 TARGET_HEIGHT = 1.15
+# 不要在 Blender 里改 edit_bones 的 head/tail：glTF 导出写的是相对父骨骼的
+# translation，二次缩放会把层级相对量算炸（实测 spine_03 变成 16990），
+# IBM 与顶点空间不一致，Godot 里角色会完全消失。尺度统一交给 Godot 的 sc.scale。
+BAKE_SCALE = False
 
 
 def args():
@@ -81,12 +85,21 @@ def main():
         strip.action_frame_end = act.frame_range[1]
         print("[libmerge] %s: frames %s" % (name, tuple(act.frame_range)))
 
+    # VISVISE 回传 FBX 的 mesh 顶点与骨骼 rest 姿态不在同一单位：实测顶点 y 范围
+    # 0..0.0077，骨骼 head_local.y 0.02..1.04，差约 135 倍。只把顶点数据按骨骼空间
+    # 比例烘焙放大（不动 edit_bones，避免相对 translation 被算炸），两者才对齐。
+    from mathutils import Matrix
+    vy = [v.co.y for v in mesh.data.vertices]
+    by = [b.head_local.y for b in arm.data.bones]
+    vh, bh = max(vy) - min(vy), max(by) - min(by)
+    if vh > 1e-6 and bh > 1e-6 and abs(vh - bh) / bh > 0.05:
+        f = bh / vh
+        mesh.data.transform(Matrix.Scale(f, 4))
+        print("[libmerge] aligned mesh to bones x%.3f (mesh %.5f -> bones %.5f)" % (f, vh, bh))
     print("[libmerge] before scale: height=%.5f objects=%d armatures=%d" %
           (bbox_height(mesh), len(bpy.context.scene.objects), len(bpy.data.armatures)))
     # 缩放必须落进顶点数据和骨骼 rest 姿态本身：只改 object.scale 的话 glTF 的
     # POSITION accessor 仍是原始小数值，Godot 按 mesh.get_aabb() 归一就会重复缩放。
-    from mathutils import Matrix
-
     def bake(k):
         mesh.data.transform(Matrix.Scale(k, 4))
         bpy.ops.object.select_all(action="DESELECT")
@@ -100,8 +113,11 @@ def main():
         bpy.context.view_layer.update()
 
     k = TARGET_HEIGHT / max(bbox_height(mesh), 1e-6)
-    bake(k)
-    print("[libmerge] scale=%.3f height=%.5f (baked)" % (k, bbox_height(mesh)))
+    if BAKE_SCALE:
+        bake(k)
+        print("[libmerge] scale=%.3f height=%.5f (baked)" % (k, bbox_height(mesh)))
+    else:
+        print("[libmerge] keep native height=%.5f (Godot sc.scale handles it)" % bbox_height(mesh))
 
     # 贴图从已降采样的 3000 角色 glb 取回，取完立即清掉导入的全部数据
     before = set(bpy.data.objects)
@@ -133,7 +149,7 @@ def main():
     # FBX -> Blender -> glTF 的单位链还有一层约 1/25.4 的换算，按产物实测高度
     # 再补偿一次，保证 Godot 侧 mesh.get_aabb() 读到 1.15m 量级。
     h = glb_pos_height(dst)
-    if h > 1e-6 and abs(h - TARGET_HEIGHT) / TARGET_HEIGHT > 0.05:
+    if BAKE_SCALE and h > 1e-6 and abs(h - TARGET_HEIGHT) / TARGET_HEIGHT > 0.05:
         factor = TARGET_HEIGHT / h
         bake(factor)
         print("[libmerge] glb height=%.5f, compensating x%.3f" % (h, factor))
