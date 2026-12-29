@@ -29,6 +29,18 @@ namespace
 	{
 		return FMegastructureBoxItem{P, S, Q, C};
 	}
+
+	// Config/SceneCatalog.json 是工具侧数据源，不会被 cook 进 APK；
+	// 运行时用同一份 6 纪元配色常量表，保证设备上切纪元可用。
+	struct FEraPalette { const TCHAR* Id; float R, G, B; };
+	constexpr FEraPalette EraPalettes[] = {
+		{TEXT("immersive"), 0.36f, 0.42f, 0.52f},
+		{TEXT("concrete"),  0.42f, 0.43f, 0.45f},
+		{TEXT("tiunque"),   0.28f, 0.45f, 0.52f},
+		{TEXT("starsea"),   0.12f, 0.18f, 0.36f},
+		{TEXT("dreamcore"), 0.40f, 0.46f, 0.62f},
+		{TEXT("honghuang"), 0.46f, 0.30f, 0.22f},
+	};
 }
 
 AMegastructureWorldActor::AMegastructureWorldActor()
@@ -57,6 +69,13 @@ void AMegastructureWorldActor::ClearChunks()
 
 bool AMegastructureWorldActor::LoadEraPalette()
 {
+	// 优先用内置表（APK 内可用），Editor 下再尝试读 Config 里的 JSON 便于调参。
+	for (const FEraPalette& E : EraPalettes)
+	{
+		if (ActiveEraId != E.Id) continue;
+		EraPalette = FLinearColor(E.R, E.G, E.B, 1.f);
+		return true;
+	}
 	const FString Path = FPaths::Combine(FPaths::ProjectConfigDir(), TEXT("SceneCatalog.json"));
 	FString Json;
 	if (!FFileHelper::LoadFileToString(Json, *Path)) return false;

@@ -118,3 +118,34 @@ UE 官方移动端功能矩阵确认：移动渲染器（Forward/Deferred）**�
 视锥剔除实例数、`stat scenerendering` 三角形吞吐，以及电池温度与 Godot 版
 （41°C / 33% CPU）对照。核心硬指标：视野内 HISM 提交实例数远小于生成总数
 （约 3800 盒 + 8000 草），否则说明剔除链没生效。
+
+## Android 出包与真机验收（已跑通）
+
+环境：UE6 要求的 NDK `27.2.12479018`(r27c) 用 sdkmanager 装到
+`%ANDROID_HOME%\ndk\27.2.12479018`；Gradle/AGP 要 Java 17，
+装 `Microsoft.OpenJDK.17` 到 `C:\Program Files\Microsoft\jdk-17.0.21.103-hotspot`。
+
+```bat
+set JAVA_HOME=C:\Program Files\Microsoft\jdk-17.0.21.103-hotspot
+set ANDROID_HOME=C:\Users\<user>\AppData\Local\Android\Sdk
+set NDKROOT=%ANDROID_HOME%\ndk\27.2.12479018
+E:\Engine\UnrealEngine\Engine\Build\BatchFiles\RunUAT.bat BuildCookRun ^
+  -project=D:\workbuddy-godot\ue\Megastructure.uproject -noP4 -platform=Android ^
+  -clientconfig=Development -cook -allmaps -stage -package -pak -build -unattended
+```
+
+产物 `ue/Binaries/Android/Megastructure-arm64.apk`（132MB）+
+`main.1.io.dsh.workbuddy.obb`（48MB，`bPackageDataInsideApk=False`，
+需推到 `/sdcard/Android/obb/io.dsh.workbuddy/`）。
+包名与旧 Godot 版相同，签名不同：需 `adb uninstall io.dsh.workbuddy` 后再装。
+
+真机验收（Adreno6xx Vulkan，`Android_Adreno6xx_Vulkan` 设备档）：
+`LoadMap: /Game/Maps/Main`，
+`[megastructure] world built: 3727 concrete, 8000 grass, 259 HISM chunks`，
+关卡与程序化巨构在设备上正常生成。`Config/SceneCatalog.json` 不会被 cook，
+因此 6 纪元 palette 改为 C++ 内置常量表（JSON 只作工具侧数据源）。
+
+**注意**：`GameDefaultMap` 在 UE6 属于 `[/Script/EngineSettings.GameMapsSettings]`，
+写成 UE4 的 `[/Script/Engine.Engine]` 会被忽略、加载 `/Engine/Maps/Templates/OpenWorld`。
+当前材质只有 PerInstanceCustomData→BaseColor，画面是高对比度剪影，
+天空大气/环境光/三平面与烘焙 GI 尚未补齐。
