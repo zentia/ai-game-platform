@@ -56,7 +56,7 @@ const PLAYER_R := 0.8             # 小人贴地碰撞半径（1.8m 高、肩宽
 # 退回程序化人形 / loft 曲面坐骑。
 # 主角沿用 _setup_char_anim 的三态状态机（clip 名 idle/walk/run）；坐骑无骨骼，
 # 挂到 mount_body 继承 _step_mount 的起伏。
-const CHAR_URL := "http://127.0.0.1:18082/megastructure/megastructure-character.glb"
+const CHAR_URL := "http://127.0.0.1:18082/megastructure/walker.glb"
 const MOUNT_URL := "http://127.0.0.1:18082/megastructure/megastructure-mount.glb"
 # 3000 混元生图产出的可平铺混凝土 PBR albedo（正交平扫、风化水痕、模板缝、气孔），
 # 本地做过无缝化与亮度归一，运行时替换 u_concrete；拉不到就保留程序噪声。
@@ -1059,6 +1059,9 @@ func _sync_char_anim() -> void:
 			want = "swim"
 		elif char_clips.has("walk"):
 			want = "walk"
+	# walker.glb 只有 idle/walk/run，jump/swim 之类状态不存在时回落到已有 clip
+	if not char_clips.has(want):
+		want = "idle" if char_clips.has("idle") else (char_clips[0] if not char_clips.is_empty() else want)
 	if want != char_state:
 		char_playback.travel(want)
 		print("[megastructure-anim] %s -> %s speed=%.2f" % [char_state, want, move_speed])
