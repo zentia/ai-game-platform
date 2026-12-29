@@ -198,3 +198,34 @@ adb shell am start -n io.dsh.workbuddy/com.epicgames.unreal.GameActivity \
 
 注意 Development 配置带 `PROFILING WITH AI LOGGING ON!` / `GC VERIFY ON!` 红字开销，
 正式发热/性能基线应出 Test 或 Shipping 配置再测。
+
+## 第三人称模板接入（UE6 Templates/TP_ThirdPerson）
+
+- 模板输入资源包 `Templates/TemplateResources/High/Input/Content/` 的 9 个资产复制到
+  `Content/Input/`：`IA_Move/IA_Jump/IA_Look/IA_MouseLook`、`IMC_Default/IMC_MouseLook`、
+  `Touch/UI_TouchSimple`(WidgetBP)、`Touch/BPI_TouchInterface`、`UI_Thumbstick`。
+- `AMegastructureCharacter` 按模板加 `SpringArm`(700cm) + `FollowCamera`、
+  EnhancedInput 的 Move/Look/Jump/MouseLook 绑定、`DoMove/DoLook`；速度仍用巨构的
+  1000/1400 cm/s（10/14 m/s）。Input Actions 用 ConstructorHelpers 直接加载，不需要蓝图。
+- 新增 `AMegastructurePlayerController`：本地玩家 `AddMappingContext(IMC_Default/IMC_MouseLook)`，
+  Android 上生成模板 `UI_TouchSimple` 触屏摇杆；`MegastructureGameMode` 指定
+  `PlayerControllerClass`。
+- 两个真实坑：UE6 的 `UGameMapsSettings` 属性是 **`GlobalDefaultGameMode`**，
+  写成 `DefaultGameMode` 会静默用默认 Pawn/Controller（输入、摇杆、相机全不生效）；
+  `DefaultTouchInterface` 指向模板 BP 会报 `Failed to find object 'TouchInterface ...'`，
+  摇杆应由 PlayerController 的 Widget 提供。
+- 双摇杆重叠：UE Android 平台 `FAndroidMisc::GetUseVirtualJoysticks()` 默认 true，
+  命令行 `-joystick` 可关掉原生 SVirtualJoystick。UAT 用 `-cmdline=-joystick`
+  把它写进 APK 的 `UECommandLine.txt`（`Project.WriteStageCommandline`）。
+
+标准出包命令现在带 `-cmdline=-joystick`：
+
+```bat
+RunUAT.bat BuildCookRun ... -cook -allmaps -stage -package -pak -build -unattended -cmdline=-joystick
+```
+
+真机验收：logcat `Game class is 'MegastructureGameMode'`、
+`APK Commandline: -project=... -joystick`、无 EnhancedInput 报错；
+`adb shell input touchscreen swipe 270 890 270 650 1200` 驱动左摇杆后
+巨构立面/柱体位置明显变化（截图 `build/ue-tp4.png`），角色移动与相机跟随生效；
+最终画面 `build/ue-tp-final.png` 只剩一套模板摇杆。
