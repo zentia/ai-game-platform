@@ -1346,3 +1346,28 @@ ADD 混合并最后归一化，或干脆按骨骼最近距离 KNN 重算；导�
 角色外观完整、无破面，状态序列 `idle -> walk -> run -> idle`，30fps。
 剩余未做：单骨骼旋转隔离测试、run clip 手脚末端轨迹与 10m/s 位移的定量复核
 （自检脚本末尾已标注这两项）。
+
+## 角色改回 CC0 二游 VRM（外部商业游戏资源不可用的替代）
+
+用户要求找崩铁/原神/鸣潮等角色+动画+绑定资源，退而求其次找二游资源。这些商业游戏的
+角色资源是加密的商业版权资产，没有合法获取/再分发渠道，因此不采用；仓库里本来就留有
+**CC0 二游 VRM 主角链**（此前被 3000 主角替换后只作历史回落），正好满足第二优先级：
+
+- 模型 `H0541yomi/pink_vtuber`「Pink Claw-Clip Girl」VRM 0.x，CC0（允许再分发、无需署名）：
+  樱粉半扎发+抓夹、青眼、白色羽绒外套、米色开衫、黑短裙；1.627m、63498 tris、
+  **511 骨骼**（含头发/裙摆弹簧骨链）、8 组蒙皮、27 组 MToon 材质、83 组表情。
+- 动作 `SanHsien/voxavatar` 的 CC0 VRMA 1.0 `idle-01 / walk / run-slow`，经
+  `scripts/stage-megastructure-walker.mjs` 做 VRM 0.x 人形重定向（180° Y 翻转 + hips
+  位移换算）合成为 `three/megastructure/walker.glb`（8.7MB、3 clips），并保留
+  `asset.extras.wb_mtoon` 供运行时 `_apply_mtoon()` 重建赛璐璐材质与描边。
+
+`megastructure.gd` 的 `CHAR_URL` 切回 `walker.glb`，`_sync_char_anim()` 增加
+「want 不在 char_clips 时回落 idle」的保护（walker 只有 idle/walk/run）。
+
+真机：`loaded bytes=9082248 bones=511 clips=["idle","run","walk"]`、
+`bind height=1.6066 scale=1.12`，粉发/白外套/黑裙 + MToon 描边正常，
+摇杆推满 `idle -> walk -> run`，姿态（抬腿、摆臂）由 VRMA 驱动，30fps。
+
+注：`scripts/check-skin-weights.py` 对这份资产会报 FAIL，因为它只统计第一个 mesh
+primitive，而 VRM 是 8 skin / 多部件分蒙皮（首个部件是头部，权重集中到
+`J_Bip_C_Head` 属正常），该判据不适用于多 mesh 资产。
