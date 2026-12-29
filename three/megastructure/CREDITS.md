@@ -1284,3 +1284,24 @@ VISVISE 回传 FBX 只有骨架 + action。Bone Heat（ARMATURE_AUTO）对这个
 `[megastructure-char] bind height=1.0230 scale=1.76 ... bones=79 clips=5`，
 粉发/白外套/深蓝裙/白靴外观完整、描边正常，摇杆推满时
 `idle -> jump -> run` 且手臂/腿/裙摆明显摆动，30fps，无破面。
+
+## 动画状态/步频与模板控制器对齐（用户指出「绑定的动作还是错的」）
+
+数据层核查无误：5 段 clip 各 237 通道 = 79 骨 × translation/rotation/scale，
+骨骼名与 skin joints 完全一致（`pelvis`/`spine_01`/...），动作数值与 rest 姿态
+同量级（pelvis translation z≈-0.66，rest z=-0.6628），画面无破面。错在驱动层：
+
+1. `_sync_char_anim()` 原来把 `InAir/*` 一律映射成 jump，而模板起步瞬间会短暂进
+   `InAir/Falling`（实测日志 `OnGround/Running` → `InAir/Falling` → `OnGround`），
+   于是一推摇杆就 `idle -> jump -> run`。改为只有 `.../Jumping` 才播 jump，
+   且 jump clip 用 `LOOP_NONE`（一次性动作不该循环）。
+2. 巨构旧阈值 `RUN_SPEED=2.1` / `RUN_NOMINAL=2.9` / `WALK_NOMINAL=1.6` 是给
+   手写 1.6 m/s 漫游用的，模板 `Running.gd` 是 `move_speed=10`（sprint 14）。
+   新增角色专用 `TPC_IDLE_SPEED=0.5` / `TPC_RUN_SPEED=6.0` /
+   `TPC_WALK_NOMINAL=5.0` / `TPC_RUN_NOMINAL=10.0`（不动 NPC/坐骑共用常量），
+   TimeScale 上限放宽到 1.8，步频与位移才同步、不再滑步。
+3. `move_speed` 改读模板 `player.horizontal_velocity.length()`，而不是在 30fps
+   `_process` 里差分 60fps 物理位移（差分读数 1.40/3.20 明显偏低）。
+
+修后真机状态序列：`idle -> walk speed=2.78` → `walk -> run speed=6.07`
+→ `run -> idle`，不再起步误跳。
