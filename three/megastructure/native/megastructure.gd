@@ -2183,11 +2183,11 @@ func _selfcheck_mount() -> void:
 func _build_blockers() -> void:
 	blockers = [
 		# 无限墙（2600×14，含 72 根柱列 z 再外扩 3m）
-		{"x0": -1300.0, "x1": 1300.0, "z0": -80.0, "z1": -60.0},
+		{"x0": -1300.0, "x1": 1300.0, "z0": -80.0, "z1": -60.0, "h": 14.0},
 		# 主巨构 + 裙房 + 扶壁连成一片：z −345…−106，x ±450
-		{"x0": -450.0, "x1": 450.0, "z0": -345.0, "z1": -106.0},
+		{"x0": -450.0, "x1": 450.0, "z0": -345.0, "z1": -106.0, "h": 900.0},
 		# 那辆 4.2m 的车
-		{"x0": 31.9, "x1": 36.1, "z0": 47.05, "z1": 48.95},
+		{"x0": 31.9, "x1": 36.1, "z0": 47.05, "z1": 48.95, "h": 1.5},
 	]
 
 func _blocked(p: Vector3) -> bool:
@@ -3474,6 +3474,25 @@ func _apply_camera() -> void:
 # 模板 Player 的 DeepWaterDetector / WaterSurfaceDetector 是 collision_mask=4 的 Area3D，
 # 需要世界里存在 collision_layer=4 的水体才会 emit movement_state_changed("Swimming/...")。
 # 巨构的湖泊/海洋只是地面 shader 分区，这里按 shader 的椭圆与海面范围补检测体。
+# 模板 CharacterBody3D 用 move_and_slide，巨构的建筑原本只有 MultiMesh 视觉网格，
+# 手写 _blocked() 也不再被控制器调用，所以会直接穿墙。这里按 _build_blockers()
+# 的同一批矩形补 StaticBody3D，让物理层真正挡住；h 是各建筑的实际高度。
+func _tpc_colliders() -> void:
+	for b in blockers:
+		var body := StaticBody3D.new()
+		body.collision_layer = 1
+		body.collision_mask = 0
+		var cs := CollisionShape3D.new()
+		var box := BoxShape3D.new()
+		var h: float = b.h
+		box.size = Vector3(b.x1 - b.x0, h, b.z1 - b.z0)
+		cs.shape = box
+		body.add_child(cs)
+		# 地面顶面在 y=-0.1，碰撞盒从这里往上长
+		body.position = Vector3((b.x0 + b.x1) * 0.5, -0.1 + h * 0.5, (b.z0 + b.z1) * 0.5)
+		add_child(body)
+	print("[megastructure-tpc] building colliders=%d" % blockers.size())
+
 func _tpc_water() -> void:
 	for w in [{"p": Vector3(220.0, 0.5, 130.0), "s": Vector3(230.0, 2.0, 156.0)},
 			{"p": Vector3(-270.0, 0.5, 190.0), "s": Vector3(176.0, 2.0, 124.0)},
@@ -3532,6 +3551,7 @@ func _ready() -> void:
 	if figure_root != null:
 		figure_root.visible = false   # 主角由模板 Player.tscn 原厂链接管
 	_build_blockers()
+	_tpc_colliders()
 	_bake_facade()
 	_bake_lightmap()
 	_camera_and_hud()
