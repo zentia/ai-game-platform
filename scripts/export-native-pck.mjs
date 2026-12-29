@@ -2,12 +2,11 @@
 /** 把 three/<id>/native/ 下的 Godot 4.3 工程导出成 <id>/native.pck。
  *
  *    node scripts/export-native-pck.mjs             # 导出全部
- *    node scripts/export-native-pck.mjs --only=walking-block
+ *    node scripts/export-native-pck.mjs --only=megastructure
  *
  *  产物由 three-watch.mjs 自动部署到 godot-web/<id>/native.pck；App 看到
  *  meta.json 的 runtime=godot-vulkan 时会拉这个 pck 交给内嵌 Godot 引擎。
  *  --export-pack 只打包资源，不需要 Android/Web 导出模板。
- *  golden-temple 的源码仍在 godot/golden-temple/，沿用既有出包链，不在此列。
  */
 import fs from 'node:fs';
 import path from 'node:path';

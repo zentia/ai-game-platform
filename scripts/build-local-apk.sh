@@ -91,24 +91,9 @@ fi
 
 # ---------------------------------------------------------------- 3. 内置 pck
 if [ ! -s app/assets/native.pck ]; then
-  if [ -z "$GODOT_EDITOR" ]; then
-    for cand in /root/workspace/.godot-bin/Godot_v4.3-stable_linux.arm64 \
-                "$ROOT/dl/godot-editor/Godot_v4.3-stable_linux.arm64"; do
-      [ -x "$cand" ] && { GODOT_EDITOR="$cand"; break; }
-    done
-  fi
-  if [ -z "$GODOT_EDITOR" ]; then
-    log "拉取 Godot 4.3 编辑器（arm64）"
-    fetch "https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.arm64.zip" \
-      dl/godot-editor.zip
-    unzip -q -o dl/godot-editor.zip -d dl/godot-editor
-    chmod +x dl/godot-editor/Godot_v4.3-stable_linux.arm64
-    GODOT_EDITOR="$ROOT/dl/godot-editor/Godot_v4.3-stable_linux.arm64"
-  fi
-  log "资产编译 → app/assets/native.pck"
-  python3 scripts/godot-asset-compiler.py --project godot/afpc --platform android-vulkan \
-    --editor "$GODOT_EDITOR" --export-preset Android --out build/afpc-android.pck
-  cp build/afpc-android.pck app/assets/native.pck
+  # 仓库只保留巨构：直接取仓库内的巨构 pck，不再本地重建其它游戏的原生 pck。
+  log "巨构 pck → app/assets/native.pck"
+  cp three/megastructure/native.pck app/assets/native.pck
 fi
 
 # ---------------------------------------------------------------- 4. Godot 运行时 AAR

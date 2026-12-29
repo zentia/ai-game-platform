@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Godot 4 资产编译器（构建期内容编译，不预渲染任何交互帧）。
 
-    python scripts/godot-asset-compiler.py --project godot/afpc --platform android-vulkan \
+    python scripts/godot-asset-compiler.py --project three/megastructure/native --platform android-vulkan \
         --editor <godot-binary> --export-preset Android --out build/afpc-android.pck
-    python scripts/godot-asset-compiler.py --project godot/afpc --platform android-vulkan --restore
+    python scripts/godot-asset-compiler.py --project three/megastructure/native --platform android-vulkan --restore
 
 职责（目前已实现）：
   1. 按目标平台切换 rendering_method（Web -> gl_compatibility；Android Vulkan -> mobile）。
