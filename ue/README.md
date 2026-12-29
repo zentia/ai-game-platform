@@ -329,3 +329,42 @@ IA 加载失败时回退到原来的直接累加。
 真机验证：`look=(0.51,0.00)` 时巨构立面转出画面
 （`build/ue-alslook-before.png` → `build/ue-alslook-after.png`），
 UBT `Result: Succeeded`、UAT `ExitCode=0`。
+
+## 主体静态化 + headless 烘焙 GI（阴影修正）
+
+用户反馈"建筑物的阴影不对，是没有烘焙GI吗"。结论：**不只是没烘焙 GI**，
+而是四个叠加原因：光源 Movable、主体几何运行时生成、移动端配置关了 Lumen/VSM、
+CSM 2 级 + 材质无 Normal。按用户确认的范围做"先只做主体静态化+烘焙"。
+
+- 配置：`r.AllowStaticLighting=True`、启用 GPULightmass 插件、
+  `create_assets.py` 光源改 `STATIONARY`（SkyLight 关 `real_time_capture`）。
+- `MegastructureWorldActor` 加 `bGenerateBodyAtRuntime`；`ClearChunks()` 跳过
+  带 `MegastructureStaticBody` tag 的落盘组件；`BuildWorld()` 主体分块按开关跳过。
+- `static_body.py`：复制 `/Engine/BasicShapes/Cube` 到 `/Game/Meshes/SM_MegaCube`
+  并用 `StaticMeshEditorSubsystem.set_generate_lightmap_uv` 生成 lightmap UV；
+  调 `build_world()` 生成 259 个 HISM 分块，只保留 28 个主体（`use_as_occluder`），
+  换成 Cube 副本、设 `mobility=STATIC`、打 tag、把关卡的
+  `generate_body_at_runtime` 设 False 后保存。细节/草仍运行时生成。
+- **headless 烘焙入口**（用户问"没有 headless 的方式吗"）：UE6 的
+  `ResavePackages` commandlet 带 `-buildlighting -AllowCommandletRendering`
+  （`ContentCommandlets.cpp:2434-2457` 调 `GEditor->BuildLighting`）。
+  缺的 CPU Lightmass 程序用 `Build.bat UnrealLightmass Win64 Development` 补上。
+  用 PowerShell 调用（Git Bash 会把 `/Game/...` 转成 `C:/Program Files/Git/...`）：
+
+```powershell
+& UnrealEditor-Cmd.exe <uproject> -run=ResavePackages -buildlighting `
+  -AllowCommandletRendering -PACKAGE=/Game/Maps/Main -Quality=Preview `
+  -unattended -nop4 -nosplash
+```
+
+环境修复：GPULightmass 插件 DLL 的 BuildId 与当前引擎不符，用 UBT
+`-Module=GPULightmass -Module=GPULightmassEditor` 重编译，并把
+`UnrealEditor.modules` 的 BuildId 对齐当前引擎。
+
+**结果**：`Main_BuiltData.uasset` 22K → 1.1MB，生成 28 张 HQ/LQ lightmap 纹理，
+shader 出现 `TBasePassPSTDistanceFieldShadowsAndLightMapPolicyHQ` 与
+`TBasePassPSFPrecomputedVolumetricLightmapLightingPolicy`。
+真机 `build/ue-baked-final.png`：地面出现柔和明暗/接触阴影细节、
+立面出现窗格与竖肋阴影条纹，死黑暗面得到改善，细节度确实更高。
+烘焙仍提示 `No importance volume found and the scene is so large...`，
+后续可加 `LightmassImportanceVolume` 优化质量与构建时间。

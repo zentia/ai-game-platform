@@ -43,6 +43,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Megastructure")
 	bool bBuildFineGrainedCollision = true;
 
+	/** 主体已由 static_body.py 落盘为关卡内静态 HISM 时关掉，运行时只生成细节/草。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Megastructure")
+	bool bGenerateBodyAtRuntime = true;
+
 	/** Config/SceneCatalog.json 里的纪元 id；切纪元只换参数与实例色，不换材质。 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Megastructure|Era")
 	FString ActiveEraId = TEXT("concrete");

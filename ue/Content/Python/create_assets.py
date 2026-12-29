@@ -144,9 +144,9 @@ def build_level(mat):
     sun = spawn(unreal.DirectionalLight, (0, 0, 50000))
     if sun:
         sun.set_actor_rotation(unreal.Rotator(-28, -40, 0), False)
-        set_light(sun, intensity=4.0, cast_shadows=True, mobility=unreal.ComponentMobility.MOVABLE)
+        set_light(sun, intensity=4.0, cast_shadows=True, mobility=unreal.ComponentMobility.STATIONARY)
     sky = spawn(unreal.SkyLight, (0, 0, 5000))
-    set_light(sky, intensity=1.2, real_time_capture=True, mobility=unreal.ComponentMobility.MOVABLE)
+    set_light(sky, intensity=1.2, real_time_capture=False, mobility=unreal.ComponentMobility.STATIONARY)
     spawn(unreal.SkyAtmosphere, (0, 0, 0))
     spawn(unreal.ExponentialHeightFog, (0, 0, 0))
     spawn(unreal.PlayerStart, (1400, -2000, 100))

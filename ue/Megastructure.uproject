@@ -32,6 +32,13 @@
 		{
 			"Name": "ALS",
 			"Enabled": true
+		},
+		{
+			"Name": "GPULightmass",
+			"Enabled": true,
+			"TargetAllowList": [
+				"Editor"
+			]
 		}
 	]
 }

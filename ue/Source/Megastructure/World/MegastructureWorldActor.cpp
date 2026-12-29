@@ -59,8 +59,11 @@ void AMegastructureWorldActor::BeginPlay()
 
 void AMegastructureWorldActor::ClearChunks()
 {
+	// 带 MegastructureStaticBody tag 的是 static_body.py 落盘的静态主体，
+	// 要留给 GPU Lightmass 烘焙结果，运行时不销毁。
+	static const FName StaticBodyTag(TEXT("MegastructureStaticBody"));
 	for (UHierarchicalInstancedStaticMeshComponent* C : ConcreteChunks)
-		if (IsValid(C)) C->DestroyComponent();
+		if (IsValid(C) && !C->ComponentHasTag(StaticBodyTag)) C->DestroyComponent();
 	for (UHierarchicalInstancedStaticMeshComponent* C : GrassChunks)
 		if (IsValid(C)) C->DestroyComponent();
 	ConcreteChunks.Reset();
@@ -138,7 +141,11 @@ void AMegastructureWorldActor::BuildWorld()
 		Chunks.FindOrAdd(Key).Add(It);
 	}
 	for (const TPair<FIntPoint, TArray<FMegastructureBoxItem>>& Pair : Chunks)
-		SpawnChunk(Pair.Value, Pair.Key, false, IsDetailChunk(Pair.Value));
+	{
+		// 主体已落盘时跳过；细节分块（窗格/竖肋/横带）仍运行时生成
+		if (bGenerateBodyAtRuntime || IsDetailChunk(Pair.Value))
+			SpawnChunk(Pair.Value, Pair.Key, false, IsDetailChunk(Pair.Value));
+	}
 
 	TArray<FMegastructureBoxItem> Grass;
 	EmitGrass(Grass);
