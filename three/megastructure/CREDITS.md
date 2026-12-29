@@ -1371,3 +1371,27 @@ ADD 混合并最后归一化，或干脆按骨骼最近距离 KNN 重算；导�
 注：`scripts/check-skin-weights.py` 对这份资产会报 FAIL，因为它只统计第一个 mesh
 primitive，而 VRM 是 8 skin / 多部件分蒙皮（首个部件是头部，权重集中到
 `J_Bip_C_Head` 属正常），该判据不适用于多 mesh 资产。
+
+## 角色改用模板 Player.tscn 原厂成套资源（用户否掉 VRM 二游链后）
+
+前面两套都错在「几何 / 动作 / 状态机来自不同套」：3000 几何 + 本地绑定 +
+巨构 `_sync_char_anim` 状态机，或 CC0 VRM + VRMA 重定向 + 巨构状态机。这次不再
+做任何拼接，直接用 selgesel 模板自带的 `player/Player.tscn`：
+
+- 角色 `assets/models/CombatPack.glb`（Mixamo「Alpha」人形，MIT 模板自带）：
+  65 骨 `mixamorig:*`、单 skin、`JOINTS_0/WEIGHTS_0`、13 段动作
+  （unarmed-idle/run/jump-up/loop/down/swim/dash/surge/crouch 等）。
+  `check-skin-weights.py`：top 7.04%、45/65 主导骨骼、质心 vs rest 中位偏差
+  **0.0037m**（比 3000 KNN 版 0.0211m、22 骨封套版 0.0528m 都好）。
+- `Player.tscn` 的 `Skin/AnimationTree`（RootState / OnGround / InAir / Jump /
+  Swimming 等 BlendTree 参数）由 `player/states/*.gd` 直接驱动，
+  角色、蒙皮、动作、状态机是**同一套原厂配套**，不存在跨套错配。
+
+`megastructure.gd` 的改动：`_tpc_spawn()` 不再隐藏 `Skin`；`_ready()` 在
+`_figure()` 之后把 `figure_root.visible = false`（巨构程序化人形 + 外部 GLB 主角
+隐藏，避免两套角色重叠）。`CHAR_URL` 仍指向 `walker.glb`，但其解析结果
+`sc` 只用于 `_spawn_npcs()` 的 `sc.duplicate(0)`，站街 NPC 仍是二游 VRM 外观。
+
+真机：白色 Mixamo 人形正常显示、无重叠、无破面；推满摇杆 HUD
+`run · 10.00 m/s · stick=1.00 · 30 fps`，截图可见标准跑步姿态（前腿支撑、
+后腿抬起、双臂摆动、身体前倾），即模板 `unarmed-run-loop` 由 AnimationTree 驱动。
