@@ -391,3 +391,29 @@ shader 出现 `TBasePassPSTDistanceFieldShadowsAndLightMapPolicyHQ` 与
 真机 `build/ue-ambient-device.png`：左侧主体墙面由纯黑变为中灰，
 能看清立面结构与竖肋/窗格层次，地面变亮且保留柔和明暗纹理。
 仍待做：`LightmassImportanceVolume`、SkyAtmosphere 的 isSky 天空网格。
+
+## 接入 Mover + Foothold-Core（开源 Traversal）
+
+用户要求换现成库覆盖 移动/攀爬/游泳/飞行，允许不用 ALS。调研结论：
+没有单一库全覆盖，但引擎自带 CMC `MOVE_Swimming`/`MOVE_Flying` 或 Mover
+`USwimmingMode`/`UFlyingMode` 已提供游泳与飞行，缺的只是 Traversal。
+选定 **引擎 Mover + Foothold-Core (MIT)** 开源组合（免费、立即可得）：
+mantle / ledge hang / ladders 作为 Mover movement mode，带预测/回滚/复制。
+
+- `ue/Plugins/FootholdCore/`（来自 `github.com/gregorik/Foothold-Core`，v0.1.1），
+  `FootholdCore.uplugin` 的 `EngineVersion` 5.8.0 → 6.0.0（否则 Editor 判不兼容跳过）。
+- `Megastructure.uproject` 启用 `Mover`（引擎 Experimental）与 `FootholdCore`。
+- **UE6 API 适配（一次编译通过）**：UE6 的 `FSimulationTickParams` 不再有
+  `MovingComps`，改由 `UMovementUtils::GetMovingComponentSet(Params.SimContext)` 返回
+  `FMovingComponentSet`。把 13 处 `Params.MovingComps` 机械替换并补齐
+  `MoveLibrary/MovementUtils.h` include；连锁的 `CommitHold` C2660 随之消失。
+  引擎自身 `AsyncFallingMode.cpp` 也是这个写法。
+- 验证：UBT `Result: Succeeded`；Editor 日志 `Mounting Project plugin
+  FootholdCore` + 加载 `UnrealEditor-Foothold.dll`；Python 可见
+  `FootholdMoverComponent` / `FootholdComponent` / `FootholdCharacter`。
+
+按 README 的 Quick start，真正启用能力还需给 Pawn 换上
+`UFootholdMoverComponent` + `UFootholdComponent`（替换当前 ALS 的 CMC 角色），
+并用 `Foothold.SpawnDemo` 生成练习场；动画姿态需从
+`UFootholdComponent::GetAnimData()` 自己接（Core 不含动画资产）。
+这一步属于架构变更，待与用户确认后执行。
