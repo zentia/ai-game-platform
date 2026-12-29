@@ -57,6 +57,11 @@ const PLAYER_R := 0.8             # 小人贴地碰撞半径（1.8m 高、肩宽
 # 主角沿用 _setup_char_anim 的三态状态机（clip 名 idle/walk/run）；坐骑无骨骼，
 # 挂到 mount_body 继承 _step_mount 的起伏。
 const CHAR_URL := "http://127.0.0.1:18082/megastructure/walker.glb"
+# 主角已由模板 Player.tscn（CombatPack 65 骨 + AnimationTree）接管。
+# walker.glb 是 CC0 VRM：511 骨、8 skin、29 贴图，解析后还要 sc.duplicate(0)
+# 生成 6 个站街 NPC，每个一棵 AnimationTree + 相位复制的 AnimationLibrary。
+# 只为主角以外的 NPC 付这份功耗不划算，默认关掉（--wb-vrm-npc 可恢复）。
+const VRM_NPC_CHAIN := false
 const MOUNT_URL := "http://127.0.0.1:18082/megastructure/megastructure-mount.glb"
 # 3000 混元生图产出的可平铺混凝土 PBR albedo（正交平扫、风化水痕、模板缝、气孔），
 # 本地做过无缝化与亮度归一，运行时替换 u_concrete；拉不到就保留程序噪声。
@@ -938,6 +943,9 @@ func _sync_outline_width() -> void:
 
 # 现成人物 GLB 异步加载：成功就替换程序化身体，失败/离线保留程序化人形。
 func _load_character() -> void:
+	if not VRM_NPC_CHAIN and "--wb-vrm-npc" not in OS.get_cmdline_user_args():
+		print("[megastructure-char] VRM NPC chain off (thermal), skip walker.glb")
+		return
 	var req := HTTPRequest.new()
 	req.timeout = 8.0
 	# 默认逐帧轮询一次只收 64KB，软件渲染/低帧率时 3MB 要几十帧；
@@ -3134,7 +3142,7 @@ func _camera_and_hud() -> void:
 	# 片元着色与带宽约降 44%，是移动端降温最有效的一刀。
 	var vp3d := get_viewport()
 	vp3d.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
-	vp3d.scaling_3d_scale = 0.75
+	vp3d.scaling_3d_scale = 0.65
 	cam = tpc_camera if tpc_camera != null else Camera3D.new()
 	cam.fov = 58.0
 	cam.far = 6500.0
@@ -3539,7 +3547,7 @@ func _ready() -> void:
 	_load_tree()
 	fps_t0 = Time.get_ticks_msec()
 	print("[megastructure-vulkan] ready segs=%d duration=%.0f" % [SEG, DURATION])
-	print("[megastructure-perf] scale3d=0.75 shadow=2splits/60m glow=off kit=15 tex=1k clouds=1/3")
+	print("[megastructure-perf] scale3d=0.65 shadow=2splits/60m glow=off kit=15 tex=1k clouds=1/3")
 
 # Xvfb 自检没有可用的触摸注入，用 -- --wb-stick=left|look 走**完整输入链路**
 # （_stick_press / _apply_stick / _stick_drag），不再直接改 stick_l 绕过输入处理。
@@ -3639,8 +3647,9 @@ func _process(delta: float) -> void:
 		_stick_drag(-1, look_last + Vector2(look_auto * delta, 0.0))
 	_step_player(delta)
 	_apply_camera()
-	_pose_figure()
-	_sync_outline_width()
+	if figure_root == null or figure_root.visible:
+		_pose_figure()
+		_sync_outline_width()
 	_pose_clouds()
 	_update_halos()
 	_step_npcs(delta)
