@@ -2283,10 +2283,6 @@ func _step_player(delta: float) -> void:
 		return
 	var before := figure_pos
 	figure_pos = tpc_player.global_position
-	if frame % 60 == 0:
-		print("[megastructure-tpc] pos=(%.1f, %.1f, %.1f) vel=(%.1f, %.1f, %.1f)" % [
-			figure_pos.x, figure_pos.y, figure_pos.z,
-			tpc_player.velocity.x, tpc_player.velocity.y, tpc_player.velocity.z])
 	# 模板 Running.gd 把目标速度写进 horizontal_velocity（10 / sprint 14 m/s），
 	# 直接读它比在 30fps _process 里差分 60fps 物理位移准得多，步频才不会滑步。
 	var hv: Vector3 = tpc_player.get("horizontal_velocity")

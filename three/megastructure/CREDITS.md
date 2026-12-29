@@ -1395,3 +1395,16 @@ primitive，而 VRM 是 8 skin / 多部件分蒙皮（首个部件是头部，�
 真机：白色 Mixamo 人形正常显示、无重叠、无破面；推满摇杆 HUD
 `run · 10.00 m/s · stick=1.00 · 30 fps`，截图可见标准跑步姿态（前腿支撑、
 后腿抬起、双臂摆动、身体前倾），即模板 `unarmed-run-loop` 由 AnimationTree 驱动。
+
+## 建筑物理碰撞（模板角色不再穿墙）
+
+模板 `Player.tscn` 是 `CharacterBody3D + move_and_slide()`，而巨构建筑只有
+MultiMesh 视觉网格，旧的 `_blocked()` 手写判定也不再被控制器调用，所以会穿墙。
+`_build_blockers()` 的 3 个矩形各补 `h`（无限墙 14m、主巨构 900m、小车 1.5m），
+`_tpc_colliders()` 按同一批矩形生成 `StaticBody3D + BoxShape3D`
+（layer=1 / mask=0，盒底对齐地面顶面 y=-0.1），在 `_build_blockers()` 之后调用。
+
+真机验证：日志 `[megastructure-tpc] building colliders=3`；持续朝墙推摇杆，
+位置从 z=-41.5 走到 **z=-59.8 停住**（墙 z0=-60，胶囊半径约 0.2），
+`vel.z` 被清零、`vel.x=-2.0` 保留 → 沿墙滑行 x -29.6→-38.0，
+松手后 vel=(0,0,0)。碰撞与沿墙滑动都正常。
