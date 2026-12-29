@@ -1,0 +1,84 @@
+{
+  "source": "https://space.bilibili.com/273460306/upload/video",
+  "up": "巨构AI",
+  "mid": 273460306,
+  "scope": "6 个合集/系列（投稿 169：视频 163、图文 6、音频 0）",
+  "generator": "3000 / Hunyuan3D v3.6 单图生几何（每个合集封面 → 一份 glb 白模）",
+  "eras": [
+    {
+      "id": "immersive",
+      "title": "合集·沉浸式体验",
+      "videos": 2,
+      "level": "L_Immersive",
+      "cover": "https://i1.hdslb.com/bfs/archive/379a39acbc35323d60270a6443ba38aa6f1c3715.jpg",
+      "glb": "immersive.glb",
+      "palette": [0.36, 0.42, 0.52],
+      "representative": [
+        "巨构漫游丨我把静态图做成了能走进去的巨构世界【B站AI创造公开赛】",
+        "自由探索巨构世界丨巨构漫游【B站AI创造公开赛】"
+      ]
+    },
+    {
+      "id": "concrete",
+      "title": "合集·砼核纪元",
+      "videos": 102,
+      "level": "L_ConcreteEra",
+      "cover": "https://i1.hdslb.com/bfs/archive/41c99a79bcc43c0e1bd212bfdcd57a9c18af56a4.jpg",
+      "glb": "concrete.glb",
+      "palette": [0.42, 0.43, 0.45],
+      "representative": [
+        "巨构AI:混凝土潮汐", "巨构AI：无人应答",
+        "巨构AI:烈日永照的黄金乡.光界边缘", "白昼穹顶和永夜巨墙"
+      ]
+    },
+    {
+      "id": "tiunque",
+      "title": "合集·天阙纪元",
+      "videos": 21,
+      "level": "L_TianqueEra",
+      "cover": "https://i1.hdslb.com/bfs/archive/0e115e7d47cee4c5bf7748dbc11f6b0b9ca86eb2.jpg",
+      "glb": "tiunque.glb",
+      "palette": [0.28, 0.45, 0.52],
+      "representative": [
+        "巨构AI:如果道教可以成仙", "巨构：行深般若【天阙纪元】", "巨构：山海须弥"
+      ]
+    },
+    {
+      "id": "starsea",
+      "title": "合集·星海纪元",
+      "videos": 16,
+      "level": "L_StarseaEra",
+      "cover": "https://i1.hdslb.com/bfs/archive/704d7e88bf263b9a3402c7306e5148c195213067.jpg",
+      "glb": "starsea.glb",
+      "palette": [0.12, 0.18, 0.36],
+      "representative": [
+        "巨构：永不到达的迁徙.钢铁漂流", "巨构：星际穿越", "巨构：遗失的故乡"
+      ]
+    },
+    {
+      "id": "dreamcore",
+      "title": "合集·梦核档案",
+      "videos": 15,
+      "level": "L_Dreamcore",
+      "cover": "https://i1.hdslb.com/bfs/archive/41645f6b717fbcb2b7deb5b4e6b3e6855d29fe07.jpg",
+      "glb": "dreamcore.glb",
+      "palette": [0.40, 0.46, 0.62],
+      "representative": [
+        "巨构：潮汐失语", "巨构：沉溺深蓝丨一场水下幻觉【梦核档案】",
+        "巨构：一场找不到教室的梦 · 梦核档案"
+      ]
+    },
+    {
+      "id": "honghuang",
+      "title": "合集·洪荒纪元",
+      "videos": 4,
+      "level": "L_HonghuangEra",
+      "cover": "https://i1.hdslb.com/bfs/archive/f3099d2cd0fc9a8c52fa73ae79835fe4ee3fc6c7.jpg",
+      "glb": "honghuang.glb",
+      "palette": [0.46, 0.30, 0.22],
+      "representative": [
+        "巨构:未竟的征途", "巨构AI:远古巨物残响", "泰坦的余温丨魔兽异世界巨构【洪荒纪元】"
+      ]
+    }
+  ]
+}

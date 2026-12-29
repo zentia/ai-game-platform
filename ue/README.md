@@ -60,3 +60,27 @@ E:\Engine\UnrealEngine\Engine\Build\BatchFiles\RunUAT.bat BuildCookRun ^
   尚不存在，Editor 首次启动需创建。
 - Android 打包还需 UE6 的 Android SDK/NDK 工具链（定制引擎 `AndroidPlayer` 那套不适用）。
 - 热重载语义：UE pak/DataAsset 可热更资源，C++ 逻辑仍需发版。
+
+## B 站投稿 → 场景（6 个纪元）
+
+来源：B 站「巨构AI」`https://space.bilibili.com/273460306/upload/video`
+（投稿 169：视频 163、图文 6、音频 0；粉丝 94.5 万；合集和系列 6）。
+未登录时 B 站 space API 会 `-799/-352/-403/HTTP 412` 风控，视频列表拿不到；
+主页/合集页能渲染出 6 个合集卡片，因此按用户选择先做这 6 个主题
+（合计 160 个视频，3 个不属于任何合集）。
+
+- `Config/SceneCatalog.json`：6 个纪元的合集名、视频数、封面 URL、代表视频、
+  UE 关卡名、配色（用作程序化巨构参数变体）与 AI 产物文件名：
+  `immersive`(2)、`concrete` 砼核纪元(102)、`tiunque` 天阙纪元(21)、
+  `starsea` 星海纪元(16)、`dreamcore` 梦核档案(15)、`honghuang` 洪荒纪元(4)。
+- `scripts/stage-bili-eras.py`：读 catalog → 下载封面到 `build/era/` →
+  用 3000 混元3D v3.6 单图生几何产出 `build/era/<id>.glb`，已有产物会跳过。
+  ```bash
+  python scripts/stage-bili-eras.py                 # 全部 6 个
+  python scripts/stage-bili-eras.py --only=concrete # 只做砼核纪元
+  ```
+  实测每个消耗 4.5 算力点、约 2 分钟、产出约 1MB 白模 glb（150 点足够）。
+
+产物是 `Geometry` 白模（无 PBR 贴图），UE6 侧需在 Editor 里把 glb/fbx 导入为
+StaticMesh，再按 `SceneCatalog.json` 的 `level`/`palette` 生成对应关卡；
+`MegastructureWorldActor` 的 HISM 程序化巨构参数可直接按 palette 变体切换。
