@@ -47,6 +47,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Megastructure|Era")
 	FString ActiveEraId = TEXT("concrete");
 
+	/** 主材质需读 PerInstanceCustomData（HISM 的 3 个实例色 float）。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Megastructure")
+	TObjectPtr<UMaterialInterface> ConcreteMaterial;
+
 	UFUNCTION(BlueprintCallable, Category = "Megastructure")
 	void BuildWorld();
 
@@ -66,9 +70,6 @@ private:
 
 	UPROPERTY()
 	TObjectPtr<UStaticMesh> CubeMesh;
-
-	UPROPERTY()
-	TObjectPtr<UMaterialInterface> ConcreteMaterial;
 
 	/** 当前纪元配色，乘到每个实例的 PerInstanceCustomData 颜色上。 */
 	FLinearColor EraPalette = FLinearColor::White;
