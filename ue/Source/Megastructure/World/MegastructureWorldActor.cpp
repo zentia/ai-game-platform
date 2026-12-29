@@ -1,8 +1,13 @@
 #include "MegastructureWorldActor.h"
 
 #include "Components/HierarchicalInstancedStaticMeshComponent.h"
+#include "Dom/JsonObject.h"
 #include "Engine/StaticMesh.h"
 #include "Materials/MaterialInterface.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
+#include "Serialization/JsonReader.h"
+#include "Serialization/JsonSerializer.h"
 #include "UObject/ConstructorHelpers.h"
 
 namespace
@@ -37,7 +42,62 @@ AMegastructureWorldActor::AMegastructureWorldActor()
 void AMegastructureWorldActor::BeginPlay()
 {
 	Super::BeginPlay();
+	ApplyEra(ActiveEraId);
+}
+
+void AMegastructureWorldActor::ClearChunks()
+{
+	for (UHierarchicalInstancedStaticMeshComponent* C : ConcreteChunks)
+		if (IsValid(C)) C->DestroyComponent();
+	for (UHierarchicalInstancedStaticMeshComponent* C : GrassChunks)
+		if (IsValid(C)) C->DestroyComponent();
+	ConcreteChunks.Reset();
+	GrassChunks.Reset();
+}
+
+bool AMegastructureWorldActor::LoadEraPalette()
+{
+	const FString Path = FPaths::Combine(FPaths::ProjectConfigDir(), TEXT("SceneCatalog.json"));
+	FString Json;
+	if (!FFileHelper::LoadFileToString(Json, *Path)) return false;
+	TSharedPtr<FJsonObject> Root;
+	const TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(Json);
+	if (!FJsonSerializer::Deserialize(Reader, Root) || !Root.IsValid()) return false;
+	const TArray<TSharedPtr<FJsonValue>>* Eras = nullptr;
+	if (!Root->TryGetArrayField(TEXT("eras"), Eras) || !Eras) return false;
+	for (const TSharedPtr<FJsonValue>& V : *Eras)
+	{
+		const TSharedPtr<FJsonObject> O = V.IsValid() ? V->AsObject() : nullptr;
+		if (!O.IsValid() || O->GetStringField(TEXT("id")) != ActiveEraId) continue;
+		const TArray<TSharedPtr<FJsonValue>>* Pal = nullptr;
+		if (!O->TryGetArrayField(TEXT("palette"), Pal) || !Pal || Pal->Num() < 3) return false;
+		EraPalette = FLinearColor(
+			(*Pal)[0]->AsNumber(), (*Pal)[1]->AsNumber(), (*Pal)[2]->AsNumber(), 1.f);
+		return true;
+	}
+	return false;
+}
+
+void AMegastructureWorldActor::ApplyEra(const FString& EraId)
+{
+	ActiveEraId = EraId;
+	if (!LoadEraPalette())
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[megastructure] era '%s' not in SceneCatalog.json, keep concrete palette"), *EraId);
+		EraPalette = FLinearColor(0.42f, 0.43f, 0.45f, 1.f);
+	}
+	ClearChunks();
 	BuildWorld();
+}
+
+/** 细节分块：分块内平均盒体较小（窗格/竖肋/凹廊横带），可远距离剔除。 */
+bool AMegastructureWorldActor::IsDetailChunk(const TArray<FMegastructureBoxItem>& Items)
+{
+	if (Items.IsEmpty()) return false;
+	double Sum = 0.0;
+	for (const FMegastructureBoxItem& It : Items)
+		Sum += It.Scale.X * It.Scale.Y * It.Scale.Z;
+	return (Sum / Items.Num()) < 1.0e10; // 窗格/横带/竖肋量级，主体与墙远大于此
 }
 
 void AMegastructureWorldActor::BuildWorld()
@@ -59,7 +119,7 @@ void AMegastructureWorldActor::BuildWorld()
 		Chunks.FindOrAdd(Key).Add(It);
 	}
 	for (const TPair<FIntPoint, TArray<FMegastructureBoxItem>>& Pair : Chunks)
-		SpawnChunk(Pair.Value, Pair.Key, false);
+		SpawnChunk(Pair.Value, Pair.Key, false, IsDetailChunk(Pair.Value));
 
 	TArray<FMegastructureBoxItem> Grass;
 	EmitGrass(Grass);
@@ -71,14 +131,14 @@ void AMegastructureWorldActor::BuildWorld()
 		GrassChunkMap.FindOrAdd(Key).Add(It);
 	}
 	for (const TPair<FIntPoint, TArray<FMegastructureBoxItem>>& Pair : GrassChunkMap)
-		SpawnChunk(Pair.Value, Pair.Key, true);
+		SpawnChunk(Pair.Value, Pair.Key, true, false);
 
 	UE_LOG(LogTemp, Log, TEXT("[megastructure] world built: %d concrete, %d grass, %d HISM chunks"),
 		Concrete.Num(), Grass.Num(), ConcreteChunks.Num() + GrassChunks.Num());
 }
 
 void AMegastructureWorldActor::SpawnChunk(const TArray<FMegastructureBoxItem>& Items, const FIntPoint& Key,
-	bool bGrass)
+	bool bGrass, bool bDetail)
 {
 	if (Items.IsEmpty()) return;
 	auto* Hism = NewObject<UHierarchicalInstancedStaticMeshComponent>(this);
@@ -87,7 +147,10 @@ void AMegastructureWorldActor::SpawnChunk(const TArray<FMegastructureBoxItem>& I
 	if (ConcreteMaterial) Hism->SetMaterial(0, ConcreteMaterial);
 	Hism->NumCustomDataFloats = 3; // material 用 PerInstanceCustomData 节点读 RGB
 	Hism->SetCollisionEnabled(bGrass ? ECollisionEnabled::NoCollision : ECollisionEnabled::QueryAndPhysics);
-	Hism->SetCullDistances(0, bGrass ? GrassCullDistance : 0.f);
+	// 主体是天然遮挡体，参与硬件遮挡查询；草与细节分块不作为遮挡体。
+	Hism->bUseAsOccluder = !bGrass && !bDetail;
+	const float EndCull = bGrass ? GrassCullDistance : (bDetail ? DetailCullDistance : 0.f);
+	Hism->SetCullDistances(0, EndCull);
 	Hism->bUseAsyncBuildingTree = true;
 	AddInstanceComponent(Hism);
 	Hism->RegisterComponent();
@@ -99,9 +162,12 @@ void AMegastructureWorldActor::SpawnChunk(const TArray<FMegastructureBoxItem>& I
 		const int32 Idx = Hism->AddInstance(Xf, /*bWorldSpace=*/true);
 		if (Idx != INDEX_NONE)
 		{
-			Hism->SetCustomDataValue(Idx, 0, It.Color.R, false);
-			Hism->SetCustomDataValue(Idx, 1, It.Color.G, false);
-			Hism->SetCustomDataValue(Idx, 2, It.Color.B, true);
+			// 6 个纪元只换 palette 参数，不换材质，避免 shader permutation 膨胀
+			const FLinearColor C(It.Color.R * EraPalette.R,
+				It.Color.G * EraPalette.G, It.Color.B * EraPalette.B, 1.f);
+			Hism->SetCustomDataValue(Idx, 0, C.R, false);
+			Hism->SetCustomDataValue(Idx, 1, C.G, false);
+			Hism->SetCustomDataValue(Idx, 2, C.B, true);
 		}
 	}
 	(bGrass ? GrassChunks : ConcreteChunks).Add(Hism);

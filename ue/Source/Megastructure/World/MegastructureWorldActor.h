@@ -32,15 +32,27 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Megastructure")
 	float ChunkSize = 10000.f; // UE 单位为 cm
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Megastructure")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Megastructure|Culling")
 	float GrassCullDistance = 12000.f;
+
+	/** 窗格/竖肋/横带等细节分块的剔除距离；主体与无限墙只靠视锥/遮挡剔除。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Megastructure|Culling")
+	float DetailCullDistance = 25000.f;
 
 	/** 只给与玩家站立高度带相交的实例建碰撞（Godot 版 248 个 box 的同一规则）。 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Megastructure")
 	bool bBuildFineGrainedCollision = true;
 
+	/** Config/SceneCatalog.json 里的纪元 id；切纪元只换参数与实例色，不换材质。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Megastructure|Era")
+	FString ActiveEraId = TEXT("concrete");
+
 	UFUNCTION(BlueprintCallable, Category = "Megastructure")
 	void BuildWorld();
+
+	/** 读 SceneCatalog.json 取该纪元的 palette，销毁旧 HISM 后按新参数重建。 */
+	UFUNCTION(BlueprintCallable, Category = "Megastructure|Era")
+	void ApplyEra(const FString& EraId);
 
 protected:
 	virtual void BeginPlay() override;
@@ -58,11 +70,18 @@ private:
 	UPROPERTY()
 	TObjectPtr<UMaterialInterface> ConcreteMaterial;
 
+	/** 当前纪元配色，乘到每个实例的 PerInstanceCustomData 颜色上。 */
+	FLinearColor EraPalette = FLinearColor::White;
+
+	void ClearChunks();
+	bool LoadEraPalette();
+	static bool IsDetailChunk(const TArray<FMegastructureBoxItem>& Items);
+
 	void EmitMegastructure(TArray<FMegastructureBoxItem>& Items);
 	void EmitArc(TArray<FMegastructureBoxItem>& Items);
 	void EmitWall(TArray<FMegastructureBoxItem>& Items);
 	void EmitGround(TArray<FMegastructureBoxItem>& Items);
 	void EmitGrass(TArray<FMegastructureBoxItem>& Items);
 	void SpawnChunk(const TArray<FMegastructureBoxItem>& Items, const FIntPoint& Key,
-		bool bGrass, const TArray<FMegastructureBoxItem>* BandItems = nullptr);
+		bool bGrass, bool bDetail);
 };

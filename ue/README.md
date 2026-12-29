@@ -84,3 +84,34 @@ E:\Engine\UnrealEngine\Engine\Build\BatchFiles\RunUAT.bat BuildCookRun ^
 产物是 `Geometry` 白模（无 PBR 贴图），UE6 侧需在 Editor 里把 glb/fbx 导入为
 StaticMesh，再按 `SceneCatalog.json` 的 `level`/`palette` 生成对应关卡；
 `MegastructureWorldActor` 的 HISM 程序化巨构参数可直接按 palette 变体切换。
+
+## 渲染管线（按项目约束落地）
+
+UE 官方移动端功能矩阵确认：移动渲染器（Forward/Deferred）**不支持** Nanite、
+虚拟阴影贴图、Lumen GI；Lumen 仅在「桌面渲染器 + Android Vulkan SM5」上作为
+实验性功能提供给高端机，官方不建议用于发布项目。因此：
+
+- `Config/DefaultEngine.ini`：默认关闭 `r.Nanite` / `r.Lumen` / `r.Shadow.Virtual`，
+  走 `r.Mobile.ShadingPath=0`（移动前向 + 预计算光照，对应巨构静态混凝土 +
+  世界空间烘焙光照图）；开 `r.AllowOcclusionQueries`、纹理流送/虚拟纹理、
+  2 级 CSM、手动曝光；Android 打开 Vulkan。
+- `Config/DefaultDeviceProfiles.ini`：`Android_Megastructure_Low`（ES3.2 低档，
+  r.ScreenPercentage=70、sg.*=1）、`Android_Megastructure_High`
+  （BaseProfileName=Android_Vulkan_SM5，sg.*=2）、`Megastructure_Desktop`
+  （桌面/编辑器轨才开 Nanite + Lumen + VSM）。
+- `World/MegastructureWorldActor`：HISM 按 XZ 100m 分块；主体分块设
+  `bUseAsOccluder=true` 参与硬件遮挡查询；草 `GrassCullDistance=12000cm`、
+  细节分块（窗格/竖肋/横带，按分块平均体积识别）`DetailCullDistance=25000cm`，
+  主体与无限墙只靠视锥/遮挡剔除。
+- `ApplyEra(EraId)`：读 `Config/SceneCatalog.json` 取该纪元 `palette`，
+  销毁旧 HISM 后按新配色重建；实例色写进 `PerInstanceCustomData`，
+  6 个纪元只换参数不换材质，避免 shader permutation 膨胀。
+  关卡级流式加载（World Partition / Data Layers / Level Streaming）与
+  预计算可视性体积、HLOD 仍需 UnrealEditor 里配置。
+- 后期：移动轨用一个 PostProcessMaterial 合并标准 Bloom / 色差 / 暗角 /
+  letterbox（移动端支持后期处理材质，但不支持卷积 Bloom、动态模糊、胶片颗粒）。
+
+验收指标：30fps 上限、GPU frame time、draw call、`stat initviews` 的被遮挡/
+视锥剔除实例数、`stat scenerendering` 三角形吞吐，以及电池温度与 Godot 版
+（41°C / 33% CPU）对照。核心硬指标：视野内 HISM 提交实例数远小于生成总数
+（约 3800 盒 + 8000 草），否则说明剔除链没生效。
