@@ -305,3 +305,27 @@ ALS 的 `AAlsCharacter::GetViewRotation()` 返回 `ViewState.Rotation`，
 toolchain`：VS2026 BuildTools 的
 `VC/Tools/MSVC/14.50.35717/bin` 被改名成 `bin.disabled_by_wineditor_fallback`
 导致 UBT 找不到 `cl.exe`；把目录改回 `bin` 即恢复（cl.exe 版本 19.50.35741.0）。
+
+## 镜头旋转改走 ALS 插件的输入链
+
+用户反馈"镜头旋转是你自己写的吗？用的不舒服。插件没有提供这个功能吗"：
+第一版确实是自己写的线性 `SetControlRotation` 累加，绕开了插件。
+ALS 提供的是**资产与相机组件，不是开箱即用的输入绑定**：
+- `IA_Als_Look`（`Axis2D`，自带 `InputModifierScaleByDeltaTime`，帧率无关）、
+  `IA_Als_LookMouse`（Mouse2D）；`IMC_Als_Default` 把 `Gamepad_Right2D` 映射到 `IA_Als_Look`。
+- `UAlsCameraComponent`（肩位切换、pivot lag、遮挡 trace、FOV 曲线）从
+  `AAlsCharacter::GetViewRotation()` 取朝向，`RefreshView()` 再读 ControlRotation。
+- 插件 C++ 里没有 `SetupPlayerInputComponent`/`BindAction`，`B_Als_Character`
+  只引用这些资产，绑定在示例项目侧。
+
+现在 `MegastructurePlayerController` 加载 `IA_Als_Look`，在 `SetupInputComponent`
+里 `BindAction(Triggered -> OnAlsLook)`；右摇杆的 Axis2D 用
+`UEnhancedInputLocalPlayerSubsystem::InjectInputForAction` 注入，让插件的
+`InputModifierScaleByDeltaTime` 先跑一遍，`OnAlsLook` 再加
+`LookDeadZone=0.08` 死区与 `Pow(Mag,1.4)` 非线性响应，最后写 ControlRotation
+（ALS 的 RefreshView 需要它）。`LookSpeed=180` 可在编辑器里调。
+IA 加载失败时回退到原来的直接累加。
+
+真机验证：`look=(0.51,0.00)` 时巨构立面转出画面
+（`build/ue-alslook-before.png` → `build/ue-alslook-after.png`），
+UBT `Result: Succeeded`、UAT `ExitCode=0`。

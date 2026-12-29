@@ -1,8 +1,11 @@
 #include "MegastructurePlayerController.h"
 #include "Blueprint/UserWidget.h"
 #include "GameFramework/Character.h"
+#include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
 #include "Engine/LocalPlayer.h"
+#include "InputAction.h"
+#include "InputActionValue.h"
 #include "InputMappingContext.h"
 #include "UObject/ConstructorHelpers.h"
 
@@ -18,6 +21,10 @@ AMegastructurePlayerController::AMegastructurePlayerController()
 	static ConstructorHelpers::FObjectFinder<UInputMappingContext> AlsIMC(
 		TEXT("/ALS/ALS/Data/Input/IMC_Als_Default.IMC_Als_Default"));
 	if (AlsIMC.Succeeded()) DefaultMappingContexts.Add(AlsIMC.Object);
+
+	static ConstructorHelpers::FObjectFinder<UInputAction> LookIA(
+		TEXT("/ALS/ALS/Data/Input/IA_Als_Look.IA_Als_Look"));
+	if (LookIA.Succeeded()) AlsLookAction = LookIA.Object;
 
 	static ConstructorHelpers::FClassFinder<UUserWidget> TouchWidget(
 		TEXT("/Game/Input/Touch/UI_TouchSimple"));
@@ -52,6 +59,25 @@ void AMegastructurePlayerController::SetupInputComponent()
 		for (UInputMappingContext* Ctx : DefaultMappingContexts)
 			if (Ctx) Sub->AddMappingContext(Ctx, 0);
 	}
+	if (UEnhancedInputComponent* E = Cast<UEnhancedInputComponent>(InputComponent))
+	{
+		if (AlsLookAction)
+			E->BindAction(AlsLookAction, ETriggerEvent::Triggered, this, &AMegastructurePlayerController::OnAlsLook);
+	}
+}
+
+void AMegastructurePlayerController::OnAlsLook(const FInputActionValue& Value)
+{
+	// IA_Als_Look 自带 InputModifierScaleByDeltaTime，这里的 Value 已按帧间隔缩放。
+	FVector2D V = Value.Get<FVector2D>();
+	const float Mag = V.Size();
+	if (Mag < LookDeadZone) return;
+	// 非线性响应：小位移更精细，满偏更快
+	V = V.GetSafeNormal() * FMath::Pow(Mag, 1.4f);
+	FRotator R = GetControlRotation();
+	R.Yaw += V.X * LookSpeed;
+	R.Pitch = FMath::Clamp(R.Pitch - V.Y * LookSpeed, -80.f, 80.f);
+	SetControlRotation(R);
 }
 
 void AMegastructurePlayerController::PlayerTick(float DeltaTime)
@@ -119,13 +145,24 @@ void AMegastructurePlayerController::PlayerTick(float DeltaTime)
 		else
 		{
 			LookAxis = Axis;
-			// AddControllerYawInput 累积到 RotationInput，可能在下一帧的
-			// ProcessPlayerInput 里被清掉；ALS 的 RefreshView 直接读 GetViewRotation，
-			// 所以这里直接写 ControlRotation（度/秒，按帧间隔）。
-			FRotator R = GetControlRotation();
-			R.Yaw += Axis.X * LookSpeed * DeltaTime;
-			R.Pitch = FMath::Clamp(R.Pitch - Axis.Y * LookSpeed * DeltaTime, -80.f, 80.f);
-			SetControlRotation(R);
+			// 走 ALS 的 IA_Als_Look 输入链：注入的 Axis2D 会经过插件自带的
+			// InputModifierScaleByDeltaTime，再由 OnAlsLook 绑定消费。
+			if (AlsLookAction)
+			{
+				if (UEnhancedInputLocalPlayerSubsystem* Sub =
+					ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(GetLocalPlayer()))
+				{
+					Sub->InjectInputForAction(AlsLookAction,
+						FInputActionValue(FVector2D(Axis.X, -Axis.Y)), {}, {});
+				}
+			}
+			else
+			{
+				FRotator R = GetControlRotation();
+				R.Yaw += Axis.X * LookSpeed * DeltaTime;
+				R.Pitch = FMath::Clamp(R.Pitch - Axis.Y * LookSpeed * DeltaTime, -80.f, 80.f);
+				SetControlRotation(R);
+			}
 		}
 	}
 

@@ -4,6 +4,8 @@
 #include "MegastructurePlayerController.generated.h"
 
 class UInputMappingContext;
+class UInputAction;
+struct FInputActionValue;
 class UUserWidget;
 
 /**
@@ -21,6 +23,9 @@ public:
 	virtual void SetupInputComponent() override;
 	virtual void PlayerTick(float DeltaTime) override;
 
+protected:
+	void OnAlsLook(const FInputActionValue& Value);
+
 	UPROPERTY(EditAnywhere, Category="Input") TArray<TObjectPtr<UInputMappingContext>> DefaultMappingContexts;
 	UPROPERTY(EditAnywhere, Category="Input") TSubclassOf<UUserWidget> MobileControlsWidgetClass;
 	UPROPERTY() TObjectPtr<UUserWidget> MobileControlsWidget;
@@ -28,8 +33,12 @@ public:
 	/** 摇杆满偏对应的屏幕像素半径。 */
 	UPROPERTY(EditAnywhere, Category="Input") float StickRadius = 160.f;
 
-	/** 右摇杆满偏时的视角角速度（度/秒）。 */
+	/** ALS 的 IA_Als_Look（Axis2D + InputModifierScaleByDeltaTime）。 */
+	UPROPERTY(EditAnywhere, Category="Input") TObjectPtr<UInputAction> AlsLookAction;
+	/** 注入 IA_Als_Look 后的视角灵敏度（度/秒，modifier 已按 DeltaTime 缩放）。 */
 	UPROPERTY(EditAnywhere, Category="Input") float LookSpeed = 180.f;
+	/** 摇杆中心死区，消除微小漂移。 */
+	UPROPERTY(EditAnywhere, Category="Input") float LookDeadZone = 0.08f;
 
 private:
 	struct FStick
