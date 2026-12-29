@@ -1318,3 +1318,31 @@ ADD 混合并最后归一化，或干脆按骨骼最近距离 KNN 重算；导�
 
 修后真机状态序列：`idle -> walk speed=2.78` → `walk -> run speed=6.07`
 → `run -> idle`，不再起步误跳。
+
+## 绑定修复完成：KNN 重算权重（自检 PASS 后上线）
+
+修复路径与结果：
+1. `scripts/blender-skin-from-template.py` 改为只从主体 donor（body_mesh，79 groups）
+   迁一次 Data Transfer，避免 head_mesh 覆盖 → 产物从 head 99.15% 降到 48.73%，
+   但 `check-skin-weights.py` 加入「权重点质心 vs 骨骼 rest 位置」判据后仍 FAIL
+   （中位偏差 0.5482m）：donor 表面覆盖不到 3000 角色的头发/裙摆，最近面插值
+   把它们绑到肩颈等错误区域。
+2. 新增 `scripts/rebuild-skin-knn.py`：骨骼全局位置由 inverseBindMatrices 求逆
+   （glTF MAT4 列主序需转置），按顶点到骨骼 rest 位置的高斯软权重取 top4，
+   直接在 glb 二进制层改写 JOINTS_0/WEIGHTS_0，保留已验证的骨架空间/动画轨道/贴图。
+   骨架无关，人形/多足都能用。
+3. `scripts/replace-skin-weights.py` 验证了两份 glb 顶点顺序一致（归一化逐点距离
+   0.00013）、骨骼名称集合一致，为按名称重映射 JOINTS_0 提供了依据。
+
+强判据三方对比（`check-skin-weights.py`）：
+| 资产 | top 骨骼占比 | 主导骨骼 | 质心 vs rest 中位偏差 | 结论 |
+| --- | --- | --- | --- | --- |
+| 旧 79 骨动画库版 | head 99.15% | 18/79 | 0.3454m | FAIL |
+| 只迁 body_mesh 版 | head 48.73% | 42/79 | 0.5482m | FAIL |
+| 22 骨封套版 | Spine2 10.26% | 22/22 | 0.0528m | PASS |
+| **KNN 79 骨版（上线）** | twist_p_01 10.25% | 53/79 | **0.0211m** | **PASS** |
+
+真机：`[megastructure-char] bind height=1.0230 scale=1.76 ... bones=79 clips=5`，
+角色外观完整、无破面，状态序列 `idle -> walk -> run -> idle`，30fps。
+剩余未做：单骨骼旋转隔离测试、run clip 手脚末端轨迹与 10m/s 位移的定量复核
+（自检脚本末尾已标注这两项）。
