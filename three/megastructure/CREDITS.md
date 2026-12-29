@@ -1279,11 +1279,24 @@ VISVISE 回传 FBX 只有骨架 + action。Bone Heat（ARMATURE_AUTO）对这个
    空间比例烘焙放大（不动 edit_bones），glb 的 POSITION 高度就是 1.023m，
    Godot 动态缩放算出 1.76，与 `CHAR_SCALE` 同量级。
 
-**已上线**：`megastructure-character.glb`（25.5MB，79 骨、5 clips、
-`JOINTS_0/WEIGHTS_0`、单 skin、3 张 1K 贴图）。真机
-`[megastructure-char] bind height=1.0230 scale=1.76 ... bones=79 clips=5`，
-粉发/白外套/深蓝裙/白靴外观完整、描边正常，摇杆推满时
-`idle -> jump -> run` 且手臂/腿/裙摆明显摆动，30fps，无破面。
+**判定错误与回退（用户追问「蒙皮的绑定你是如何判定是正确的」）**：
+之前只用了结构完整性 + 可见性作判据（顶点有权重、权重和=1、单 skin、
+动画轨道骨骼名匹配、外观无破面、姿态在变），这些**不能判定绑定语义正确**。
+新增 `scripts/check-skin-weights.py` 按「主导骨骼分布 + 权重点质心 vs 骨骼
+rest 位置」判定，对 79 骨动画库版实测：`head` 主导 **99.15%**（288970/291456）
+顶点、只有 18/79 根骨骼被用作主导骨骼、head 总权重 216324 → **FAIL**；
+对照 22 骨封套版最高 `Spine2` 仅 10.26% → **PASS**。也就是说 79 骨版的动画
+其实是整块网格跟着头骨动，之前截图里的「手臂/腿摆动」是整体倾斜的错觉。
+
+根因：`scripts/blender-skin-from-template.py` 对 5 个 donor mesh 逐个
+`modifier_apply` Data Transfer，`layers_vgroup_select_dst='NAME'` +
+`layers_vgroup_select_src='ALL'` 让后导入的小 donor（head_mesh）把权重覆盖到
+全身。修法：只从主体 donor（body_mesh，79 vgroups）迁一次，其余 donor 用
+ADD 混合并最后归一化，或干脆按骨骼最近距离 KNN 重算；导出后必须跑
+`check-skin-weights.py` 且 PASS 才能上线。
+
+现已回退到权重分布合格的 22 骨封套版（23.3MB，`bones=22 clips=5`），
+真机 `[megastructure-char] bind height=1.1500 scale=1.57 ... loaded bytes=23311156`。
 
 ## 动画状态/步频与模板控制器对齐（用户指出「绑定的动作还是错的」）
 
