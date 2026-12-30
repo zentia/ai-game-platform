@@ -36,6 +36,17 @@ AMegastructurePlayerController::AMegastructurePlayerController()
 	if (TouchWidget.Succeeded()) MobileControlsWidgetClass = TouchWidget.Class;
 }
 
+void AMegastructurePlayerController::OnAlsLook(const FInputActionValue& Value)
+{
+	// IA_Als_Look 自带 InputModifierScaleByDeltaTime，Value 已按帧间隔缩放；
+	// ALS 的 RefreshView / Foothold 的 CameraBoom 都读 ControlRotation。
+	const FVector2D V = Value.Get<FVector2D>();
+	FRotator R = GetControlRotation();
+	R.Yaw += V.X * LookSpeed;
+	R.Pitch = FMath::Clamp(R.Pitch - V.Y * LookSpeed, -80.f, 80.f);
+	SetControlRotation(R);
+}
+
 void AMegastructurePlayerController::BeginPlay()
 {
 	Super::BeginPlay();
@@ -71,19 +82,6 @@ void AMegastructurePlayerController::SetupInputComponent()
 	}
 }
 
-void AMegastructurePlayerController::OnAlsLook(const FInputActionValue& Value)
-{
-	// IA_Als_Look 自带 InputModifierScaleByDeltaTime，这里的 Value 已按帧间隔缩放。
-	FVector2D V = Value.Get<FVector2D>();
-	const float Mag = V.Size();
-	if (Mag < LookDeadZone) return;
-	// 死区外的轻微非线性；值已含 DeltaTime，不再做会压小响应的高次幂
-	V = V.GetSafeNormal() * FMath::Pow(Mag, 1.05f);
-	FRotator R = GetControlRotation();
-	R.Yaw += V.X * LookSpeed;
-	R.Pitch = FMath::Clamp(R.Pitch - V.Y * LookSpeed, -80.f, 80.f);
-	SetControlRotation(R);
-}
 
 void AMegastructurePlayerController::PlayerTick(float DeltaTime)
 {
@@ -173,8 +171,7 @@ void AMegastructurePlayerController::PlayerTick(float DeltaTime)
 		else
 		{
 			LookAxis = Axis;
-			// 走 ALS 的 IA_Als_Look 输入链：注入的 Axis2D 会经过插件自带的
-			// InputModifierScaleByDeltaTime，再由 OnAlsLook 绑定消费。
+			// 已验证链：注入 IA_Als_Look，经插件 modifier 后由 OnAlsLook 消费。
 			if (AlsLookAction)
 			{
 				if (UEnhancedInputLocalPlayerSubsystem* Sub =

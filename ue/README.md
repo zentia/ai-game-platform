@@ -507,3 +507,22 @@ IMC 与 Move/Look/Jump Actions，动画姿态从 `UFootholdComponent::GetAnimDat
 真机右摇杆滑动画面差异 **35.4% 像素**（修复前 3e-05），巨构立面转出画面、
 角色由背面变侧身，`build/ue-lookfix-after.png`，镜头旋转恢复。
 若嫌快，直接调小 `LookSpeed`。
+
+## 镜头手感简化与真机测试坐标坑
+
+用户指出旋转手感是我自己实现的（死区、`Pow` 响应曲线、`LookSpeed`、
+`SetControlRotation` 累加），难用。曾尝试改走库自带的
+`AFootholdCharacter::OnLook`（BP 已绑 `IA_Look`，`AddControllerYawInput/PitchInput`），
+但按用户确认最终**回到已验证的 `SetControlRotation` 链，去掉全部自创手感参数**：
+`OnAlsLook` 现在只做 `Yaw += V.X * LookSpeed`、`Pitch` 钳制 ±80° 并写回，
+只留一个可编辑的 `LookSpeed=180`；`LookDeadZone`、`Pow`、`LookScale` 全部删除。
+
+**测试坐标坑（重要）**：这台设备的屏幕在 `1080x2400`（截图 2400×1080）与
+`1220x2712`（截图 2712×1220）之间波动。adb `input touchscreen swipe` 用的是
+物理坐标，若沿用上一次分辨率的摇杆坐标会落到画面外，表现为"功能没生效"。
+曾据此误判"库自带 OnLook 链没复现成功"和"已验证链也失效"。
+**每次真机操作前先 `adb shell wm size` 并换算**：
+2400×1080 时右摇杆中心约 `(2210,895)`、左摇杆约 `(290,895)`；
+2712×1220 时右摇杆约 `(2500,1010)`、左摇杆约 `(330,1010)`。
+用 2400×1080 的正确坐标复验，镜头旋转画面差异 **31.4% 像素**
+（`build/ue-correct-after.png`），功能正常。

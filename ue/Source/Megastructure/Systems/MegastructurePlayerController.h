@@ -23,9 +23,6 @@ public:
 	virtual void SetupInputComponent() override;
 	virtual void PlayerTick(float DeltaTime) override;
 
-protected:
-	void OnAlsLook(const FInputActionValue& Value);
-
 	UPROPERTY(EditAnywhere, Category="Input") TArray<TObjectPtr<UInputMappingContext>> DefaultMappingContexts;
 	UPROPERTY(EditAnywhere, Category="Input") TSubclassOf<UUserWidget> MobileControlsWidgetClass;
 	UPROPERTY() TObjectPtr<UUserWidget> MobileControlsWidget;
@@ -33,15 +30,16 @@ protected:
 	/** 摇杆满偏对应的屏幕像素半径。 */
 	UPROPERTY(EditAnywhere, Category="Input") float StickRadius = 160.f;
 
+protected:
+	void OnAlsLook(const FInputActionValue& Value);
+
 	/** 模板 IA_Move（Axis2D），注入给 FootholdCharacter 自带的 MoveAction 绑定。 */
 	UPROPERTY(EditAnywhere, Category="Input") TObjectPtr<UInputAction> MoveInputAction;
 
 	/** ALS 的 IA_Als_Look（Axis2D + InputModifierScaleByDeltaTime）。 */
 	UPROPERTY(EditAnywhere, Category="Input") TObjectPtr<UInputAction> AlsLookAction;
-	/** 注入 IA_Als_Look 后的视角灵敏度（度/秒，modifier 已按 DeltaTime 缩放）。 */
+	/** 视角灵敏度（度/秒；注入值已含 DeltaTime）。编辑器里可调。 */
 	UPROPERTY(EditAnywhere, Category="Input") float LookSpeed = 180.f;
-	/** OnAlsLook 收到的是经 InputModifierScaleByDeltaTime 缩放的值（约 1e-3 量级），死区需同量级。 */
-	UPROPERTY(EditAnywhere, Category="Input") float LookDeadZone = 0.0005f;
 
 private:
 	struct FStick
