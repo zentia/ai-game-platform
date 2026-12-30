@@ -96,7 +96,7 @@ void AMegastructurePlayerController::PlayerTick(float DeltaTime)
 	APawn* Pawn = GetPawn();
 	AFootholdCharacter* FootholdPawn = Cast<AFootholdCharacter>(Pawn);
 	ACharacter* Char = Cast<ACharacter>(Pawn);
-	if (!Char) return;
+	if (!FootholdPawn && !Char) return;
 
 	// 每个触摸点：按下时按屏幕左右半屏归属移动/视角摇杆，记录原点；
 	// 抬起时释放；持续按下时按偏移比例驱动角色。

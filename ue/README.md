@@ -462,3 +462,30 @@ IMC 与 Move/Look/Jump Actions，动画姿态从 `UFootholdComponent::GetAnimDat
 - 另记：`UCharacterMoverComponent` 默认只含 Walking/Falling/Flying，
   `StartingMovementMode=Falling`，**Swimming 需手动加 `USwimmingMode`**；
   `AFootholdCharacter` 的 BP 未设 AnimClass，角色当前是静态参考姿势。
+
+## 触摸输入失效根因与修复（在 Mover+Foothold 方案内）
+
+排查路径：用 `Mover.LocalPlayer.ShowTrail`（画出短竖线，Mover 模拟在跑）、
+`foothold.Debug 1`、`EnableAllScreenMessages` 等现成命令，并用键盘 W 做分流实验
+（走 `IMC_Default` 原生映射，绕开触摸轮询）确认不是输入链或插件选型问题。
+把 `BP_MegaFoothold` 的 Mover 组件 `StartingMovementMode` 从 `Falling` 改 `Walking`
+也无效，排除了落地/模式切换。
+
+**真正根因**：`MegastructurePlayerController::PlayerTick` 里残留
+`if (!Char) return;`（`Char = Cast<ACharacter>(GetPawn())`），而
+`AFootholdCharacter` 是 `APawn` 不是 `ACharacter`，所以整个触摸轮询、
+`InjectInputForAction(IA_Move)`、视角注入、屏显都在开头直接返回。
+摇杆圆点偏移只是 `UI_TouchSimple` 的 Slate 层自己在响应触摸。
+改为 `if (!FootholdPawn && !Char) return;` 后：
+
+- 真机左摇杆滑动画面差异 **15.5% 像素**（修复前 0.0015%），绿色台沿移出画面、
+  巨构立面与地面透视明显变化，`build/ue-fix-after.png`，移动生效。
+- `Mover.LocalPlayer.ShowTrail` 的蓝色竖线、`foothold.Debug 1` 与
+  `Mover.LocalPlayer.ShowTrajectory/ShowCorrections` 是这套方案可用的现成可观测手段；
+  `GEngine->AddOnScreenDebugMessage` 需 `EnableAllScreenMessages`（
+  `bEnableOnScreenDebugMessages` 默认未开）。
+
+**仍待查**：右摇杆镜头旋转回归未生效（3e-05 像素变化），
+`IA_Als_Look` 注入链在 Foothold Pawn 下需再对一次；
+跳跃区短按有 2.2% 画面变化但 BP 无 AnimClass，看不到跳跃姿态。
+`UCharacterMoverComponent` 默认不含 `USwimmingMode`，游泳要手动加。
