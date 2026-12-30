@@ -36,7 +36,8 @@ bool UFootholdClimbMode::TryMantleOffTop(const FSimulationTickParams& Params, co
 	FMoverTickEndData& OutputState) const
 {
 	UMoverComponent* Mover = GetMoverComponent();
-	if (!Mover || !Mover->FindMovementModeByName(FootholdModeNames::Mantle) || !FootholdSettings)
+	if (!Mover || !Mover->FindMovementModeByName(FootholdModeNames::Mantle) || !FootholdSettings
+		|| State.TimeInMode < 0.3f)
 	{
 		return false;
 	}
@@ -45,7 +46,8 @@ bool UFootholdClimbMode::TryMantleOffTop(const FSimulationTickParams& Params, co
 	const float HandReach = FootholdSettings->HandReachAboveCenter;
 	const FFootholdLedge Ledge = UFootholdTraceLibrary::FindLedge(Ctx, -State.SurfaceNormal,
 		HandReach - 30.f, HandReach + 90.f, WallReach);
-	if (!Ledge.bValid || !Ledge.bCanStand)
+	// Only the real top of the wall: an edge below hand height is a ledge we are still climbing past.
+	if (!Ledge.bValid || !Ledge.bCanStand || Ledge.EdgePoint.Z < Ctx.Location.Z + HandReach)
 	{
 		return false;
 	}
@@ -80,8 +82,10 @@ void UFootholdClimbMode::SimulationTick_Implementation(const FSimulationTickPara
 	}
 	else
 	{
+		// Ctx.Forward is the pawn's facing (toward the wall it walked into);
+		// -Ctx.Forward would probe behind and drop the hold on the very first tick.
 		const FVector Search = StartFoothold && !StartFoothold->SurfaceNormal.IsNearlyZero()
-			? -StartFoothold->SurfaceNormal : -Ctx.Forward;
+			? -StartFoothold->SurfaceNormal : Ctx.Forward;
 		const FFootholdWallHit Entry = UFootholdTraceLibrary::FindWall(Ctx, Search, WallReach);
 		if (!Entry.bHit || !Entry.bClimbable)
 		{

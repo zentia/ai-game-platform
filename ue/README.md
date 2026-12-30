@@ -558,3 +558,27 @@ Climbing 模式属于 Pro。为不换插件、不付费，基于 MIT Core 现成
 攀爬链路很可能已生效，但 BP 无 AnimClass 仍是 T-pose，且设备抓不到 UE 日志，
 没有状态屏显级确证。动画表现（Fab 免费 Free Animation Library 或程序化姿态）
 与 `ClimbToggleAction` 触摸入口仍是待办。
+
+## 日志根因、攀爬真机确证与动画现状
+
+**UE 日志抓不到的根因**：tag 就是 `UE`（`D UE : ...LogTemp: [megastructure-touch] ...`），
+日志一直在写；main buffer 只有 8MiB，被 `ThermalHAL` 刷了 89 万行（最近 300 行全是它），
+UE 日志被环形缓冲冲掉，`adb logcat -c` 后若不重启 app 也无新日志。
+修法：`adb logcat -G 32M` 加大缓冲，重启 app 后用
+`adb logcat -d -v threadtime -s UE:V` 精确抓；console 加
+`Log LogMover Verbose,Log LogFoothold Verbose` 可看到模式切换。
+
+**攀爬真机确证**（2400×1080，左摇杆 (290,895)→(290,635) 连续前进）：
+`LogFoothold: Verbose: Walking -> Climbing`，随后 `Climbing -> Falling`、
+`Falling -> Mantle`、`Mantle -> Walking`。修复两处后 Climbing 能持续约 64 帧
+（frame 1197→1261，约 1 秒 / 120cm 爬升）：
+1. `UFootholdClimbMode` 首帧用 `-Ctx.Forward` 朝角色背后探测，导致进入同帧就 `Leave`；
+   改为 `Ctx.Forward`。
+2. `TryMantleOffTop` 首帧就把脚上方 60cm 的边缘当墙顶翻出；加
+   `State.TimeInMode >= 0.3f` 且 `Ledge.EdgePoint.Z >= 胶囊中心 + HandReach` 才算到顶。
+
+**动画**：BP 的 Mesh 设了现成 `AB_Als_C`，但它是 `UAlsAnimationInstance`，
+依赖 `AAlsCharacter` 的状态，挂在 `AFootholdCharacter` 上拿不到数据，
+真机仍是 A-pose（`build/ue-anim-idle.png`）。要有动画表现需新建不依赖 ALS 的
+AnimBP / `UAnimInstance`，读 `UFootholdComponent::GetAnimData()` 的
+`EFootholdKind`、手脚 IK 目标并播现成动画序列；这一步待确认后实现。
