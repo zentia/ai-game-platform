@@ -36,7 +36,7 @@ public:
 
 	/** Which surfaces the Climbing mode accepts. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Detection")
-	EFootholdClimbablePolicy ClimbPolicy = EFootholdClimbablePolicy::TaggedOnly;
+	EFootholdClimbablePolicy ClimbPolicy = EFootholdClimbablePolicy::AnySteepSurface;
 
 	/** Component or actor tag that makes a surface climbable (TaggedOnly policy). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Detection")

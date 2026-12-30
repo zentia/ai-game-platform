@@ -6,9 +6,11 @@
 #include "MoverComponent.h"
 #include "Modes/FootholdLadderMode.h"
 #include "Modes/FootholdLedgeHangMode.h"
+#include "Modes/FootholdClimbMode.h"
 #include "Modes/FootholdMantleMode.h"
 #include "Transitions/FootholdLadderStartTransition.h"
 #include "Transitions/FootholdLedgeGrabTransition.h"
+#include "Transitions/FootholdClimbStartTransition.h"
 #include "Transitions/FootholdAirMantleTransition.h"
 #include "FootholdTypes.h"
 #include "Transitions/FootholdTransitionBase.h"
@@ -21,6 +23,7 @@ TArray<FFootholdDefaults::FModeEntry> FFootholdDefaults::GetModes()
 	Modes.Add({ FootholdModeNames::LedgeHang, UFootholdLedgeHangMode::StaticClass() });
 	Modes.Add({ FootholdModeNames::Ladder, UFootholdLadderMode::StaticClass() });
 	Modes.Add({ FootholdModeNames::Mantle, UFootholdMantleMode::StaticClass() });
+	Modes.Add({ FootholdModeNames::Climbing, UFootholdClimbMode::StaticClass() });
 	return Modes;
 }
 
@@ -31,6 +34,7 @@ TArray<TSubclassOf<UBaseMovementModeTransition>> FFootholdDefaults::GetGlobalTra
 	Transitions.Add(UFootholdAirMantleTransition::StaticClass());	// low ledges: pull straight up
 	Transitions.Add(UFootholdLedgeGrabTransition::StaticClass());	// ledges at hand height: hang
 	Transitions.Add(UFootholdLadderStartTransition::StaticClass());	// walk into a ladder: climb it
+	Transitions.Add(UFootholdClimbStartTransition::StaticClass());	// steep walls: free climb
 	return Transitions;
 }
 

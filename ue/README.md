@@ -526,3 +526,35 @@ IMC 与 Move/Look/Jump Actions，动画姿态从 `UFootholdComponent::GetAnimDat
 2712×1220 时右摇杆约 `(2500,1010)`、左摇杆约 `(330,1010)`。
 用 2400×1080 的正确坐标复验，镜头旋转画面差异 **31.4% 像素**
 （`build/ue-correct-after.png`），功能正常。
+
+## 在 MIT Core 内补 Climbing 模式（任何墙面可爬）
+
+用户要求"任何地方都可以攀爬"，Core 只有 Mantle/LedgeHang/Ladder，
+Climbing 模式属于 Pro。为不换插件、不付费，基于 MIT Core 现成契约补齐：
+`FootholdModeNames::Climbing`、`EFootholdKind::Climb`、`Foothold_Climbing` tag、
+`FFootholdInputs::bClimbTogglePressed`、`UFootholdComponent::RequestClimbToggle()`、
+`ClimbCooldownUntilMs`、`UFootholdTraceLibrary::FindWall()/IsClimbable()`、
+`ClimbHandHeight/ClimbFootDepth/StepLength` 动画参数，以及
+`UFootholdLedgeHangMode.cpp:161-172` 已写好的 `ExitTo(Climbing)` 交接都在 Core 里。
+
+- 新增 `Modes/FootholdClimbMode.h/.cpp`：贴墙（`WallGap`）、面朝墙、
+  沿墙切向 + 朝墙输入转向上爬（`ClimbSpeed=120`）、到顶 `FindLedge` 翻出 Mantle、
+  drop/jump/crouch 脱手 `ExitToAir`、墙面丢失自动脱离，状态写 `FFootholdSyncState`
+  （AnchorLocation/SurfaceNormal/TravelDirection/TimeInMode），天然带 Mover 预测/回滚。
+- 新增 `Transitions/FootholdClimbStartTransition.h/.cpp`：`AllowedFromModes` =
+  Walking/Falling/LedgeHang，`FindWall` 判 `bClimbable`，入口用
+  `bClimbTogglePressed` 或朝墙 `GetPlanarIntent` dot ≥0.5，带 ClimbCooldown。
+- `FootholdDefaults.cpp` 注册（transition 放数组**末尾**，否则会挤掉 LadderStart）；
+  `FootholdSharedSettings.h` 的 `ClimbPolicy` 默认改 `AnySteepSurface`。
+- **BP 资产坑**：`BP_MegaFoothold` 序列化的 `Transitions` 数组长度固定 3，
+  C++ 构造新增的第 4 个子对象会被覆盖丢弃。用 Editor Python
+  `unreal.new_object(FootholdClimbStartTransition, outer=m)` 追加并
+  `compile_blueprint` + `save_loaded_asset` 后，CDO 实查为
+  7 模式（含 Climbing）+ 4 transitions（含 ClimbStart），
+  `ClimbPolicy=ANY_STEEP_SURFACE`、`MinWallAngle=70`、`TraceChannel=ECC_Visibility`。
+
+验证：UBT `Result: Succeeded`、UAT `ExitCode=0`；真机连续前进靠近巨构墙面后
+角色明显离地抬高、Mover ShowTrail 出现垂直轨迹（`build/ue-climb-wall2.png`），
+攀爬链路很可能已生效，但 BP 无 AnimClass 仍是 T-pose，且设备抓不到 UE 日志，
+没有状态屏显级确证。动画表现（Fab 免费 Free Animation Library 或程序化姿态）
+与 `ClimbToggleAction` 触摸入口仍是待办。
