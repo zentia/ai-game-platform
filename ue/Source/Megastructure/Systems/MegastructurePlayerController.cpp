@@ -96,8 +96,8 @@ void AMegastructurePlayerController::PlayerTick(float DeltaTime)
 	ACharacter* Char = Cast<ACharacter>(Pawn);
 	if (!FootholdPawn && !Char) return;
 
-	// 每个触摸点：按下时按屏幕左右半屏归属移动/视角摇杆，记录原点；
-	// 抬起时释放；持续按下时按偏移比例驱动角色。
+	// 每个触摸点：左半区为移动摇杆（相对按下点偏移比例），右半区为视角滑动（逐帧增量）；
+	// 抬起时释放；手指停住时视角立即停止。
 	bool bSeen[10] = {};
 	FVector2D MoveAxis = FVector2D::ZeroVector, LookAxis = FVector2D::ZeroVector;
 	bool bJumpSeen = false;
@@ -170,22 +170,26 @@ void AMegastructurePlayerController::PlayerTick(float DeltaTime)
 		}
 		else
 		{
-			LookAxis = Axis;
-			// 已验证链：注入 IA_Als_Look，经插件 modifier 后由 OnAlsLook 消费。
+			// 右半区任意位置滑动：按帧相对增量，不用摇杆原点/半径。
+			// 手指停住时 FrameDelta 为 0，视角立即停止（模板 Mouse2D 增量语义）。
+			const FVector2D FrameDelta = FVector2D(X, Y) - S.Origin;
+			S.Origin = FVector2D(X, Y);
+			LookAxis = FrameDelta;
+			const FVector2D Inject = FrameDelta / LookPixelsPerUnit;
 			if (AlsLookAction)
 			{
 				if (UEnhancedInputLocalPlayerSubsystem* Sub =
 					ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(GetLocalPlayer()))
 				{
 					Sub->InjectInputForAction(AlsLookAction,
-						FInputActionValue(FVector2D(Axis.X, -Axis.Y)), {}, {});
+						FInputActionValue(FVector2D(Inject.X, -Inject.Y)), {}, {});
 				}
 			}
 			else
 			{
 				FRotator R = GetControlRotation();
-				R.Yaw += Axis.X * LookSpeed * DeltaTime;
-				R.Pitch = FMath::Clamp(R.Pitch - Axis.Y * LookSpeed * DeltaTime, -80.f, 80.f);
+				R.Yaw += Inject.X * LookSpeed * DeltaTime;
+				R.Pitch = FMath::Clamp(R.Pitch + Inject.Y * LookSpeed * DeltaTime, -80.f, 80.f);
 				SetControlRotation(R);
 			}
 		}
@@ -200,8 +204,9 @@ void AMegastructurePlayerController::PlayerTick(float DeltaTime)
 	{
 		DebugLogAccum = 0.f;
 		if (MoveStick.bActive || LookStick.bActive || FirstX >= 0.f)
-			UE_LOG(LogTemp, Log, TEXT("[megastructure-touch] vp=%dx%d first=(%.0f,%.0f) move=(%.2f,%.2f) look=(%.2f,%.2f) speed=%.1f"),
-				W, H, FirstX, FirstY, MoveAxis.X, MoveAxis.Y, LookAxis.X, LookAxis.Y, (Pawn ? Pawn->GetVelocity().Size2D() : 0.f));
+			UE_LOG(LogTemp, Log, TEXT("[megastructure-touch] vp=%dx%d first=(%.0f,%.0f) move=(%.2f,%.2f) look=(%.2f,%.2f) yaw=%.1f speed=%.1f"),
+				W, H, FirstX, FirstY, MoveAxis.X, MoveAxis.Y, LookAxis.X, LookAxis.Y,
+				GetControlRotation().Yaw, (Pawn ? Pawn->GetVelocity().Size2D() : 0.f));
 	}
 #endif
 }

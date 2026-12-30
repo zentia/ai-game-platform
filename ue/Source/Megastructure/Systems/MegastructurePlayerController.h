@@ -40,6 +40,8 @@ protected:
 	UPROPERTY(EditAnywhere, Category="Input") TObjectPtr<UInputAction> AlsLookAction;
 	/** 视角灵敏度（度/秒；注入值已含 DeltaTime）。编辑器里可调。 */
 	UPROPERTY(EditAnywhere, Category="Input") float LookSpeed = 180.f;
+	/** 右半区一帧的滑动像素除以该值再注入 IA_Als_Look（参考模板 Mouse2D 相对增量语义）。 */
+	UPROPERTY(EditAnywhere, Category="Input") float LookPixelsPerUnit = 8.f;
 
 private:
 	struct FStick

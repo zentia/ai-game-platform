@@ -582,3 +582,17 @@ UE 日志被环形缓冲冲掉，`adb logcat -c` 后若不重启 app 也无新�
 真机仍是 A-pose（`build/ue-anim-idle.png`）。要有动画表现需新建不依赖 ALS 的
 AnimBP / `UAnimInstance`，读 `UFootholdComponent::GetAnimData()` 的
 `EFootholdKind`、手脚 IK 目标并播现成动画序列；这一步待确认后实现。
+
+## 右半区视角改为第三人称现成的增量规则
+
+参考：模板 `IA_MouseLook` 映射 `Mouse2D`（`BaseInput.ini` 的
+`Mouse2D Sensitivity=0.07`），Mouse2D 即每帧相对增量、停手为 0。
+此前用 `FStick` 的"相对按下点偏移比例"当摇杆量，按住不动也会持续转，手感差。
+
+- 右半区不再有摇杆原点/半径：任意位置按下即为视角滑动，按帧
+  `FrameDelta = 当前触点 - 上一帧触点` 注入 `IA_Als_Look`（`LookPixelsPerUnit=8`），
+  停手时 FrameDelta=0 立即停止；左半区移动摇杆逻辑不变。
+- `[megastructure-touch]` 诊断日志加 `yaw` 便于验证。
+- 真机日志确证：右半区按住不动 2.5s 期间连续 5 条
+  `look=(0.00,0.00) yaw=144.5` 完全不变；随后滑动
+  `look=(3.00,0.00) yaw=173.9`，滑动期间约 63°/s。
