@@ -40,8 +40,8 @@ protected:
 	UPROPERTY(EditAnywhere, Category="Input") TObjectPtr<UInputAction> AlsLookAction;
 	/** 注入 IA_Als_Look 后的视角灵敏度（度/秒，modifier 已按 DeltaTime 缩放）。 */
 	UPROPERTY(EditAnywhere, Category="Input") float LookSpeed = 180.f;
-	/** 摇杆中心死区，消除微小漂移。 */
-	UPROPERTY(EditAnywhere, Category="Input") float LookDeadZone = 0.08f;
+	/** OnAlsLook 收到的是经 InputModifierScaleByDeltaTime 缩放的值（约 1e-3 量级），死区需同量级。 */
+	UPROPERTY(EditAnywhere, Category="Input") float LookDeadZone = 0.0005f;
 
 private:
 	struct FStick

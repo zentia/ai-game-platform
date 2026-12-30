@@ -489,3 +489,21 @@ IMC 与 Move/Look/Jump Actions，动画姿态从 `UFootholdComponent::GetAnimDat
 `IA_Als_Look` 注入链在 Foothold Pawn 下需再对一次；
 跳跃区短按有 2.2% 画面变化但 BP 无 AnimClass，看不到跳跃姿态。
 `UCharacterMoverComponent` 默认不含 `USwimmingMode`，游泳要手动加。
+
+## 镜头旋转修复（注入值量级与死区不匹配）
+
+用 `EnableAllScreenMessages` + 临时屏显定位到确凿证据：
+`[LOOK] ia=Y move=(0.00,0.00) look=(0.28,0.00) yaw=0.0` ——
+右摇杆轮询读到了 0.28，`AlsLookAction` 也加载了，但 ControlRotation.Yaw 恒为 0。
+
+根因：`IA_Als_Look` 自带 `InputModifierScaleByDeltaTime`，注入后
+`OnAlsLook` 收到的值约 `0.28 × Δt ≈ 0.0045`，被 `LookDeadZone=0.08`
+直接过滤，`Pow(Mag,1.4)` 又会进一步压小响应，因此 `SetControlRotation`
+从未执行。Mover 不回写 ControlRotation（全插件无 `SetControlRotation` 调用），
+`AFootholdCharacter` 的 `CameraBoom->bUsePawnControlRotation=true` 会读它。
+
+修复：`LookDeadZone=0.08` → `0.0005`（与缩放后量级一致）、
+响应曲线 `Pow(Mag,1.4)` → `Pow(Mag,1.05)`，`LookSpeed=180` 保持可调。
+真机右摇杆滑动画面差异 **35.4% 像素**（修复前 3e-05），巨构立面转出画面、
+角色由背面变侧身，`build/ue-lookfix-after.png`，镜头旋转恢复。
+若嫌快，直接调小 `LookSpeed`。

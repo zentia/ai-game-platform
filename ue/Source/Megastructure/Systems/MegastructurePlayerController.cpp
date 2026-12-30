@@ -77,8 +77,8 @@ void AMegastructurePlayerController::OnAlsLook(const FInputActionValue& Value)
 	FVector2D V = Value.Get<FVector2D>();
 	const float Mag = V.Size();
 	if (Mag < LookDeadZone) return;
-	// 非线性响应：小位移更精细，满偏更快
-	V = V.GetSafeNormal() * FMath::Pow(Mag, 1.4f);
+	// 死区外的轻微非线性；值已含 DeltaTime，不再做会压小响应的高次幂
+	V = V.GetSafeNormal() * FMath::Pow(Mag, 1.05f);
 	FRotator R = GetControlRotation();
 	R.Yaw += V.X * LookSpeed;
 	R.Pitch = FMath::Clamp(R.Pitch - V.Y * LookSpeed, -80.f, 80.f);
